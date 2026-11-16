@@ -5,6 +5,7 @@ import { Icons } from '../../../components/ui/Icons'
 import {
     fetchAvaliacaoDetalhe,
     fetchIndicadores,
+    fetchTrimestraisPorIndicador,
     registarConcordancia,
     saveAvaliacao,
     updateEstadoAvaliacao,
@@ -22,9 +23,15 @@ import {
     PERIODO_LABELS,
 } from '../utils/indicadoresSeed'
 import {
+    findIndicadorOficial,
+    formatCr,
+} from '../utils/anexosOficiais'
+import {
+    descritorGraduacao,
     exportFichaAvaliacaoPdf,
     resolveAnexoOficial,
 } from '../utils/exportFichaPdf'
+import { notifyAvaliacaoDivulgada } from '../utils/notifyDivulgacao'
 import { loadHeaderConfig } from '../../../utils/headerConfigUtils'
 import type {
     AdAvaliacao,
@@ -62,7 +69,8 @@ export const AvaliacaoFichaModal: React.FC<AvaliacaoFichaModalProps> = ({
     onClose,
     onSaved,
 }) => {
-    const { user, professorProfile, isEscola, isSecretario, escolaProfile } = useAuth()
+    const { user, professorProfile, secretarioProfile, isEscola, isSecretario, escolaProfile } =
+        useAuth()
     const [avaliacao, setAvaliacao] = useState<AdAvaliacao | null>(null)
     const [indicadores, setIndicadores] = useState<AdIndicador[]>([])
     const [isLoading, setIsLoading] = useState(false)
@@ -140,22 +148,58 @@ export const AvaliacaoFichaModal: React.FC<AvaliacaoFichaModalProps> = ({
             if (professorProfile?.id && professorProfile.id === avaliacao.professor_id) return true
             return avaliacao.professor?.user_id === user.id
         }
-        return avaliacao.funcionario?.user_id === user.id
-    }, [avaliacao, user?.id, professorProfile?.id])
+        if (avaliacao.funcionario?.user_id === user.id) return true
+        // Secretário com o mesmo email do funcionário avaliado
+        const emailSec = (secretarioProfile?.email || user.email || '').trim().toLowerCase()
+        const emailFunc = (avaliacao.funcionario?.email || '').trim().toLowerCase()
+        return !!emailSec && !!emailFunc && emailSec === emailFunc
+    }, [
+        avaliacao,
+        user?.id,
+        user?.email,
+        professorProfile?.id,
+        secretarioProfile?.email,
+    ])
 
     const isAvaliadorGestao = isEscola || isSecretario
+    const estado = avaliacao?.estado
+    const aguardaConcordancia =
+        !!avaliacao &&
+        estado === 'DIVULGADA' &&
+        avaliacao.concordancia_avaliado == null
+    const podeEditarComoAvaliador =
+        isAvaliadorGestao &&
+        !isProprioAvaliado &&
+        !!avaliacao &&
+        (estado === 'RASCUNHO' || estado === 'EM_AVALIACAO')
     const readOnly =
-        avaliacao?.estado === 'CONCLUIDA' || (isProprioAvaliado && !isAvaliadorGestao)
-    /** Art. 25.º — pendente enquanto o avaliado ainda não registou concordância. */
+        estado === 'CONCLUIDA' ||
+        (isProprioAvaliado && !isAvaliadorGestao) ||
+        (isAvaliadorGestao && !isProprioAvaliado && !podeEditarComoAvaliador)
+    /** Art. 25.º — só após Divulgar (estado DIVULGADA). */
     const podeAssinar =
         isProprioAvaliado &&
         !!avaliacao &&
         avaliacao.concordancia_avaliado == null &&
-        (avaliacao.estado === 'DIVULGADA' ||
-            avaliacao.estado === 'EM_AVALIACAO' ||
-            // Se a escola concluiu sem aguardar a assinatura, o avaliado ainda pode responder
-            avaliacao.estado === 'CONCLUIDA')
-    const podeGerirFicha = isAvaliadorGestao && !isProprioAvaliado && !readOnly
+        estado === 'DIVULGADA'
+    const podeGerirFicha = isAvaliadorGestao && !isProprioAvaliado && estado !== 'CONCLUIDA'
+    /**
+     * Impressão:
+     * — Escola/gestor: após Concorda (pode imprimir e concluir)
+     * — Professor/funcionário: só depois da escola clicar em Concluir
+     */
+    const podeImprimir =
+        !!avaliacao &&
+        (isProprioAvaliado
+            ? estado === 'CONCLUIDA'
+            : isAvaliadorGestao &&
+              (avaliacao.concordancia_avaliado === true || estado === 'CONCLUIDA'))
+    const podeDivulgar = podeEditarComoAvaliador
+    const podeConcluir =
+        isAvaliadorGestao &&
+        !isProprioAvaliado &&
+        estado === 'ASSINADA' &&
+        avaliacao?.concordancia_avaliado === true
 
     const buildScores = () =>
         indicadores
@@ -194,8 +238,34 @@ export const AvaliacaoFichaModal: React.FC<AvaliacaoFichaModalProps> = ({
     }
 
     const handleDivulgar = async () => {
-        await handleSave('DIVULGADA')
-        onClose()
+        if (!avaliacaoId || !avaliacao) return
+        setError(null)
+        const scores = buildScores()
+        if (scores.length !== indicadores.length) {
+            setError('Preencha a graduação de todos os indicadores (5, 10, 15 ou 20).')
+            return
+        }
+        setBusy(true)
+        try {
+            const saved = await saveAvaliacao(avaliacaoId, {
+                objectivos_texto: objectivos,
+                observacoes,
+                estado: 'DIVULGADA',
+                scores,
+            })
+            const notify = await notifyAvaliacaoDivulgada(saved)
+            onSaved?.()
+            if (notify.aviso) {
+                setError(notify.aviso)
+                await load()
+                return
+            }
+            onClose()
+        } catch (e: unknown) {
+            setError(e instanceof Error ? e.message : 'Erro ao divulgar a ficha.')
+        } finally {
+            setBusy(false)
+        }
     }
 
     const handleAssinar = async (concorda: boolean) => {
@@ -242,12 +312,31 @@ export const AvaliacaoFichaModal: React.FC<AvaliacaoFichaModalProps> = ({
                 professorProfile?.escola_id ||
                 ''
             const headerConfig = escolaId ? await loadHeaderConfig(escolaId) : null
+            let trimestraisPorIndicador:
+                | Awaited<ReturnType<typeof fetchTrimestraisPorIndicador>>
+                | undefined
+            if (avaliacao.periodo === 'ANUAL' && avaliacao.ciclo_id) {
+                trimestraisPorIndicador = await fetchTrimestraisPorIndicador({
+                    cicloId: avaliacao.ciclo_id,
+                    professorId: avaliacao.professor_id,
+                    funcionarioId: avaliacao.funcionario_id,
+                })
+            }
             await exportFichaAvaliacaoPdf(avaliacao, {
                 escolaNome: headerConfig?.nome_escola || escola?.nome || 'Escola',
                 escolaCodigo: escola?.codigo_escola,
                 provincia: headerConfig?.provincia || escola?.provincia,
                 municipio: headerConfig?.municipio || escola?.municipio,
                 headerConfig,
+                trimestraisPorIndicador,
+                avaliadorNome:
+                    (escolaProfile as { nome?: string } | null)?.nome ||
+                    secretarioProfile?.nome_completo ||
+                    (user as { user_metadata?: { full_name?: string } } | null)?.user_metadata
+                        ?.full_name ||
+                    user?.email ||
+                    null,
+                avaliadorFuncao: 'Director(a) / Entidade avaliadora',
             })
         } catch (e: unknown) {
             setError(e instanceof Error ? e.message : 'Erro ao gerar o PDF da ficha.')
@@ -311,11 +400,14 @@ export const AvaliacaoFichaModal: React.FC<AvaliacaoFichaModalProps> = ({
 
                         <div className="rounded-xl border border-blue-100 bg-gradient-to-br from-blue-50 to-slate-50 px-3.5 py-3">
                             <p className="text-xs font-medium text-blue-900">
-                                Decreto Presidencial n.º 28/22 · Anexos I–IV
+                                Decreto Presidencial n.º 28/22 ·{' '}
+                                {anexoInfo?.tituloAnexo || 'Anexos I–IV'}
+                                {anexoInfo ? ` · ${anexoInfo.natureza}` : ''}
                             </p>
                             <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                                Graduação em <strong>5 / 10 / 15 / 20</strong>. Classificação final
-                                ponderada (Art. 19.º) e menção (Art. 20.º).
+                                Graduação <strong>5 / 10 / 15 / 20</strong> com Coeficiente de
+                                Reparação (CR) do Anexo I. Classificação ponderada (Art. 19.º) e
+                                menção qualitativa (Art. 20.º).
                             </p>
                         </div>
 
@@ -349,6 +441,17 @@ export const AvaliacaoFichaModal: React.FC<AvaliacaoFichaModalProps> = ({
                             <div className="space-y-2.5">
                                 {indicadores.map((ind, idx) => {
                                     const selected = graduacoes[ind.id]
+                                    const oficial = findIndicadorOficial(
+                                        avaliacao.instrumento_codigo,
+                                        ind.codigo,
+                                    )
+                                    const descritor =
+                                        selected &&
+                                        descritorGraduacao(
+                                            avaliacao.instrumento_codigo,
+                                            ind.codigo,
+                                            Number(selected),
+                                        )
                                     return (
                                         <div
                                             key={ind.id}
@@ -367,11 +470,18 @@ export const AvaliacaoFichaModal: React.FC<AvaliacaoFichaModalProps> = ({
                                                         {ind.nome}
                                                     </p>
                                                     <p className="mt-0.5 text-xs text-slate-500">
-                                                        Coeficiente de ponderação:{' '}
+                                                        Coeficiente de Reparação (CR):{' '}
                                                         <strong className="text-slate-700">
-                                                            {ind.coeficiente_ponderacao}
+                                                            {formatCr(
+                                                                Number(ind.coeficiente_ponderacao),
+                                                            )}
                                                         </strong>
                                                     </p>
+                                                    {oficial?.descricao ? (
+                                                        <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                                                            {oficial.descricao}
+                                                        </p>
+                                                    ) : null}
                                                 </div>
                                             </div>
                                             <div
@@ -381,12 +491,18 @@ export const AvaliacaoFichaModal: React.FC<AvaliacaoFichaModalProps> = ({
                                             >
                                                 {GRADUACOES_VALIDAS.map(g => {
                                                     const active = selected === g
+                                                    const tip = descritorGraduacao(
+                                                        avaliacao.instrumento_codigo,
+                                                        ind.codigo,
+                                                        g,
+                                                    )
                                                     return (
                                                         <button
                                                             key={g}
                                                             type="button"
                                                             disabled={readOnly || busy}
                                                             aria-pressed={active}
+                                                            title={tip || undefined}
                                                             onClick={() =>
                                                                 setGraduacoes(prev => ({
                                                                     ...prev,
@@ -407,6 +523,14 @@ export const AvaliacaoFichaModal: React.FC<AvaliacaoFichaModalProps> = ({
                                                     )
                                                 })}
                                             </div>
+                                            {descritor ? (
+                                                <p className="mt-2 text-[11px] text-slate-600 leading-relaxed border-t border-slate-100/80 pt-2">
+                                                    <span className="font-semibold text-slate-700">
+                                                        Nível {selected}:{' '}
+                                                    </span>
+                                                    {descritor}
+                                                </p>
+                                            ) : null}
                                         </div>
                                     )
                                 })}
@@ -452,7 +576,7 @@ export const AvaliacaoFichaModal: React.FC<AvaliacaoFichaModalProps> = ({
                                 htmlFor="ad-ficha-obs"
                                 className="block text-sm font-semibold text-slate-800 mb-1.5"
                             >
-                                Observações
+                                Apreciação geral (comentário do avaliador)
                             </label>
                             <textarea
                                 id="ad-ficha-obs"
@@ -476,93 +600,120 @@ export const AvaliacaoFichaModal: React.FC<AvaliacaoFichaModalProps> = ({
 
                     {/* Footer acções */}
                     <div className="flex-shrink-0 px-5 py-3.5 border-t border-slate-100 bg-slate-50/90 space-y-2.5">
-                        {/* PDF oficial — disponível a escola e ao avaliado */}
                         <div className="flex flex-wrap gap-2 items-center justify-between">
                             <p className="text-[11px] text-slate-500">
                                 {anexoInfo
                                     ? `Modelo oficial: ${anexoInfo.tituloAnexo} (${anexoInfo.natureza})`
                                     : null}
                             </p>
-                            <button
-                                type="button"
-                                disabled={busy || !avaliacao}
-                                onClick={handleImprimirPdf}
-                                className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 inline-flex items-center gap-2"
-                            >
-                                <Icons.Download className="w-4 h-4" />
-                                Imprimir PDF
-                            </button>
+                            {podeImprimir ? (
+                                <button
+                                    type="button"
+                                    disabled={busy || !avaliacao}
+                                    onClick={handleImprimirPdf}
+                                    className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50 inline-flex items-center gap-2"
+                                >
+                                    <Icons.Download className="w-4 h-4" />
+                                    Imprimir PDF
+                                </button>
+                            ) : (
+                                <p className="text-[11px] text-slate-400 max-w-[18rem] text-right">
+                                    {isProprioAvaliado
+                                        ? 'Imprimir PDF disponível só depois da escola concluir a ficha.'
+                                        : 'Imprimir PDF disponível só depois do avaliado clicar em Concorda.'}
+                                </p>
+                            )}
                         </div>
 
+                        {/* Fluxo do avaliador */}
                         {podeGerirFicha && (
-                            <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
-                                <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={onClose}
-                                    className="min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
-                                >
-                                    Fechar
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => handleSave()}
-                                    className="min-h-[44px] px-5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 shadow-sm shadow-blue-600/20 disabled:opacity-50 inline-flex items-center justify-center gap-2"
-                                >
-                                    {busy ? (
-                                        <>
-                                            <Icons.Spinner className="w-4 h-4" />
-                                            A guardar…
-                                        </>
-                                    ) : (
-                                        'Guardar'
-                                    )}
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={handleDivulgar}
-                                    className="min-h-[44px] px-4 rounded-xl border border-blue-200 bg-blue-50 text-blue-800 text-sm font-semibold hover:bg-blue-100 disabled:opacity-50"
-                                >
-                                    Divulgar
-                                </button>
-                                {avaliacao.estado === 'ASSINADA' && (
+                            <div className="space-y-2">
+                                {aguardaConcordancia && (
+                                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
+                                        <strong>Passo 2 — A aguardar o avaliado.</strong> A ficha já
+                                        foi divulgada. O professor/funcionário deve entrar na conta
+                                        dele → <em>Minha avaliação</em> (ou no sino) e escolher
+                                        Concorda / Não concorda. Depois de Concorda, a escola pode
+                                        imprimir e concluir; o avaliado só imprime após Concluir.
+                                    </div>
+                                )}
+                                {estado === 'ASSINADA' &&
+                                    avaliacao?.concordancia_avaliado === true && (
+                                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900 leading-relaxed">
+                                        <strong>Passo 3 — Avaliado concordou.</strong> Pode imprimir
+                                        o PDF oficial e clicar em Concluir. Só depois o
+                                        professor/funcionário também poderá imprimir.
+                                    </div>
+                                )}
+                                {estado === 'ASSINADA' &&
+                                    avaliacao?.concordancia_avaliado === false && (
+                                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
+                                        <strong>Avaliado não concordou.</strong> A ficha ficou
+                                        registada sem impressão oficial. Contacte o avaliado ou a
+                                        tutela conforme o Art. 25.º.
+                                    </div>
+                                )}
+                                {podeDivulgar && (
+                                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                                        Fluxo: 1) Guardar → 2) Divulgar → 3) Avaliado clica Concorda
+                                        → 4) Escola imprime / conclui → 5) Avaliado pode imprimir.
+                                    </p>
+                                )}
+                                <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
                                     <button
                                         type="button"
                                         disabled={busy}
-                                        onClick={handleConcluir}
-                                        className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-white text-sm font-semibold hover:bg-slate-900 disabled:opacity-50"
+                                        onClick={onClose}
+                                        className="min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
                                     >
-                                        Concluir
+                                        Fechar
                                     </button>
-                                )}
-                                {avaliacao.estado === 'DIVULGADA' &&
-                                    avaliacao.concordancia_avaliado == null && (
-                                    <p className="text-xs text-amber-800 self-center max-w-[14rem]">
-                                        Aguarde a concordância do avaliado antes de concluir.
-                                    </p>
-                                )}
+                                    {podeDivulgar && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                disabled={busy}
+                                                onClick={() => handleSave()}
+                                                className="min-h-[44px] px-5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 shadow-sm shadow-blue-600/20 disabled:opacity-50 inline-flex items-center justify-center gap-2"
+                                            >
+                                                {busy ? (
+                                                    <>
+                                                        <Icons.Spinner className="w-4 h-4" />
+                                                        A guardar…
+                                                    </>
+                                                ) : (
+                                                    'Guardar'
+                                                )}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={busy}
+                                                onClick={handleDivulgar}
+                                                className="min-h-[44px] px-4 rounded-xl border border-blue-200 bg-blue-50 text-blue-800 text-sm font-semibold hover:bg-blue-100 disabled:opacity-50"
+                                            >
+                                                Divulgar ao avaliado
+                                            </button>
+                                        </>
+                                    )}
+                                    {podeConcluir && (
+                                        <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={handleConcluir}
+                                            className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-white text-sm font-semibold hover:bg-slate-900 disabled:opacity-50"
+                                        >
+                                            Concluir
+                                        </button>
+                                    )}
+                                </div>
                             </div>
                         )}
-
-                        {/* Aviso à direcção: não assina em nome do avaliado */}
-                        {isAvaliadorGestao &&
-                            !isProprioAvaliado &&
-                            avaliacao.concordancia_avaliado == null &&
-                            (avaliacao.estado === 'DIVULGADA' ||
-                                avaliacao.estado === 'EM_AVALIACAO') && (
-                                <p className="text-xs text-slate-500 leading-relaxed rounded-lg bg-white border border-slate-200 px-3 py-2">
-                                    A concordância (Art. 25.º) só pode ser registada pelo próprio
-                                    avaliado na sua conta — a direcção não assina em nome de outrem.
-                                </p>
-                            )}
 
                         {/* Só o avaliado vê Concorda / Não concorda */}
                         {podeAssinar && (
                             <div className="flex flex-col sm:flex-row gap-2 sm:justify-end pt-1 border-t border-slate-200/80">
                                 <p className="text-xs text-slate-500 sm:mr-auto self-center">
-                                    A sua assinatura (Art. 25.º)
+                                    A sua assinatura (Art. 25.º) — escolha Concorda ou Não concorda
                                 </p>
                                 <button
                                     type="button"

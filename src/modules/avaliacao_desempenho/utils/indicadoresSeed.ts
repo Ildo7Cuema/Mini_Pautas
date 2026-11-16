@@ -25,8 +25,8 @@ export const TIPO_PERIODO_LABELS: Record<TipoPeriodoCiclo, string> = {
 }
 
 export const INSTRUMENTO_LABELS: Record<InstrumentoCodigo, string> = {
-    FICHA_DOCENTE: 'Ficha docente (Anexos II/III)',
-    FICHA_TECNICO_ADMIN: 'Ficha técnico/admin (Anexo IV)',
+    FICHA_DOCENTE: 'Ficha docente — Anexos II (trim.) / III (anual)',
+    FICHA_TECNICO_ADMIN: 'Ficha técnico/admin — Anexo IV',
 }
 
 /** Periodos disponíveis por tipo de ciclo (Art. 13.º + Art. 17.º fichas trimestrais/anuais). */

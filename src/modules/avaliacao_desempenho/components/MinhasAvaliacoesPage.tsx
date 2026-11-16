@@ -1,23 +1,25 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../../contexts/AuthContext'
-import { fetchMinhasAvaliacoesProfessor } from '../api/minhasAvaliacoes'
+import { fetchMinhasAvaliacoes } from '../api/minhasAvaliacoes'
 import { AvaliacaoFichaModal } from './AvaliacaoFichaModal'
 import { labelMencao } from '../utils/classificacao'
 import { ESTADO_AVALIACAO_LABELS, PERIODO_LABELS } from '../utils/indicadoresSeed'
 import type { AdAvaliacao } from '../types'
 
 /**
- * Vista do professor (Art. 25.º): consultar fichas divulgadas e registar Concorda / Não concorda.
+ * Vista do avaliado (Art. 25.º): professor ou funcionário/secretário
+ * consulta fichas divulgadas e regista Concorda / Não concorda.
  */
 export const MinhasAvaliacoesPage: React.FC = () => {
-    const { professorProfile } = useAuth()
+    const { user, professorProfile, secretarioProfile, isProfessor, isSecretario } =
+        useAuth()
     const [avaliacoes, setAvaliacoes] = useState<AdAvaliacao[]>([])
     const [loading, setLoading] = useState(true)
     const [err, setErr] = useState<string | null>(null)
     const [fichaId, setFichaId] = useState<string | null>(null)
 
     const load = useCallback(async () => {
-        if (!professorProfile?.id) {
+        if (!user?.id) {
             setAvaliacoes([])
             setLoading(false)
             return
@@ -25,26 +27,30 @@ export const MinhasAvaliacoesPage: React.FC = () => {
         setLoading(true)
         setErr(null)
         try {
-            const data = await fetchMinhasAvaliacoesProfessor(professorProfile.id)
+            const data = await fetchMinhasAvaliacoes()
             setAvaliacoes(data)
         } catch (e: unknown) {
             setErr(e instanceof Error ? e.message : 'Erro ao carregar as suas avaliações.')
         } finally {
             setLoading(false)
         }
-    }, [professorProfile?.id])
+    }, [user?.id])
 
     useEffect(() => {
         void load()
     }, [load])
 
     const podeAssinarFicha = (a: AdAvaliacao) =>
-        a.concordancia_avaliado == null &&
-        (a.estado === 'DIVULGADA' ||
-            a.estado === 'EM_AVALIACAO' ||
-            a.estado === 'CONCLUIDA')
+        a.concordancia_avaliado == null && a.estado === 'DIVULGADA'
 
     const pendentes = avaliacoes.filter(podeAssinarFicha)
+    const temPerfilAvaliado = isProfessor || isSecretario || !!professorProfile
+
+    const escolaIdFicha =
+        avaliacoes.find(a => a.id === fichaId)?.escola_id ||
+        professorProfile?.escola_id ||
+        secretarioProfile?.escola_id ||
+        ''
 
     return (
         <div className="space-y-4 md:space-y-6 animate-fade-in">
@@ -62,9 +68,9 @@ export const MinhasAvaliacoesPage: React.FC = () => {
                 </div>
             )}
 
-            {!professorProfile && (
+            {!temPerfilAvaliado && !loading && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    Perfil de professor não encontrado. Contacte a administração da escola.
+                    Não foi encontrado um perfil de avaliado associado a esta conta.
                 </div>
             )}
 
@@ -87,14 +93,17 @@ export const MinhasAvaliacoesPage: React.FC = () => {
                         ))}
                     </div>
                 ) : avaliacoes.length === 0 ? (
-                    <div className="px-4 py-10 text-center text-sm text-slate-500">
-                        Ainda não há fichas de avaliação associadas ao seu perfil.
-                        <br />
-                        Quando a escola divulgar a avaliação, aparece aqui.
+                    <div className="px-4 py-10 text-center text-sm text-slate-500 space-y-2">
+                        <p>Ainda não há fichas divulgadas para o seu perfil.</p>
+                        <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                            A ficha só aparece depois da escola clicar em{' '}
+                            <strong className="text-slate-600">Divulgar ao avaliado</strong>.
+                            Use a mesma conta do professor/funcionário que foi avaliado e
+                            verifique também o sino de notificações.
+                        </p>
                     </div>
                 ) : (
                     <>
-                        {/* Desktop */}
                         <div className="hidden md:block overflow-x-auto">
                             <table className="min-w-full text-sm">
                                 <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
@@ -160,7 +169,6 @@ export const MinhasAvaliacoesPage: React.FC = () => {
                             </table>
                         </div>
 
-                        {/* Mobile */}
                         <ul className="md:hidden divide-y divide-slate-100">
                             {avaliacoes.map(a => (
                                 <li key={a.id} className="p-4 space-y-2">
@@ -203,11 +211,7 @@ export const MinhasAvaliacoesPage: React.FC = () => {
             {fichaId && (
                 <AvaliacaoFichaModal
                     avaliacaoId={fichaId}
-                    escolaId={
-                        avaliacoes.find(a => a.id === fichaId)?.escola_id ||
-                        professorProfile?.escola_id ||
-                        ''
-                    }
+                    escolaId={escolaIdFicha}
                     onClose={() => {
                         setFichaId(null)
                         void load()

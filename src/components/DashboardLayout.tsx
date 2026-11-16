@@ -503,7 +503,8 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
         if (item.path === 'censo-escolar') return isEscola // Censo Escolar — escola only (MVP)
         if (item.path === 'templates') return isEscola // Only show templates menu for School Admins
         if (item.path === 'avaliacao-desempenho') return isEscola // DP 28/22 — gestão (escola)
-        if (item.path === 'minhas-avaliacoes') return isProfessor // Art. 25.º — concordância do avaliado
+        // Art. 25.º — professor ou staff (secretário) avaliado como funcionário
+        if (item.path === 'minhas-avaliacoes') return isProfessor || isSecretarioRole
         if (item.path === 'solicitacoes') return isProfessor // Only show solicitacoes for Professors
         return true
     })
@@ -605,6 +606,14 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                 { name: 'Pagamentos', icon: iconPayments, path: 'propinas', showInMobile: true },
             )
         }
+
+        // Art. 25.º — própria ficha / concordância (todos os cargos com login)
+        items.push({
+            name: 'Minha avaliação',
+            icon: iconAvaliacaoRh,
+            path: 'minhas-avaliacoes',
+            showInMobile: true,
+        })
 
         items.push({ name: 'Configurações', icon: iconSettings, path: 'settings', showInMobile: false })
         return items

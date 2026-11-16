@@ -178,7 +178,7 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                     </h1>
                     <p className="text-sm text-slate-500 mt-1 max-w-2xl">
                         Regime Jurídico dos Agentes de Educação — Decreto Presidencial n.º 28/22.
-                        Fichas trimestrais/anuais (Anexos II–IV) e mapa geral (Art. 32.º).
+                        Modelos oficiais DP 28/22: Anexos II–IV (p. 977+) e mapa geral (Art. 32.º).
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-2">

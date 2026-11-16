@@ -92,6 +92,7 @@ export interface AdAvaliacao {
         subcategoria?: string | null
         user_id?: string | null
         numero_funcionario?: string | null
+        email?: string | null
     } | null
     scores?: AdAvaliacaoScore[]
     ciclo?: AdCiclo | null

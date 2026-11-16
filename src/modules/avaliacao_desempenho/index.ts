@@ -15,7 +15,16 @@ export {
 export {
     exportFichaAvaliacaoPdf,
     resolveAnexoOficial,
+    descritorGraduacao,
 } from './utils/exportFichaPdf'
+export {
+    formatCr,
+    findIndicadorOficial,
+    INDICADORES_DOCENTE_OFICIAIS,
+    INDICADORES_TECNICO_OFICIAIS,
+    resolveAnexoCodigo,
+    tituloFichaOficial,
+} from './utils/anexosOficiais'
 export { exportMapaGeralPdf, exportMapaGeralExcel } from './utils/exportMapa'
 export {
     exportConsolidadoAvaliacaoExcel,

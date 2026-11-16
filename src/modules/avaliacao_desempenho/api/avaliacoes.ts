@@ -35,7 +35,7 @@ export async function fetchAvaliacoes(
         .select(`
             *,
             professor:professores(id, nome_completo, email, user_id, numero_agente, especialidade, funcoes),
-            funcionario:funcionarios_escola(id, nome_completo, categoria, cargo, subcategoria, user_id, numero_funcionario),
+            funcionario:funcionarios_escola(id, nome_completo, categoria, cargo, subcategoria, user_id, numero_funcionario, email),
             ciclo:ad_ciclos(id, ano_referencia, tipo_periodo, estado)
         `)
         .eq('escola_id', escolaId)
@@ -56,7 +56,7 @@ export async function fetchAvaliacaoDetalhe(avaliacaoId: string): Promise<AdAval
         .select(`
             *,
             professor:professores(id, nome_completo, email, user_id, numero_agente, especialidade, funcoes),
-            funcionario:funcionarios_escola(id, nome_completo, categoria, cargo, subcategoria, user_id, numero_funcionario),
+            funcionario:funcionarios_escola(id, nome_completo, categoria, cargo, subcategoria, user_id, numero_funcionario, email),
             ciclo:ad_ciclos(id, ano_referencia, tipo_periodo, estado),
             scores:ad_avaliacao_scores(
                 id, avaliacao_id, indicador_id, graduacao, valor,
@@ -251,6 +251,47 @@ export async function registarConcordancia(
     const detalhe = await fetchAvaliacaoDetalhe(avaliacaoId)
     if (!detalhe) throw new Error('Avaliação não encontrada após assinatura')
     return detalhe
+}
+
+/**
+ * Anexo III — pontuações trimestrais do mesmo avaliado no ciclo,
+ * indexadas por código de indicador (para média anual no PDF).
+ */
+export async function fetchTrimestraisPorIndicador(params: {
+    cicloId: string
+    professorId?: string | null
+    funcionarioId?: string | null
+}): Promise<Record<string, Partial<Record<'TRIM1' | 'TRIM2' | 'TRIM3', number | null>>>> {
+    let q = supabase
+        .from('ad_avaliacoes')
+        .select(`
+            periodo,
+            scores:ad_avaliacao_scores(
+                graduacao,
+                indicador:ad_indicadores_catalogo(codigo)
+            )
+        `)
+        .eq('ciclo_id', params.cicloId)
+        .in('periodo', ['TRIM1', 'TRIM2', 'TRIM3'])
+
+    if (params.professorId) q = q.eq('professor_id', params.professorId)
+    else if (params.funcionarioId) q = q.eq('funcionario_id', params.funcionarioId)
+    else return {}
+
+    const { data, error } = await q
+    if (error) throw error
+
+    const out: Record<string, Partial<Record<'TRIM1' | 'TRIM2' | 'TRIM3', number | null>>> = {}
+    for (const row of data || []) {
+        const periodo = row.periodo as 'TRIM1' | 'TRIM2' | 'TRIM3'
+        for (const s of row.scores || []) {
+            const codigo = (s.indicador as { codigo?: string } | null)?.codigo
+            if (!codigo) continue
+            if (!out[codigo]) out[codigo] = {}
+            out[codigo][periodo] = s.graduacao ?? null
+        }
+    }
+    return out
 }
 
 /** Mapa geral Art. 32.º — ordem alfabética, preferindo ficha ANUAL quando existir. */

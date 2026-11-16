@@ -14,6 +14,7 @@ export async function createNotification(
     dadosAdicionais?: Record<string, any>
 ): Promise<{ data: AppNotification | null; error: Error | null }> {
     try {
+        const { link: linkFromDados, ...restDados } = dadosAdicionais || {}
         const { data, error } = await supabase
             .from('notificacoes')
             .insert({
@@ -21,8 +22,12 @@ export async function createNotification(
                 tipo,
                 titulo,
                 mensagem: mensagem || '',
-                link: dadosAdicionais?.link || '',
-                lida: false
+                link: linkFromDados || '',
+                lida: false,
+                dados_adicionais:
+                    restDados && Object.keys(restDados).length > 0
+                        ? restDados
+                        : {},
             })
             .select()
             .single()

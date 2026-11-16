@@ -33,6 +33,7 @@ export const STAFF_AREA_MODULES: Record<StaffLoginCargo, string[]> = {
         'Turmas',
         'Relatórios',
         'Avaliação de Desempenho',
+        'Minha avaliação',
         'Matrículas',
         'Configurações',
     ],
@@ -42,12 +43,14 @@ export const STAFF_AREA_MODULES: Record<StaffLoginCargo, string[]> = {
         'Pagamentos',
         'Turmas',
         'Avaliação de Desempenho',
+        'Minha avaliação',
         'Matrículas',
         'Configurações',
     ],
     TECNICO_SECRETARIA: [
         'Dashboard',
         'Pagamentos',
+        'Minha avaliação',
         'Configurações',
     ],
 }
@@ -123,6 +126,9 @@ export function staffAllowedPages(cargo?: string | null): string[] {
     const c = normalizeStaffCargo(cargo)
     const base = ['dashboard', 'settings']
 
+    // Art. 25.º — qualquer staff pode ver a própria ficha e concordar
+    const propriaAvaliacao = ['minhas-avaliacoes']
+
     if (c === 'DIRECTOR_PEDAGOGICO') {
         return [
             ...base,
@@ -133,6 +139,7 @@ export function staffAllowedPages(cargo?: string | null): string[] {
             'grades',
             'avaliacao-desempenho',
             'avaliacao-desempenho-mapa',
+            ...propriaAvaliacao,
         ]
     }
     if (c === 'DIRECTOR_ADMINISTRATIVO') {
@@ -146,10 +153,11 @@ export function staffAllowedPages(cargo?: string | null): string[] {
             'matriculas',
             'avaliacao-desempenho',
             'avaliacao-desempenho-mapa',
+            ...propriaAvaliacao,
         ]
     }
     // Técnico de Secretaria
-    return [...base, 'propinas', 'tuition']
+    return [...base, 'propinas', 'tuition', ...propriaAvaliacao]
 }
 
 export function staffCanOpenPage(cargo: string | null | undefined, page: string): boolean {

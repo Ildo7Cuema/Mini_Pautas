@@ -549,6 +549,9 @@ function App() {
                         return <MapaGeralAvaliacaoPage onNavigate={handleNavigate} />
                     }
                     return <Dashboard onNavigate={handleNavigate} searchQuery={searchQuery} />
+                case 'minhas-avaliacoes':
+                    // Art. 25.º — secretário/funcionário regista concordância na própria ficha
+                    return <MinhasAvaliacoesPage />
                 default:
                     return <Dashboard onNavigate={handleNavigate} searchQuery={searchQuery} />
             }

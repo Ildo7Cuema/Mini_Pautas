@@ -34,7 +34,7 @@ ON CONFLICT (codigo) DO UPDATE SET
     nome = EXCLUDED.nome,
     descricao = EXCLUDED.descricao;
 
--- Indicadores com coeficientes de ponderação (ajustáveis quando PDF oficial dos anexos estiver disponível)
+-- Indicadores com Coeficiente de Reparação (CR) — Anexo I DP 28/22 (p. 977)
 CREATE TABLE IF NOT EXISTS ad_indicadores_catalogo (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     instrumento_codigo TEXT NOT NULL REFERENCES ad_instrumentos_catalogo(codigo) ON DELETE CASCADE,
@@ -51,35 +51,35 @@ CREATE INDEX IF NOT EXISTS idx_ad_indicadores_instrumento
     ON ad_indicadores_catalogo(instrumento_codigo);
 
 COMMENT ON TABLE ad_indicadores_catalogo IS
-    'Indicadores Art. 18.º DP 28/22. Coeficientes seedáveis — CF = Σ(graduação×coef) / Σ(coef)';
+    'Indicadores Anexo I DP 28/22 (p. 977). CF = Σ(graduação×CR) / Σ(CR)';
 
--- Seed docentes (5 indicadores — pesos relativos iniciais que somam 100)
+-- Seed docentes — CR oficiais Anexo I a)
 INSERT INTO ad_indicadores_catalogo (instrumento_codigo, codigo, nome, coeficiente_ponderacao, ordem)
 VALUES
-    ('FICHA_DOCENTE', 'QUALIDADE_EA', 'Qualidade do processo de Ensino-Aprendizagem', 30, 1),
-    ('FICHA_DOCENTE', 'PROGRESSO_ALUNO', 'Progresso do aluno ou desenvolvimento do aluno', 25, 2),
-    ('FICHA_DOCENTE', 'RESPONSABILIDADE', 'Responsabilidade', 15, 3),
-    ('FICHA_DOCENTE', 'APERFEICOAMENTO', 'Aperfeiçoamento profissional e inovação pedagógica', 15, 4),
-    ('FICHA_DOCENTE', 'RELACOES_HUMANAS', 'Relações humanas', 15, 5)
+    ('FICHA_DOCENTE', 'QUALIDADE_EA', 'Qualidade do processo de Ensino e Aprendizagem', 0.2, 1),
+    ('FICHA_DOCENTE', 'PROGRESSO_ALUNO', 'Progresso do aluno ou desenvolvimento do aluno', 0.3, 2),
+    ('FICHA_DOCENTE', 'RESPONSABILIDADE', 'Responsabilidade', 0.2, 3),
+    ('FICHA_DOCENTE', 'APERFEICOAMENTO', 'Aperfeiçoamento profissional e inovação pedagógica', 0.1, 4),
+    ('FICHA_DOCENTE', 'RELACOES_HUMANAS', 'Relações Humanas', 0.2, 5)
 ON CONFLICT (instrumento_codigo, codigo) DO UPDATE SET
     nome = EXCLUDED.nome,
     coeficiente_ponderacao = EXCLUDED.coeficiente_ponderacao,
     ordem = EXCLUDED.ordem,
     ativo = true;
 
--- Seed técnico/admin (10 indicadores — pesos iguais 10)
+-- Seed técnico/admin — CR oficiais Anexo I b) (0,1 cada)
 INSERT INTO ad_indicadores_catalogo (instrumento_codigo, codigo, nome, coeficiente_ponderacao, ordem)
 VALUES
-    ('FICHA_TECNICO_ADMIN', 'ANALISE_PROFISSIONAL', 'Capacidade de análise profissional', 10, 1),
-    ('FICHA_TECNICO_ADMIN', 'INTERESSE', 'Interesse', 10, 2),
-    ('FICHA_TECNICO_ADMIN', 'CONHECIMENTOS', 'Conhecimentos ligados ao trabalho', 10, 3),
-    ('FICHA_TECNICO_ADMIN', 'ORGANIZACAO', 'Organização', 10, 4),
-    ('FICHA_TECNICO_ADMIN', 'SIGILO', 'Sigilo profissional', 10, 5),
-    ('FICHA_TECNICO_ADMIN', 'CRIATIVIDADE', 'Criatividade', 10, 6),
-    ('FICHA_TECNICO_ADMIN', 'RELACIONAMENTO', 'Relacionamento interpessoal', 10, 7),
-    ('FICHA_TECNICO_ADMIN', 'ATENCAO', 'Atenção', 10, 8),
-    ('FICHA_TECNICO_ADMIN', 'PONTUALIDADE_ASSIDUIDADE', 'Pontualidade e assiduidade', 10, 9),
-    ('FICHA_TECNICO_ADMIN', 'DISCIPLINA', 'Disciplina', 10, 10)
+    ('FICHA_TECNICO_ADMIN', 'ANALISE_PROFISSIONAL', 'Capacidade de análise profissional', 0.1, 1),
+    ('FICHA_TECNICO_ADMIN', 'INTERESSE', 'Interesse', 0.1, 2),
+    ('FICHA_TECNICO_ADMIN', 'CONHECIMENTOS', 'Conhecimentos ligados ao trabalho', 0.1, 3),
+    ('FICHA_TECNICO_ADMIN', 'ORGANIZACAO', 'Organização', 0.1, 4),
+    ('FICHA_TECNICO_ADMIN', 'SIGILO', 'Sigilo Profissional', 0.1, 5),
+    ('FICHA_TECNICO_ADMIN', 'CRIATIVIDADE', 'Criatividade', 0.1, 6),
+    ('FICHA_TECNICO_ADMIN', 'RELACIONAMENTO', 'Relacionamento interpessoal', 0.1, 7),
+    ('FICHA_TECNICO_ADMIN', 'ATENCAO', 'Atenção', 0.1, 8),
+    ('FICHA_TECNICO_ADMIN', 'PONTUALIDADE_ASSIDUIDADE', 'Pontualidade e Assiduidade', 0.1, 9),
+    ('FICHA_TECNICO_ADMIN', 'DISCIPLINA', 'Disciplina', 0.1, 10)
 ON CONFLICT (instrumento_codigo, codigo) DO UPDATE SET
     nome = EXCLUDED.nome,
     coeficiente_ponderacao = EXCLUDED.coeficiente_ponderacao,

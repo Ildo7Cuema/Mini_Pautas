@@ -1,9 +1,10 @@
 /**
  * Classificação final e menções — Decreto Presidencial n.º 28/22
- * Art. 19.º (perequação) + Art. 20.º (menções)
+ * Art. 19.º (perequação com CR do Anexo I) + Art. 20.º (menções)
  *
- * CF = Σ(graduação_i × coeficiente_i) / Σ(coeficiente_i)
- * Graduação Anexo I: 5 | 10 | 15 | 20
+ * CF = Σ(graduação_i × CR_i) / Σ(CR_i)
+ * Graduação: 5 | 10 | 15 | 20
+ * CR oficiais (p. 977): docente 0,2 / 0,3 / 0,2 / 0,1 / 0,2 · técnico 0,1 × 10
  */
 
 import type { GraduacaoIndicador, MencaoClassificacao } from '../types'
