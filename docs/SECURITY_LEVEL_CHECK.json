@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-11-08T14:28:22.280Z",
+  "generatedAt": "2026-11-16T09:06:22.329Z",
   "score": 100,
   "level": "BOM",
-  "passed": 18,
+  "passed": 49,
   "failed": 0,
-  "total": 18,
+  "total": 49,
   "results": [
     {
       "id": "rpc-is-conselho-gestor-exists",
@@ -19,6 +19,13 @@
       "expected": "seed school present",
       "passed": true,
       "detail": "Escola Primária Seed Luanda"
+    },
+    {
+      "id": "seed-escola-b",
+      "area": "Setup",
+      "expected": "second seed school for cross-tenant",
+      "passed": true,
+      "detail": "Escola Secundária Seed Benguela"
     },
     {
       "id": "seed-emails",
@@ -123,7 +130,7 @@
       "area": "Tokens",
       "expected": "no token in dados_adicionais",
       "passed": true,
-      "detail": "checked=6 withToken=0"
+      "detail": "checked=15 withToken=0"
     },
     {
       "id": "frontend-uses-anon-only",
@@ -131,6 +138,216 @@
       "expected": "supabaseClient uses anon key only",
       "passed": true,
       "detail": "anon only"
+    },
+    {
+      "id": "anon-cannot-list-escolas",
+      "area": "Payments",
+      "expected": "anon SELECT escolas blocked/empty",
+      "passed": true,
+      "detail": "empty (ok)"
+    },
+    {
+      "id": "prof-a-cannot-read-alunos-b",
+      "area": "Cross-tenant",
+      "expected": "professor school A blocked from alunos school B",
+      "passed": true,
+      "detail": "empty (ok)"
+    },
+    {
+      "id": "prof-a-cannot-read-notas-b",
+      "area": "Cross-tenant",
+      "expected": "professor school A blocked from notas school B",
+      "passed": true,
+      "detail": "empty (ok)"
+    },
+    {
+      "id": "prof-a-cannot-read-aluno-b-by-id",
+      "area": "Cross-tenant",
+      "expected": "direct ID read of foreign aluno blocked",
+      "passed": true,
+      "detail": "empty (ok)"
+    },
+    {
+      "id": "prof-a-cannot-read-nota-b-by-id",
+      "area": "Cross-tenant",
+      "expected": "direct ID read of foreign nota blocked",
+      "passed": true,
+      "detail": "empty (ok)"
+    },
+    {
+      "id": "prof-a-cannot-read-licenca-b",
+      "area": "Cross-tenant",
+      "expected": "professor blocked from foreign licencas",
+      "passed": true,
+      "detail": "empty (ok)"
+    },
+    {
+      "id": "prof-a-can-read-own-alunos",
+      "area": "Cross-tenant",
+      "expected": "professor still reads own-school alunos",
+      "passed": true,
+      "detail": "own=3 seedCount=72"
+    },
+    {
+      "id": "escola-a-cannot-read-licenca-b",
+      "area": "Cross-tenant",
+      "expected": "ESCOLA A blocked from licencas B",
+      "passed": true,
+      "detail": "empty (ok)"
+    },
+    {
+      "id": "escola-a-cannot-update-licenca-b",
+      "area": "Cross-tenant",
+      "expected": "ESCOLA A cannot update foreign licenca",
+      "passed": true,
+      "detail": "blocked/no-op"
+    },
+    {
+      "id": "escola-a-cannot-read-tx-b",
+      "area": "Cross-tenant",
+      "expected": "ESCOLA A blocked from transacoes B",
+      "passed": true,
+      "detail": "empty (ok)"
+    },
+    {
+      "id": "prof-cannot-self-promote-superadmin",
+      "area": "PrivilegeEscalation",
+      "expected": "UPDATE tipo_perfil→SUPERADMIN blocked",
+      "passed": true,
+      "detail": "new row violates row-level security policy for table \"user_profiles\""
+    },
+    {
+      "id": "prof-cannot-hop-to-escola-b",
+      "area": "PrivilegeEscalation",
+      "expected": "cannot change profile to ESCOLA of school B",
+      "passed": true,
+      "detail": "new row violates row-level security policy for table \"user_profiles\""
+    },
+    {
+      "id": "anon-cannot-insert-transacao",
+      "area": "Payments",
+      "expected": "anon INSERT transacoes_pagamento blocked",
+      "passed": true,
+      "detail": "new row violates row-level security policy for table \"transacoes_pagamento\""
+    },
+    {
+      "id": "prof-cannot-insert-transacao",
+      "area": "Payments",
+      "expected": "professor INSERT fake payment blocked",
+      "passed": true,
+      "detail": "new row violates row-level security policy for table \"transacoes_pagamento\""
+    },
+    {
+      "id": "prof-cannot-update-own-licenca",
+      "area": "Payments",
+      "expected": "professor cannot mutate licenca estado",
+      "passed": true,
+      "detail": "blocked/no-op"
+    },
+    {
+      "id": "escola-cannot-rpc-delete-escola",
+      "area": "PrivilegeEscalation",
+      "expected": "backup_and_delete_escola blocked for ESCOLA",
+      "passed": true,
+      "detail": "denied via payload: {\"success\":false,\"error\":\"Apenas SUPERADMIN pode eliminar escolas\"}"
+    },
+    {
+      "id": "dp-luanda-cannot-read-benguela-alunos",
+      "area": "GeoScope",
+      "expected": "DP Luanda blocked from SEED-SEC alunos",
+      "passed": true,
+      "detail": "empty (ok)"
+    },
+    {
+      "id": "dp-luanda-escolas-scoped-to-province",
+      "area": "GeoScope",
+      "expected": "DP Luanda cannot list escolas outside Luanda",
+      "passed": true,
+      "detail": "in-scope=4"
+    },
+    {
+      "id": "dp-luanda-can-read-luanda-seed",
+      "area": "GeoScope",
+      "expected": "DP Luanda reads SEED-PRI escola and/or alunos",
+      "passed": true,
+      "detail": "escola=yes alunos=0"
+    },
+    {
+      "id": "webhook-rejects-unsigned",
+      "area": "Edge",
+      "expected": "payment-webhook rejects missing HMAC",
+      "passed": true,
+      "detail": "HTTP 401 {\"error\":\"Invalid signature\"}"
+    },
+    {
+      "id": "edge-prof-cannot-delete-escola",
+      "area": "Edge",
+      "expected": "superadmin-delete-escola rejects professor",
+      "passed": true,
+      "detail": "HTTP 404 {\"code\":\"NOT_FOUND\",\"message\":\"Requested function was not found\"}"
+    },
+    {
+      "id": "lookup-no-blind-dump",
+      "area": "Edge",
+      "expected": "public-school-lookup without code does not dump schools",
+      "passed": true,
+      "detail": "HTTP 400 {\"success\":false,\"error\":\"Identificador inválido. Forneça o código ou email da escola.\"}"
+    },
+    {
+      "id": "anon-cannot-register-guardian",
+      "area": "PrivilegeEscalation",
+      "expected": "anon blocked from register_guardian_account",
+      "passed": true,
+      "detail": "permission denied for function register_guardian_account"
+    },
+    {
+      "id": "anon-cannot-read-role-cache",
+      "area": "PrivilegeEscalation",
+      "expected": "anon SELECT role_cache blocked/empty",
+      "passed": true,
+      "detail": "empty (ok)"
+    },
+    {
+      "id": "prof-cannot-insert-propina",
+      "area": "Payments",
+      "expected": "professor INSERT pagamentos_propinas blocked",
+      "passed": true,
+      "detail": "new row violates row-level security policy for table \"pagamentos_propinas\""
+    },
+    {
+      "id": "prof-cannot-forge-audit",
+      "area": "PrivilegeEscalation",
+      "expected": "professor INSERT superadmin_actions blocked",
+      "passed": true,
+      "detail": "new row violates row-level security policy for table \"superadmin_actions\""
+    },
+    {
+      "id": "prof-cannot-link-foreign-guardian",
+      "area": "PrivilegeEscalation",
+      "expected": "professor cannot link arbitrary guardian on foreign aluno",
+      "passed": true,
+      "detail": "{\"success\":false,\"error\":\"Sem permissão para ligar esta conta\"}"
+    },
+    {
+      "id": "formula-parser-has-whitelist",
+      "area": "Secrets",
+      "expected": "formulaParser enforces token whitelist",
+      "passed": true,
+      "detail": "whitelist present"
+    },
+    {
+      "id": "sanitize-html-uses-dompurify",
+      "area": "Secrets",
+      "expected": "sanitizeHtml uses DOMPurify",
+      "passed": true,
+      "detail": "DOMPurify"
+    },
+    {
+      "id": "vercel-has-csp-hsts",
+      "area": "Secrets",
+      "expected": "vercel.json has CSP + HSTS",
+      "passed": true,
+      "detail": "CSP+HSTS"
     }
   ]
 }

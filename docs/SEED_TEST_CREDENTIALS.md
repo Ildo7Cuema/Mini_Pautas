@@ -246,7 +246,7 @@ Criada pela migração `supabase/migrations/20251216_seed_superadmin.sql` (não 
 | Campo | Valor |
 |--------|--------|
 | Email | `superadmin@edugest.ao` |
-| Password | `EduGest@2024!ChangeMe` |
+| Password | **[REMOVIDA DO REPOSITÓRIO]** — rodar rotação imediata se ainda for a password de seed |
 | Perfil | SUPERADMIN |
 
-> Em produção, altere esta password assim que possível.
+> **Segurança:** a password por omissão da migração de seed NÃO deve permanecer em produção nem em documentação versionada. Altere-a no painel Supabase Auth e active `password_change_required` no metadata se aplicável.

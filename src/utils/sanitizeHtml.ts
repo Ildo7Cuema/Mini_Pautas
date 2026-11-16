@@ -1,28 +1,72 @@
 /**
- * Sanitização HTML básica para templates de documentos / rich text.
- * Remove scripts, handlers on*, javascript: e tags perigosas.
- * Não é um substituto completo de DOMPurify, mas cobre o risco XSS stored típico.
+ * Sanitização HTML para templates de documentos / rich text.
+ * Usa DOMPurify (whitelist) — defesa contra XSS stored (VULN-009).
  */
+import DOMPurify from 'dompurify'
 
-const DANGEROUS_TAGS = /<\/?(?:script|iframe|object|embed|link|meta|base|form|input|button|textarea|select|svg|math|style)\b[^>]*>/gi
-
-const EVENT_HANDLER_ATTR = /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
-
-const JS_URI = /\s+(href|src|xlink:href|action)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*'|\s*javascript:[^\s>]+)/gi
-
-const DATA_HTML_URI =
-    /\s+(href|src)\s*=\s*(?:"\s*data:text\/html[^"]*"|'\s*data:text\/html[^']*'|\s*data:text\/html[^\s>]+)/gi
+const PURIFY_CONFIG: DOMPurify.Config = {
+    ALLOWED_TAGS: [
+        'p',
+        'br',
+        'div',
+        'span',
+        'strong',
+        'b',
+        'em',
+        'i',
+        'u',
+        's',
+        'sub',
+        'sup',
+        'ul',
+        'ol',
+        'li',
+        'h1',
+        'h2',
+        'h3',
+        'h4',
+        'h5',
+        'h6',
+        'table',
+        'thead',
+        'tbody',
+        'tr',
+        'th',
+        'td',
+        'a',
+        'img',
+        'blockquote',
+        'hr',
+        'pre',
+        'code',
+    ],
+    ALLOWED_ATTR: [
+        'href',
+        'target',
+        'rel',
+        'src',
+        'alt',
+        'title',
+        'class',
+        'style',
+        'width',
+        'height',
+        'colspan',
+        'rowspan',
+        'align',
+    ],
+    ALLOW_DATA_ATTR: false,
+    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'input', 'svg', 'math', 'link', 'meta', 'base', 'style'],
+    FORBID_ATTR: ['onerror', 'onclick', 'onload', 'onmouseover'],
+}
 
 export function sanitizeHtml(html: string): string {
     if (!html) return ''
-    let out = String(html)
-    // repetir para remnants aninhados simples
-    for (let i = 0; i < 3; i++) {
-        out = out
-            .replace(DANGEROUS_TAGS, '')
-            .replace(EVENT_HANDLER_ATTR, '')
-            .replace(JS_URI, '')
-            .replace(DATA_HTML_URI, '')
+    // DOMPurify no browser; em SSR/node sem window devolver strip básico
+    if (typeof window === 'undefined') {
+        return String(html)
+            .replace(/<\/?(?:script|iframe|object|embed|link|meta|base|form)\b[^>]*>/gi, '')
+            .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     }
-    return out
+    return DOMPurify.sanitize(String(html), PURIFY_CONFIG)
 }

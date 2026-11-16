@@ -114,61 +114,73 @@ export function validateFormula(
     }
 }
 
+/** Funções matemáticas permitidas nas fórmulas (whitelist). */
+const ALLOWED_FORMULA_FNS = new Set(['min', 'max', 'round', 'floor', 'ceil', 'abs'])
+
 /**
- * Safely evaluates a mathematical expression with given variables
- * Uses Function constructor with restricted scope for security
+ * Após substituir componentes e converter if(), a expressão só pode conter
+ * números, operadores aritméticos/comparação e nomes da whitelist.
+ * Impede acesso a globais do browser (window, document, localStorage, etc.).
+ */
+function assertSafeFormulaExpression(expr: string): void {
+    const withoutFns = expr.replace(/\b(min|max|round|floor|ceil|abs)\b/gi, '')
+    if (!/^[0-9+\-*/().,?\s:<>=!&|]+$/.test(withoutFns)) {
+        throw new Error('Fórmula contém tokens não permitidos')
+    }
+    // Bloquear identificadores residuais (defesa em profundidade)
+    const idents = expr.match(/\b[a-zA-Z_][a-zA-Z0-9_]*\b/g) || []
+    for (const id of idents) {
+        if (!ALLOWED_FORMULA_FNS.has(id.toLowerCase())) {
+            throw new Error(`Identificador não permitido na fórmula: ${id}`)
+        }
+    }
+}
+
+/**
+ * Safely evaluates a mathematical expression with given variables.
+ * Whitelist de tokens + Function com parâmetros apenas para funções matemáticas.
  */
 function evaluateFormula(
     expressao: string,
     valores: Record<string, number>
 ): number {
-    // Create a safe evaluation context
-    const safeContext = {
-        ...valores,
-        Math: {
-            min: Math.min,
-            max: Math.max,
-            round: Math.round,
-            floor: Math.floor,
-            ceil: Math.ceil,
-            abs: Math.abs,
-        },
-        min: Math.min,
-        max: Math.max,
-        round: Math.round,
-    };
-
-    // Replace component names with their values in the expression
-    let processedExpression = expressao;
+    // Replace component names with their numeric values
+    let processedExpression = expressao
     Object.keys(valores).forEach((key) => {
-        const regex = new RegExp(`\\b${key}\\b`, 'g');
-        processedExpression = processedExpression.replace(regex, valores[key].toString());
-    });
+        const regex = new RegExp(`\\b${key}\\b`, 'g')
+        processedExpression = processedExpression.replace(regex, String(valores[key]))
+    })
 
     // Handle 'if' function: if(condition, trueValue, falseValue)
     processedExpression = processedExpression.replace(
-        /if\s*\(\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^)]+)\s*\)/g,
+        /if\s*\(\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^)]+)\s*\)/gi,
         '(($1) ? ($2) : ($3))'
-    );
+    )
+
+    assertSafeFormulaExpression(processedExpression)
 
     try {
-        // Use Function constructor for safe evaluation
         const evaluator = new Function(
-            ...Object.keys(safeContext),
+            'min',
+            'max',
+            'round',
+            'floor',
+            'ceil',
+            'abs',
             `"use strict"; return (${processedExpression});`
-        );
+        )
 
-        const result = evaluator(...Object.values(safeContext));
+        const result = evaluator(Math.min, Math.max, Math.round, Math.floor, Math.ceil, Math.abs)
 
         if (typeof result !== 'number' || !isFinite(result)) {
-            throw new Error('Resultado inválido da fórmula');
+            throw new Error('Resultado inválido da fórmula')
         }
 
-        return result;
+        return result
     } catch (error) {
         throw new Error(
             `Erro ao avaliar fórmula: ${error instanceof Error ? error.message : 'Erro desconhecido'}`
-        );
+        )
     }
 }
 
