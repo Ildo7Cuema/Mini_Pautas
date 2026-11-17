@@ -59,12 +59,18 @@ export interface TemplateConfig {
         texto: string
         logo_url?: string
         alinhamento: 'left' | 'center' | 'right'
+        /** Tamanho da fonte do cabeçalho em pt (padrão 11). */
+        fontSize?: number
+        /** Estilo da fonte do cabeçalho (padrão 'bold'). */
+        fontStyle?: 'normal' | 'bold' | 'italic' | 'bolditalic'
     }
     rodape: {
         mostrar: boolean
         texto: string
         alinhamento: 'left' | 'center' | 'right'
     }
+    /** Tamanho base do corpo em pt para o wrapper HTML (padrão 13.5). */
+    conteudoFontSize?: number
 }
 
 // Official Angola Republic Emblem - stored locally in /public folder
@@ -342,14 +348,17 @@ export const generatePDF = async (
     if (config.cabecalho.mostrar) {
         let currentY = headerEndY
 
-        // Use Helvetica as fallback for Cambria (jsPDF doesn't have Cambria built-in)
-        doc.setFont('helvetica', 'bold')
-        doc.setFontSize(11)
+        // Helvetica fallback (jsPDF não inclui Cambria)
+        const headerFontSize = config.cabecalho.fontSize ?? 11
+        const headerFontStyle = config.cabecalho.fontStyle ?? 'bold'
+        doc.setFont('helvetica', headerFontStyle)
+        doc.setFontSize(headerFontSize)
 
         const headerLines = processTemplate(config.cabecalho.texto, data).split('\n')
+        const headerLineGap = Math.max(4.2, headerFontSize * 0.45)
         headerLines.forEach(line => {
             doc.text(line, pageWidth / 2, currentY, { align: 'center' })
-            currentY += 5.5
+            currentY += headerLineGap
         })
 
         // Draw shorter, centered line separator with 0.6 spacing from header text
@@ -370,7 +379,7 @@ export const generatePDF = async (
     const contentWidthMm = 170
     tempDiv.style.width = `${contentWidthMm}mm`
     tempDiv.style.fontFamily = 'Cambria, Georgia, serif'
-    tempDiv.style.fontSize = '13.5pt'
+    tempDiv.style.fontSize = `${config.conteudoFontSize ?? 13.5}pt`
     tempDiv.style.lineHeight = '1.6'
     tempDiv.style.textAlign = 'justify'
     tempDiv.style.padding = '0'
@@ -389,21 +398,40 @@ export const generatePDF = async (
                 document.body.removeChild(tempDiv)
 
                 // === FOOTER ===
+                // Linhas em Y distintos para evitar sobreposição (texto + página + marca).
                 if (config.rodape.mostrar) {
                     const pageCount = pdf.getNumberOfPages()
-                    pdf.setFont('times', 'italic')
-                    pdf.setFontSize(9)
+                    const footerMaxWidth = pageWidth - marginLeft - marginRight
 
                     for (let i = 1; i <= pageCount; i++) {
                         pdf.setPage(i)
-                        const footerText = processTemplate(config.rodape.texto, data)
-                        pdf.text(footerText, pageWidth / 2, pageHeight - 15, { align: 'center' })
-                        pdf.text(`Página ${i} de ${pageCount}`, pageWidth - marginRight, pageHeight - 15, { align: 'right' })
+
+                        pdf.setFont('helvetica', 'normal')
                         pdf.setFontSize(7)
-                        pdf.setFont('times', 'normal')
-                        pdf.text('EduGest Angola — Sistema de Gestão Escolar', pageWidth / 2, pageHeight - 8, { align: 'center' })
-                        pdf.setFont('times', 'italic')
-                        pdf.setFontSize(9)
+                        const footerText = processTemplate(config.rodape.texto, data)
+                        const wrapped = pdf.splitTextToSize(footerText, footerMaxWidth)
+                        const lines = Array.isArray(wrapped) ? wrapped : [String(wrapped)]
+                        const lineHeight = 3.2
+                        let y = pageHeight - 18 - Math.max(0, lines.length - 1) * lineHeight
+                        lines.forEach((line: string) => {
+                            pdf.text(line, pageWidth / 2, y, { align: 'center' })
+                            y += lineHeight
+                        })
+
+                        pdf.setFontSize(7)
+                        pdf.text(
+                            `Página ${i} de ${pageCount}`,
+                            pageWidth / 2,
+                            pageHeight - 11,
+                            { align: 'center' },
+                        )
+                        pdf.setFontSize(6)
+                        pdf.text(
+                            'EduGest Angola - Sistema de Gestão Escolar',
+                            pageWidth / 2,
+                            pageHeight - 7,
+                            { align: 'center' },
+                        )
                     }
                 }
 

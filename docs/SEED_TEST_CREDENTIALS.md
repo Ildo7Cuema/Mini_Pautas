@@ -239,6 +239,50 @@ Não remove escolas, direções ou utilizadores reais fora destes marcadores.
 
 ---
 
+## Seed previsão de reforma (opcional)
+
+Cria funcionários na **janela de alerta ≤ 12 meses** (e um controlo fora da janela) para testar o menu **Reformas** e as notificações `reforma_previsao`.
+
+**Pré-requisito:** `npm run seed:test` (usa a Escola Primária + DM Belas + DP Luanda).
+
+```bash
+# Criar / actualizar
+npm run seed:reforma
+
+# Recriar do zero
+npm run seed:reforma -- --force
+
+# Remover só esta seed
+npm run seed:reforma:clean
+```
+
+### Cenários (datas relativas a “hoje”)
+
+| Nº agente / funcionário | Nome | Urgência esperada | Onde aparece |
+|-------------------------|------|-------------------|--------------|
+| `SEED-REF-ESC-01` (+ prof) | António Silva Seed Reforma Elegível | Já elegível (idade) | Escola / DM / DP |
+| `SEED-REF-ESC-02` | Maria João Seed Reforma Urgente | ≤ 6 meses | Escola / DM / DP |
+| `SEED-REF-ESC-03` (+ prof) | Carlos Mendes Seed Reforma Próxima | ≤ 12 meses | Escola / DM / DP |
+| `SEED-REF-ESC-04` | Teresa Costa Seed Reforma Mãe | ≤ 6 meses (redução 3 filhos) | Escola / DM / DP |
+| `SEED-REF-ESC-05` | Pedro Almeida Seed Reforma 35 Anos | Já elegível (420 meses) | Escola / DM / DP |
+| `SEED-REF-ESC-06` | Sofia Pereira Seed Reforma Controlo | **Fora** (não deve listar) | — |
+
+Também cria espelhos em pessoal DM (`SEED-REF-DM-*`) e DP (`SEED-REF-DP-*`).
+
+### Contas para validar
+
+| Perfil | Email | Password | Menu |
+|--------|--------|----------|------|
+| Escola | `admin.primaria@seed.edugest.test` | `SeedTest@2026!` | Reformas |
+| DM Belas | `dm.belas@seed.edugest.test` | `SeedTest@2026!` | Reformas |
+| DP Luanda | `dp.luanda@seed.edugest.test` | `SeedTest@2026!` | Reformas |
+
+> Após a seed, faça logout/login (ou limpe `localStorage` `edugest_reforma_notif_last_sync`) para disparar as notificações no dashboard.
+
+Marcador de limpeza: `numero_funcionario` / `numero_agente` a começar por `SEED-REF-`.
+
+---
+
 ## SUPERADMIN (conta de sistema)
 
 Criada pela migração `supabase/migrations/20251216_seed_superadmin.sql` (não faz parte do `npm run seed:test`).

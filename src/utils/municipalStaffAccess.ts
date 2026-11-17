@@ -43,6 +43,7 @@ const PAGES_BY_DEPARTAMENTO: Record<DepartamentoMunicipal, string[]> = {
         'concursos-publicos',
         'relatorios-municipais',
         'municipal-pessoal',
+        'reforma-previsao',
         'avaliacao-desempenho-municipal',
     ],
     INSPECCAO_SUPERVISAO: [
@@ -70,6 +71,7 @@ export const ADMIN_MUNICIPAL_PAGES = [
     'concursos-publicos',
     'relatorios-municipais',
     'municipal-pessoal',
+    'reforma-previsao',
     'avaliacao-desempenho-municipal',
     'config-documentos',
     'reports',

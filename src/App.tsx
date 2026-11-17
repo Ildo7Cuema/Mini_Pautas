@@ -21,6 +21,7 @@ const ReportsPage = lazy(() => import('./components/ReportsPage').then(m => ({ d
 const SettingsPage = lazy(() => import('./components/SettingsPage').then(m => ({ default: m.SettingsPage })))
 const TeachersPage = lazy(() => import('./components/TeachersPage').then(m => ({ default: m.TeachersPage })))
 const StaffPage = lazy(() => import('./components/StaffPage').then(m => ({ default: m.StaffPage })))
+const ProvaveisReformasPage = lazy(() => import('./components/ProvaveisReformasPage').then(m => ({ default: m.ProvaveisReformasPage })))
 const ProfessorRegistration = lazy(() => import('./components/ProfessorRegistration').then(m => ({ default: m.ProfessorRegistration })))
 const StudentRegistration = lazy(() => import('./components/StudentRegistration').then(m => ({ default: m.StudentRegistration })))
 const GuardianRegistration = lazy(() => import('./components/GuardianRegistration').then(m => ({ default: m.GuardianRegistration })))
@@ -389,6 +390,8 @@ function App() {
                     return <ConcursosMunicipaisPage />
                 case 'municipal-pessoal':
                     return <PessoalMunicipalPage />
+                case 'reforma-previsao':
+                    return <ProvaveisReformasPage />
                 case 'avaliacao-desempenho-municipal':
                     return <ConsolidadoAvaliacaoTutelaPage variant="municipal" />
                 case 'config-documentos':
@@ -437,6 +440,8 @@ function App() {
                     return <RelatoriosProvinciaisPage />
                 case 'provincial-pessoal':
                     return <PessoalProvincialPage />
+                case 'reforma-previsao':
+                    return <ProvaveisReformasPage />
                 case 'avaliacao-desempenho-provincial':
                     return <ConsolidadoAvaliacaoTutelaPage variant="provincial" />
                 case 'provincial-planeamento':
@@ -589,6 +594,8 @@ function App() {
                 return <TeachersPage onNavigate={handleNavigate} searchQuery={searchQuery} />
             case 'staff':
                 return <StaffPage onNavigate={handleNavigate} searchQuery={searchQuery} />
+            case 'reforma-previsao':
+                return <ProvaveisReformasPage />
             case 'subscription':
             case 'escola-subscricao':
                 return <SubscriptionPage />

@@ -245,12 +245,16 @@ Com os melhores cumprimentos,
 
 ---
 
-### Anexos sugeridos para reunião comercial
+### Anexos para reunião comercial / envio formal
 
-1. Demonstração guiada (30–45 minutos)  
-2. Guia do utilizador — Escola e Professor  
-3. Resumo técnico de segurança e arquitectura  
-4. Proposta comercial de licenciamento  
+| N.º | Documento | Ficheiro |
+|-----|-----------|----------|
+| **1** | Demonstração prática da plataforma (roteiro 30–45 min) | [`ANEXO_01_DEMONSTRACAO_PRATICA.md`](./ANEXO_01_DEMONSTRACAO_PRATICA.md) |
+| **2** | Guia de utilização para os diferentes perfis | [`ANEXO_02_GUIA_UTILIZACAO_PERFIS.md`](./ANEXO_02_GUIA_UTILIZACAO_PERFIS.md) |
+| **3** | Resumo técnico da arquitectura e segurança | [`ANEXO_03_RESUMO_TECNICO_ARQUITECTURA_SEGURANCA.md`](./ANEXO_03_RESUMO_TECNICO_ARQUITECTURA_SEGURANCA.md) |
+| **4** | Proposta comercial e condições de licenciamento | [`ANEXO_04_PROPOSTA_COMERCIAL_LICENCIAMENTO.md`](./ANEXO_04_PROPOSTA_COMERCIAL_LICENCIAMENTO.md) |
+
+Guia operacional alargado (Escola e Professor): [`GUIA_UTILIZADOR_ESCOLA_E_PROFESSOR.md`](./GUIA_UTILIZADOR_ESCOLA_E_PROFESSOR.md).
 
 ---
 

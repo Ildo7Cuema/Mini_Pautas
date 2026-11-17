@@ -60,9 +60,18 @@ export const ANGOLA_LEGAL_DOCS: AngolaLegalDoc[] = [
         tag: 'Reforma / Tempo de Serviço',
         title: 'Decreto Presidencial n.º 299/20 — Regime Jurídico sobre a Protecção Social na Velhice',
         description:
-            'Reforma por velhice aos 60 anos ou 420 meses de contribuições; prazo de garantia de 180 meses; redução de idade para mães trabalhadoras (1 ano por filho, máx. 5); contagem do tempo de serviço (Arts. 4.º, 7.º e 9.º). Aplicável aos agentes da educação no âmbito da Protecção Social Obrigatória.',
+            'Reforma por velhice aos 60 anos ou 420 meses de contribuições; prazo de garantia de 180 meses; redução de idade para mães trabalhadoras (1 ano por filho, máx. 5); contagem do tempo de serviço (Arts. 4.º, 7.º e 9.º). Documentação do pedido: BI, certificados de tempo de serviço e remunerações/contribuições (Arts. 14.º e 15.º). Aplicável aos agentes da educação no âmbito da Protecção Social Obrigatória.',
         published: 'Diário da República Iª Série n.º 186 de 23 de Novembro de 2020',
         url: 'https://lex.ao/docs/presidente-da-republica/2020/decreto-presidencial-n-o-299-20-de-23-de-novembro/',
+    },
+    {
+        id: 'reforma-instrucao-processos',
+        tag: 'Reforma / Tempo de Serviço',
+        title: 'Decreto Presidencial n.º 219/20 — Instrução de processos de reforma',
+        description:
+            'Documentos para instrução do processo: BI, despacho de desvinculação, certificado de contagem de tempo (incluindo outras instituições), declaração de remunerações dos últimos 12 meses e IBAN (Art. 5.º).',
+        published: 'Diário da República de 26 de Agosto de 2020',
+        url: 'https://lex.ao/docs/presidente-da-republica/2020/decreto-presidencial-n-o-219-20-de-26-de-agosto/',
     },
     {
         id: 'lei-bases-funcao-publica',

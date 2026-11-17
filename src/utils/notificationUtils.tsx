@@ -1,6 +1,6 @@
 // Notification types and utilities
 
-export type NotificationType = 'aluno_novo' | 'nota_lancada' | 'nota_lancada_admin' | 'nota_final_calculada' | 'relatorio_gerado' | 'sistema' | 'escola_nova' | 'atualizacao_sistema' | 'sugestao' | 'documento_status'
+export type NotificationType = 'aluno_novo' | 'nota_lancada' | 'nota_lancada_admin' | 'nota_final_calculada' | 'relatorio_gerado' | 'sistema' | 'escola_nova' | 'atualizacao_sistema' | 'sugestao' | 'documento_status' | 'reforma_previsao'
 
 export interface AppNotification {
     id: string
@@ -161,6 +161,16 @@ export function getNotificationIcon(tipo: string): NotificationIconConfig {
                 ),
                 color: 'text-cyan-600',
                 bgColor: 'bg-cyan-100'
+            }
+        case 'reforma_previsao':
+            return {
+                icon: (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                ),
+                color: 'text-amber-700',
+                bgColor: 'bg-amber-100'
             }
         case 'novo_concurso_publico':
             return {

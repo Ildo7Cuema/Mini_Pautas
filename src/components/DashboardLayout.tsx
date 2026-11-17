@@ -13,6 +13,7 @@ import { NotificationPanel } from './NotificationPanel'
 import { NotificationDetailModal } from './NotificationDetailModal'
 import { AppNotification } from '../utils/notificationUtils'
 import { fetchNotifications, markAsRead, markAllAsRead, deleteNotification, deleteAllNotifications, subscribeToNotifications } from '../utils/notificationApi'
+import { syncReformaNotificacoes } from '../utils/reformaNotificacoes'
 import { isSuperAdmin } from '../utils/permissions'
 import {
     getDepartamentoProvincialLabel,
@@ -93,6 +94,53 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
             loadNotifications()
         }
     }, [user])
+
+    // Alertas de previsão de reforma (≤ 12 meses) — Escola / DM / DP
+    useEffect(() => {
+        if (!user) return
+
+        const run = async () => {
+            let criadas = 0
+            if (isEscola && escolaProfile?.id) {
+                criadas = await syncReformaNotificacoes({
+                    role: 'ESCOLA',
+                    userId: user.id,
+                    escolaId: escolaProfile.id,
+                    escolaNome: escolaProfile.nome,
+                })
+            } else if (isDirecaoMunicipalRole && direcaoMunicipalProfile?.municipio) {
+                criadas = await syncReformaNotificacoes({
+                    role: 'DIRECAO_MUNICIPAL',
+                    userId: user.id,
+                    municipio: direcaoMunicipalProfile.municipio,
+                    direcaoMunicipalId: direcaoMunicipalProfile.id,
+                })
+            } else if (isDirecaoProvincialRole && direcaoProvincialProfile?.provincia) {
+                criadas = await syncReformaNotificacoes({
+                    role: 'DIRECAO_PROVINCIAL',
+                    userId: user.id,
+                    provincia: direcaoProvincialProfile.provincia,
+                    direcaoProvincialId: direcaoProvincialProfile.id,
+                })
+            }
+            if (criadas > 0) {
+                await loadNotifications()
+            }
+        }
+
+        void run()
+    }, [
+        user?.id,
+        isEscola,
+        isDirecaoMunicipalRole,
+        isDirecaoProvincialRole,
+        escolaProfile?.id,
+        escolaProfile?.nome,
+        direcaoMunicipalProfile?.id,
+        direcaoMunicipalProfile?.municipio,
+        direcaoProvincialProfile?.id,
+        direcaoProvincialProfile?.provincia,
+    ])
 
     // Listen for navigate CustomEvent from SuperAdminDashboard quick actions
     useEffect(() => {
@@ -372,6 +420,16 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
             ),
             path: 'staff',
             showInMobile: true,
+        },
+        {
+            name: 'Reformas',
+            icon: (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+            ),
+            path: 'reforma-previsao',
+            showInMobile: false,
         },
         {
             name: 'Templates',
@@ -722,6 +780,16 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
             showInMobile: false,
         },
         {
+            name: 'Reformas',
+            icon: (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+            ),
+            path: 'reforma-previsao',
+            showInMobile: false,
+        },
+        {
             name: 'Configurações',
             icon: (
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -835,6 +903,16 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
             ),
             path: 'provincial-pessoal',
             showInMobile: true,
+        },
+        {
+            name: 'Reformas',
+            icon: (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+            ),
+            path: 'reforma-previsao',
+            showInMobile: false,
         },
         {
             name: 'Avaliação RH',
