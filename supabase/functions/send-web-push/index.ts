@@ -148,14 +148,31 @@ serve(async (req) => {
 
     webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate)
 
+    const frontendBase = (
+        Deno.env.get('FRONTEND_URL') ||
+        'https://mini-pautas.vercel.app'
+    ).replace(/\/$/, '')
+    const absoluteNavigate = `${frontendBase}${openUrl.startsWith('/') ? openUrl : `/${openUrl}`}`
+    const notifTag = body.notificacao_id ? `notif-${body.notificacao_id}` : 'edugest-notification'
+
+    // Classic SW fields + Safari Declarative Web Push (web_push: 8030 + app_badge)
     const payload = JSON.stringify({
+        web_push: 8030,
         title: titulo,
         body: mensagem,
         url: openUrl,
         link: page || undefined,
-        tag: body.notificacao_id ? `notif-${body.notificacao_id}` : 'edugest-notification',
+        tag: notifTag,
         tipo: body.tipo || undefined,
         unreadCount,
+        app_badge: unreadCount,
+        notification: {
+            title: titulo,
+            body: mensagem,
+            navigate: absoluteNavigate,
+            tag: notifTag,
+            icon: `${frontendBase}/favicon.png`,
+        },
     })
 
     let sent = 0

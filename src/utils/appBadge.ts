@@ -19,11 +19,20 @@ export async function setAppIconBadge(count: number): Promise<void> {
     if (!isAppBadgeSupported()) return
     const nav = navigator as BadgeNavigator
     try {
+        // iOS: badges only appear with notification permission, and only on Home Screen PWAs
+        if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
+            return
+        }
         const n = Math.max(0, Math.floor(Number(count) || 0))
         if (n > 0) {
             await nav.setAppBadge?.(n)
         } else {
             await nav.clearAppBadge?.()
+        }
+        // Also ask the SW (helps some iOS builds keep badge in sync)
+        if ('serviceWorker' in navigator) {
+            const reg = await navigator.serviceWorker.ready.catch(() => null)
+            reg?.active?.postMessage({ type: 'SET_APP_BADGE', count: n })
         }
     } catch (err) {
         console.warn('[badge] setAppIconBadge failed:', err)

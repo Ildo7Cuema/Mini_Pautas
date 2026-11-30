@@ -57,6 +57,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
     const [notifications, setNotifications] = useState<AppNotification[]>([])
     const [selectedNotification, setSelectedNotification] = useState<AppNotification | null>(null)
     const [loadingNotifications, setLoadingNotifications] = useState(false)
+    const [notificationsReady, setNotificationsReady] = useState(false)
 
     // Helper to get display name
     const getDisplayName = () => {
@@ -175,6 +176,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
         const { data } = await fetchNotifications(user.id)
         setNotifications(data)
         setLoadingNotifications(false)
+        setNotificationsReady(true)
     }
 
     // Subscribe to real-time notifications
@@ -219,15 +221,11 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
 
     const unreadCount = notifications.filter(n => !n.lida).length
 
-    // Home-screen app icon badge (iOS/Android PWA) — mirrors unread notifications
+    // Home-screen app icon badge — only after first fetch (avoid clearing badge on mount)
     useEffect(() => {
+        if (!notificationsReady) return
         void setAppIconBadge(unreadCount)
-        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-            void navigator.serviceWorker.ready.then((reg) => {
-                reg.active?.postMessage({ type: 'SET_APP_BADGE', count: unreadCount })
-            }).catch(() => {})
-        }
-    }, [unreadCount])
+    }, [unreadCount, notificationsReady])
 
     const handleSignOut = () => {
         void setAppIconBadge(0)
