@@ -397,6 +397,11 @@ serve(async (req) => {
             })
         }
 
+        const modoIntegracao =
+            modo.modo_integracao === 'webframe' || modo.modo_integracao === 'iframe'
+                ? 'webframe'
+                : 'api'
+
         return new Response(
             JSON.stringify({
                 success: true,
@@ -409,6 +414,7 @@ serve(async (req) => {
                 plano,
                 tipo_instituicao: tipo,
                 instituicao_id: instituicaoId,
+                modo_integracao: modoIntegracao,
             }),
             { headers: corsHeaders },
         )

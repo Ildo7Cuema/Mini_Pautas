@@ -151,7 +151,7 @@ serve(async (req) => {
         // Check pagamento online habilitado para esta escola
         const { data: gpoConfig } = await admin
             .from('escola_gpo_config')
-            .select('pagamento_online_habilitado, provider_ativo, ambiente')
+            .select('pagamento_online_habilitado, provider_ativo, ambiente, modo_integracao')
             .eq('escola_id', escolaId)
             .maybeSingle()
 
@@ -209,6 +209,11 @@ serve(async (req) => {
                         transaction_id: existingTx.id,
                         payment_url: paymentUrl,
                         reference: (existingTx.metadata as Record<string, unknown>)?.reference,
+                        modo_integracao:
+                            gpoConfig.modo_integracao === 'webframe' ||
+                            gpoConfig.modo_integracao === 'iframe'
+                                ? 'webframe'
+                                : 'api',
                         message: 'Pagamento já iniciado. Use o link existente.',
                     }),
                     { headers: corsHeaders },
@@ -348,6 +353,11 @@ serve(async (req) => {
             throw new Error('Erro ao registar transação de propina')
         }
 
+        const modoIntegracao =
+            gpoConfig.modo_integracao === 'webframe' || gpoConfig.modo_integracao === 'iframe'
+                ? 'webframe'
+                : 'api'
+
         return new Response(
             JSON.stringify({
                 success: true,
@@ -357,6 +367,7 @@ serve(async (req) => {
                 expires_at: expiresAt,
                 valor: valorPagar,
                 moeda: 'AOA',
+                modo_integracao: modoIntegracao,
             }),
             { headers: corsHeaders },
         )

@@ -20,6 +20,7 @@ interface Body {
     pagamento_online_habilitado?: boolean
     provider_ativo?: Provider
     ambiente?: 'sandbox' | 'producao'
+    modo_integracao?: 'api' | 'webframe'
     merchant_id?: string
     mensagem_modo_manual?: string
     client_id?: string
@@ -231,12 +232,21 @@ serve(async (req) => {
             .maybeSingle()
         const prev = (modoRow?.valor || {}) as Record<string, unknown>
 
+        const modoIntegracao =
+            body.modo_integracao === 'webframe' || body.modo_integracao === 'api'
+                ? body.modo_integracao
+                : (prev.modo_integracao as string) === 'webframe' ||
+                    (prev.modo_integracao as string) === 'iframe'
+                  ? 'webframe'
+                  : 'api'
+
         const modoValor = {
             ...prev,
             modo_atual: online ? 'online' : 'manual',
             pagamento_online_habilitado: online,
             provider_ativo: provider,
             ambiente: body.ambiente || prev.ambiente || 'sandbox',
+            modo_integracao: modoIntegracao,
             merchant_id: nextSecrets.merchant_id || '',
             credenciais_configuradas: credenciaisOk,
             providers_configurados: credenciaisOk

@@ -28,6 +28,7 @@ interface Body {
     pagamento_online_habilitado?: boolean
     provider_ativo?: Provider
     ambiente?: 'sandbox' | 'producao'
+    modo_integracao?: 'api' | 'webframe'
     merchant_id?: string
     client_id?: string
     client_secret?: string
@@ -136,6 +137,11 @@ serve(async (req) => {
                         pagamento_online_habilitado: gpoRow?.pagamento_online_habilitado ?? false,
                         provider_ativo: provider,
                         ambiente: gpoRow?.ambiente || 'sandbox',
+                        modo_integracao:
+                            gpoRow?.modo_integracao === 'webframe' ||
+                            gpoRow?.modo_integracao === 'iframe'
+                                ? 'webframe'
+                                : 'api',
                         merchant_id: secrets?.merchant_id || gpoRow?.merchant_id || '',
                         credenciais_configuradas: credenciais,
                         client_id_masked: mask(secrets?.client_id),
@@ -229,6 +235,11 @@ serve(async (req) => {
             if (error) throw error
         }
 
+        const modoIntegracao =
+            body.modo_integracao === 'webframe' || body.modo_integracao === 'api'
+                ? body.modo_integracao
+                : 'api'
+
         // Upsert escola_gpo_config (public fields — never credentials)
         const { error: gpoErr } = await admin.from('escola_gpo_config').upsert(
             {
@@ -236,6 +247,7 @@ serve(async (req) => {
                 pagamento_online_habilitado: online,
                 provider_ativo: provider,
                 ambiente: body.ambiente || 'sandbox',
+                modo_integracao: modoIntegracao,
                 merchant_id: nextSecrets.merchant_id || null,
                 updated_at: new Date().toISOString(),
                 updated_by: userData.user.id,
@@ -252,6 +264,7 @@ serve(async (req) => {
                     pagamento_online_habilitado: online,
                     provider_ativo: provider,
                     ambiente: body.ambiente || 'sandbox',
+                    modo_integracao: modoIntegracao,
                     merchant_id: nextSecrets.merchant_id || '',
                     credenciais_configuradas: credenciaisOk,
                     client_id_masked: mask(nextSecrets.client_id),

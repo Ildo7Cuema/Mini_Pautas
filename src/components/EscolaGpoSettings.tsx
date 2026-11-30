@@ -31,6 +31,7 @@ export const EscolaGpoSettings: React.FC<EscolaGpoSettingsProps> = ({ escolaId }
         pagamento_online_habilitado: boolean
         provider_ativo: 'emis_gpo' | 'proxypay' | 'appypay'
         ambiente: 'sandbox' | 'producao'
+        modo_integracao: 'api' | 'webframe'
         merchant_id: string
         client_id: string
         client_secret: string
@@ -40,6 +41,7 @@ export const EscolaGpoSettings: React.FC<EscolaGpoSettingsProps> = ({ escolaId }
         pagamento_online_habilitado: false,
         provider_ativo: 'emis_gpo',
         ambiente: 'sandbox',
+        modo_integracao: 'api',
         merchant_id: '',
         client_id: '',
         client_secret: '',
@@ -62,6 +64,10 @@ export const EscolaGpoSettings: React.FC<EscolaGpoSettingsProps> = ({ escolaId }
                     pagamento_online_habilitado: cfg.pagamento_online_habilitado,
                     provider_ativo: cfg.provider_ativo || 'emis_gpo',
                     ambiente: cfg.ambiente || 'sandbox',
+                    modo_integracao:
+                        cfg.modo_integracao === 'webframe' || (cfg.modo_integracao as string) === 'iframe'
+                            ? 'webframe'
+                            : 'api',
                     merchant_id: cfg.merchant_id || '',
                     client_id: '',
                     client_secret: '',
@@ -87,6 +93,7 @@ export const EscolaGpoSettings: React.FC<EscolaGpoSettingsProps> = ({ escolaId }
                 pagamento_online_habilitado: form.pagamento_online_habilitado,
                 provider_ativo: form.provider_ativo,
                 ambiente: form.ambiente,
+                modo_integracao: form.modo_integracao,
                 merchant_id: form.merchant_id || undefined,
                 client_id: form.client_id || undefined,
                 client_secret: form.client_secret || undefined,
@@ -100,6 +107,10 @@ export const EscolaGpoSettings: React.FC<EscolaGpoSettingsProps> = ({ escolaId }
                 pagamento_online_habilitado: updated.pagamento_online_habilitado,
                 provider_ativo: updated.provider_ativo,
                 ambiente: updated.ambiente,
+                modo_integracao:
+                    updated.modo_integracao === 'webframe' || (updated.modo_integracao as string) === 'iframe'
+                        ? 'webframe'
+                        : 'api',
                 merchant_id: updated.merchant_id || '',
                 api_url: updated.api_url || '',
                 // Clear sensitive fields after save
@@ -238,8 +249,8 @@ export const EscolaGpoSettings: React.FC<EscolaGpoSettingsProps> = ({ escolaId }
                             </button>
                         </label>
 
-                        {/* Provider + Ambiente */}
-                        <div className="grid grid-cols-2 gap-3">
+                        {/* Provider + Ambiente + Integração */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
                                 <label className="block text-xs font-medium text-slate-600 mb-1">
                                     Provider
@@ -277,7 +288,28 @@ export const EscolaGpoSettings: React.FC<EscolaGpoSettingsProps> = ({ escolaId }
                                     <option value="producao">Produção</option>
                                 </select>
                             </div>
+                            <div>
+                                <label className="block text-xs font-medium text-slate-600 mb-1">
+                                    Integração
+                                </label>
+                                <select
+                                    value={form.modo_integracao}
+                                    onChange={(e) =>
+                                        setForm((f) => ({
+                                            ...f,
+                                            modo_integracao: e.target.value as 'api' | 'webframe',
+                                        }))
+                                    }
+                                    className="w-full text-sm border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white"
+                                >
+                                    <option value="api">API (redirect)</option>
+                                    <option value="webframe">Webframe (embutido)</option>
+                                </select>
+                            </div>
                         </div>
+                        <p className="text-xs text-slate-500 -mt-2">
+                            Forma de integração permitida: apenas <strong>API</strong> ou <strong>Webframe</strong>.
+                        </p>
 
                         {/* Credentials */}
                         <div className="space-y-3">

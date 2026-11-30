@@ -12,6 +12,7 @@ import {
 } from '../utils/license'
 
 type Provider = 'emis_gpo' | 'proxypay' | 'appypay' | 'manual'
+type ModoIntegracao = 'api' | 'webframe'
 
 const PROVIDER_LABELS: Record<Provider, string> = {
     emis_gpo: 'EMIS GPO',
@@ -25,6 +26,16 @@ const PROVIDER_DESCRIPTIONS: Record<Provider, string> = {
     proxypay: 'Referências de pagamento via ProxyPay Angola',
     appypay: 'Pagamentos via AppyPay Angola',
     manual: 'Apenas transferência bancária com aprovação manual',
+}
+
+const INTEGRACAO_LABELS: Record<ModoIntegracao, string> = {
+    api: 'API',
+    webframe: 'Webframe',
+}
+
+const INTEGRACAO_DESCRIPTIONS: Record<ModoIntegracao, string> = {
+    api: 'Checkout por redireccionamento para a URL do gateway (recomendado)',
+    webframe: 'Checkout embutido por Webframe dentro da aplicação',
 }
 
 function MaskedInput({
@@ -82,6 +93,7 @@ export const SuperAdminPaymentGateway: React.FC = () => {
     const [onlineEnabled, setOnlineEnabled] = useState(false)
     const [provider, setProvider] = useState<Provider>('manual')
     const [ambiente, setAmbiente] = useState<'sandbox' | 'producao'>('sandbox')
+    const [modoIntegracao, setModoIntegracao] = useState<ModoIntegracao>('api')
     const [merchantId, setMerchantId] = useState('')
     const [clientId, setClientId] = useState('')
     const [clientSecret, setClientSecret] = useState('')
@@ -117,6 +129,11 @@ export const SuperAdminPaymentGateway: React.FC = () => {
                 setOnlineEnabled(cfg.pagamento_online_habilitado ?? false)
                 setProvider((cfg.provider_ativo as Provider) || 'manual')
                 setAmbiente(cfg.ambiente || 'sandbox')
+                setModoIntegracao(
+                    cfg.modo_integracao === 'webframe' || (cfg.modo_integracao as string) === 'iframe'
+                        ? 'webframe'
+                        : 'api',
+                )
                 setMerchantId(cfg.merchant_id || '')
                 setClientId(cfg.client_id || '')
                 setWebhookUrl(cfg.webhook_url || '')
@@ -154,6 +171,7 @@ export const SuperAdminPaymentGateway: React.FC = () => {
             pagamento_online_habilitado: onlineEnabled,
             provider_ativo: provider,
             ambiente,
+            modo_integracao: modoIntegracao,
             merchant_id: merchantId || undefined,
             api_url: apiUrl || undefined,
             dados_bancarios: {
@@ -285,7 +303,36 @@ export const SuperAdminPaymentGateway: React.FC = () => {
                 </div>
             </div>
 
-            {/* Card 3: Credentials (only when not manual) */}
+            {/* Card 3: Integration mode (API | Webframe) */}
+            {provider !== 'manual' && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div className="px-6 py-4 border-b border-slate-100">
+                        <h2 className="font-semibold text-slate-900">Forma de Integração</h2>
+                        <p className="text-xs text-slate-500 mt-0.5">Apenas API ou Webframe</p>
+                    </div>
+                    <div className="px-6 py-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {(['api', 'webframe'] as ModoIntegracao[]).map((m) => (
+                            <button
+                                key={m}
+                                type="button"
+                                onClick={() => setModoIntegracao(m)}
+                                className={`text-left px-4 py-3 rounded-xl border-2 transition-all ${
+                                    modoIntegracao === m
+                                        ? 'border-primary-500 bg-primary-50'
+                                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                                }`}
+                            >
+                                <p className={`font-semibold text-sm ${modoIntegracao === m ? 'text-primary-700' : 'text-slate-800'}`}>
+                                    {INTEGRACAO_LABELS[m]}
+                                </p>
+                                <p className="text-xs text-slate-500 mt-0.5">{INTEGRACAO_DESCRIPTIONS[m]}</p>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {/* Card 4: Credentials (only when not manual) */}
             {provider !== 'manual' && (
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                     <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">

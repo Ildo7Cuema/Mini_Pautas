@@ -26,6 +26,7 @@ import {
     type DadosBancarios
 } from '../utils/license'
 import { PriceEditModal } from './PriceEditModal'
+import { PaymentIframeModal } from './PaymentIframeModal'
 import type { LicenseStatus, TransacaoPagamento, PrecoLicenca, PlanoLicenca, PlanoAssinaturaResolvido, TipoInstituicaoAssinatura } from '../types'
 
 export const SubscriptionPage: React.FC = () => {
@@ -88,6 +89,7 @@ export const SubscriptionPage: React.FC = () => {
         payment_url?: string
         message?: string
     } | null>(null)
+    const [iframePaymentUrl, setIframePaymentUrl] = useState<string | null>(null)
 
     // Price editing (SUPERADMIN only)
     const [showEditModal, setShowEditModal] = useState(false)
@@ -266,12 +268,21 @@ export const SubscriptionPage: React.FC = () => {
             })
 
             if (result.success && result.payment_url) {
-                setSubscriptionResult({
-                    success: true,
-                    payment_url: result.payment_url,
-                    message: 'Redirecionando para o gateway de pagamento...'
-                })
-                window.location.href = result.payment_url
+                if (result.modo_integracao === 'webframe') {
+                    setIframePaymentUrl(result.payment_url)
+                    setSubscriptionResult({
+                        success: true,
+                        payment_url: result.payment_url,
+                        message: 'Conclua o pagamento no Webframe do gateway.'
+                    })
+                } else {
+                    setSubscriptionResult({
+                        success: true,
+                        payment_url: result.payment_url,
+                        message: 'Redirecionando para o gateway de pagamento...'
+                    })
+                    window.location.href = result.payment_url
+                }
             } else {
                 setSubscriptionResult({
                     success: false,
@@ -982,6 +993,17 @@ export const SubscriptionPage: React.FC = () => {
                     setPrices(updatedPrices)
                 }}
             />
+
+            {iframePaymentUrl && (
+                <PaymentIframeModal
+                    url={iframePaymentUrl}
+                    title="Pagamento da Subscrição"
+                    onClose={() => {
+                        setIframePaymentUrl(null)
+                        loadData()
+                    }}
+                />
+            )}
         </div>
     )
 }

@@ -704,6 +704,9 @@ export interface DadosBancarios {
     instrucoes?: string
 }
 
+/** Forma de integração com o GPO: API (redirect) ou iFrame (embed). */
+export type ModoIntegracaoGpo = 'api' | 'webframe'
+
 export interface PaymentModeConfig {
     modo_atual: 'manual' | 'online'
     pagamento_online_habilitado: boolean
@@ -714,12 +717,14 @@ export interface PaymentModeConfig {
     ambiente?: 'sandbox' | 'producao'
     merchant_id?: string
     credenciais_configuradas?: boolean
+    modo_integracao?: ModoIntegracaoGpo
 }
 
 export interface PaymentGatewayAdminConfig {
     pagamento_online_habilitado: boolean
     provider_ativo: 'emis_gpo' | 'proxypay' | 'appypay' | 'manual'
     ambiente: 'sandbox' | 'producao'
+    modo_integracao?: ModoIntegracaoGpo
     merchant_id?: string
     client_id?: string
     client_secret?: string
@@ -1081,7 +1086,13 @@ export async function createOnlinePayment(params: {
     tipo_instituicao: TipoInstituicaoAssinatura
     instituicao_id: string
     plano: PlanoLicenca
-}): Promise<{ success: boolean; payment_url?: string; transaction_id?: string; error?: string }> {
+}): Promise<{
+    success: boolean
+    payment_url?: string
+    transaction_id?: string
+    modo_integracao?: ModoIntegracaoGpo
+    error?: string
+}> {
     try {
         const { data, error } = await supabase.functions.invoke('create-payment', {
             body: params
@@ -1089,10 +1100,19 @@ export async function createOnlinePayment(params: {
 
         if (error) throw error
 
+        const modoFromResponse =
+            data?.modo_integracao === 'webframe' || data?.modo_integracao === 'api'
+                ? (data.modo_integracao as ModoIntegracaoGpo)
+                : undefined
+        const modoFallback = (await getPaymentModeConfig())?.modo_integracao
+
         return {
             success: data?.success ?? true,
             payment_url: data?.payment_url,
             transaction_id: data?.transaction_id,
+            modo_integracao:
+                modoFromResponse ||
+                (modoFallback === 'webframe' || (modoFallback as string) === 'iframe' ? 'webframe' : 'api'),
             error: data?.error
         }
     } catch (err) {

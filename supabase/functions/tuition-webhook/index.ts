@@ -296,6 +296,9 @@ serve(async (req) => {
             })
         }
 
+        let pagamentoPrpinaIdOut: string | null =
+            (transacao.pagamento_propina_id as string) || null
+
         // On sucesso: insert pagamento_propina and link it
         if (internalStatus === 'sucesso' && transacao.estado !== 'sucesso') {
             const alunoId = transacao.aluno_id as string
@@ -322,44 +325,55 @@ serve(async (req) => {
                     { p_escola_id: escolaId },
                 )
 
-                if (reciboErr) {
+                if (reciboErr || !numeroRecibo) {
                     console.error('Error generating receipt number for tuition:', reciboErr)
-                    // Don't fail the webhook — log and continue; op team can fix manually
-                } else {
-                    const dataPagamento = new Date().toISOString()
-                    // Placeholder hash — trigger generate_hash_chained overwrites on INSERT
-                    const hashInput = `${dataPagamento}${numeroRecibo}${valor.toFixed(2)}`
-                    const simpleHash = btoa(hashInput).replace(/[^a-zA-Z0-9]/g, '').substring(0, 100)
-                    const hash = `AGT:${simpleHash}`.padEnd(60, 'X')
-                    const hash_control = simpleHash.substring(0, 4).toUpperCase()
-
-                    const { data: novoPag, error: pagErr } = await admin
-                        .from('pagamentos_propinas')
-                        .insert({
-                            aluno_id: alunoId,
-                            escola_id: escolaId,
-                            mes_referencia: mesRef,
-                            ano_referencia: anoRef,
-                            valor,
-                            metodo_pagamento: 'multicaixa_express',
-                            numero_recibo: numeroRecibo,
-                            data_pagamento: dataPagamento,
-                            estado: 'valido',
-                            hash,
-                            hash_control,
-                            sistema_certificado: 'Processado por programa válido n31.1/AGT20',
-                            tipo_documento: 'FR',
-                            observacao: `Pagamento online via ${provider} - Ref: ${safeRef}`,
-                        })
-                        .select('id')
-                        .single()
-
-                    if (pagErr) {
-                        console.error('Error inserting pagamento_propina from webhook:', pagErr)
-                    } else {
-                        pagamentoPrpinaId = novoPag.id
-                    }
+                    // Fail webhook so provider retries — FR AGT is mandatory on success
+                    return new Response(
+                        JSON.stringify({
+                            error: 'Falha ao emitir Factura-Recibo AGT (número de recibo)',
+                        }),
+                        { status: 500, headers: { 'Content-Type': 'application/json' } },
+                    )
                 }
+
+                const dataPagamento = new Date().toISOString()
+                // Placeholder hash — trigger generate_hash_chained overwrites on INSERT
+                const hashInput = `${dataPagamento}${numeroRecibo}${valor.toFixed(2)}`
+                const simpleHash = btoa(hashInput).replace(/[^a-zA-Z0-9]/g, '').substring(0, 100)
+                const hash = `AGT:${simpleHash}`.padEnd(60, 'X')
+                const hash_control = simpleHash.substring(0, 4).toUpperCase()
+
+                const { data: novoPag, error: pagErr } = await admin
+                    .from('pagamentos_propinas')
+                    .insert({
+                        aluno_id: alunoId,
+                        escola_id: escolaId,
+                        mes_referencia: mesRef,
+                        ano_referencia: anoRef,
+                        valor,
+                        metodo_pagamento: 'multicaixa_express',
+                        numero_recibo: numeroRecibo,
+                        data_pagamento: dataPagamento,
+                        estado: 'valido',
+                        hash,
+                        hash_control,
+                        sistema_certificado: 'Processado por programa válido n31.1/AGT20',
+                        tipo_documento: 'FR',
+                        observacao: `Pagamento online via ${provider} - Ref: ${safeRef}`,
+                    })
+                    .select('id, numero_recibo, tipo_documento, hash_control')
+                    .single()
+
+                if (pagErr || !novoPag) {
+                    console.error('Error inserting pagamento_propina from webhook:', pagErr)
+                    return new Response(
+                        JSON.stringify({
+                            error: 'Falha ao emitir Factura-Recibo AGT (inserção)',
+                        }),
+                        { status: 500, headers: { 'Content-Type': 'application/json' } },
+                    )
+                }
+                pagamentoPrpinaId = novoPag.id
             }
 
             // Link pagamento to the online transaction
@@ -368,9 +382,10 @@ serve(async (req) => {
                     .from('transacoes_propinas_online')
                     .update({ pagamento_propina_id: pagamentoPrpinaId })
                     .eq('id', transacao.id as string)
+                pagamentoPrpinaIdOut = pagamentoPrpinaId
             }
 
-            console.log('Tuition payment confirmed and receipt inserted:', {
+            console.log('Tuition payment confirmed and FR AGT inserted:', {
                 aluno_id: alunoId,
                 mes: mesRef,
                 ano: anoRef,
@@ -383,9 +398,10 @@ serve(async (req) => {
                 success: true,
                 transaction_id: transacao.id,
                 status: internalStatus,
+                pagamento_propina_id: pagamentoPrpinaIdOut || undefined,
                 message:
                     internalStatus === 'sucesso'
-                        ? 'Pagamento de propina confirmado'
+                        ? 'Pagamento confirmado e Factura-Recibo AGT emitida'
                         : `Status actualizado para: ${internalStatus}`,
             }),
             {
