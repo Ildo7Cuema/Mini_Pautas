@@ -18,7 +18,7 @@ import webpush from 'npm:web-push@3.6.7'
 
 const CORS_HEADERS = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers':
         'authorization, x-client-info, apikey, content-type, x-push-secret',
 }
@@ -65,6 +65,15 @@ function isAuthorized(req: Request): boolean {
 serve(async (req) => {
     if (req.method === 'OPTIONS') {
         return new Response('ok', { headers: CORS_HEADERS })
+    }
+
+    // Public: VAPID public key only (safe to expose; needed by the browser Push API)
+    if (req.method === 'GET') {
+        const vapidPublic = Deno.env.get('VAPID_PUBLIC_KEY')
+        if (!vapidPublic) {
+            return json({ error: 'VAPID public key not configured' }, 503)
+        }
+        return json({ publicKey: vapidPublic })
     }
 
     if (req.method !== 'POST') {

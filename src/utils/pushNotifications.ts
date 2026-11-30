@@ -1,8 +1,9 @@
 import { supabase } from '../lib/supabaseClient'
 
-const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
-
 export type PushPermissionState = NotificationPermission | 'unsupported'
+
+let cachedVapidPublicKey: string | null =
+    (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined)?.trim() || null
 
 export function isPushSupported(): boolean {
     return (
@@ -53,6 +54,40 @@ function subscriptionKeys(sub: PushSubscription): { p256dh: string; auth: string
     return { p256dh, auth }
 }
 
+/**
+ * Resolve VAPID public key: Vite env first, then Edge Function (production-safe).
+ */
+export async function resolveVapidPublicKey(): Promise<string | null> {
+    if (cachedVapidPublicKey) return cachedVapidPublicKey
+
+    const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, '')
+    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+    if (!supabaseUrl || !anonKey) return null
+
+    try {
+        const res = await fetch(`${supabaseUrl}/functions/v1/send-web-push`, {
+            method: 'GET',
+            headers: {
+                apikey: anonKey,
+                Authorization: `Bearer ${anonKey}`,
+            },
+        })
+        if (!res.ok) {
+            console.warn('[push] failed to fetch VAPID public key:', res.status)
+            return null
+        }
+        const data = (await res.json()) as { publicKey?: string }
+        const key = data.publicKey?.trim()
+        if (key) {
+            cachedVapidPublicKey = key
+            return key
+        }
+    } catch (err) {
+        console.warn('[push] VAPID public key fetch error:', err)
+    }
+    return null
+}
+
 export async function getExistingPushSubscription(): Promise<PushSubscription | null> {
     if (!isPushSupported()) return null
     const registration = await navigator.serviceWorker.ready
@@ -74,10 +109,12 @@ export async function enablePushNotifications(
             error: 'No iPhone/iPad, instale o EduGest no ecrã inicial (Partilhar → Adicionar ao Ecrã de Início) e active depois as notificações.',
         }
     }
-    if (!VAPID_PUBLIC_KEY) {
+
+    const vapidPublicKey = await resolveVapidPublicKey()
+    if (!vapidPublicKey) {
         return {
             ok: false,
-            error: 'Chave VAPID não configurada (VITE_VAPID_PUBLIC_KEY).',
+            error: 'Chave VAPID não disponível. Em produção configure VITE_VAPID_PUBLIC_KEY na Vercel (ou faça redeploy com a versão que obtém a chave da Edge Function).',
         }
     }
 
@@ -98,7 +135,7 @@ export async function enablePushNotifications(
         if (!subscription) {
             subscription = await registration.pushManager.subscribe({
                 userVisibleOnly: true,
-                applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) as BufferSource,
+                applicationServerKey: urlBase64ToUint8Array(vapidPublicKey) as BufferSource,
             })
         }
 
@@ -155,7 +192,6 @@ export async function disablePushNotifications(
                 .eq('user_id', userId)
                 .eq('endpoint', endpoint)
         } else {
-            // Fallback: clear all for this user on this device if endpoint unknown
             await supabase.from('push_subscriptions').delete().eq('user_id', userId)
         }
 
@@ -173,7 +209,7 @@ export async function disablePushNotifications(
  * If permission is already granted, ensure the subscription is registered (e.g. after login / SW update).
  */
 export async function syncPushSubscriptionIfGranted(userId: string): Promise<void> {
-    if (!isPushSupported() || !VAPID_PUBLIC_KEY) return
+    if (!isPushSupported()) return
     if (needsInstallForPush()) return
     if (Notification.permission !== 'granted') return
 
