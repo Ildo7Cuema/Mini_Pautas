@@ -1,0 +1,109 @@
+/**
+ * @component PushNotificationSettings
+ * @description Activar/desactivar Web Push (notificações com a app fechada no telemóvel)
+ */
+
+import { usePushNotifications } from '../hooks/usePushNotifications'
+import { Icons } from './ui/Icons'
+
+interface Props {
+    userId: string
+}
+
+export const PushNotificationSettings: React.FC<Props> = ({ userId }) => {
+    const {
+        supported,
+        needsInstall,
+        permission,
+        enabled,
+        loading,
+        error,
+        enable,
+        disable,
+        clearError,
+    } = usePushNotifications(userId)
+
+    if (!supported) {
+        return (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5">
+                <p className="text-sm text-slate-600">
+                    Este browser não suporta notificações push. No telemóvel use Chrome (Android)
+                    ou o EduGest instalado no ecrã inicial (iOS 16.4+).
+                </p>
+            </div>
+        )
+    }
+
+    return (
+        <div className="space-y-3">
+            {needsInstall && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5">
+                    <p className="text-sm text-amber-900 font-medium">Instale a app no iPhone/iPad</p>
+                    <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+                        No Safari: Partilhar → Adicionar ao Ecrã de Início. Depois abra o EduGest a
+                        partir do ícone e active as notificações aqui.
+                    </p>
+                </div>
+            )}
+
+            <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-900">Notificações no telemóvel</p>
+                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                        Receba alertas mesmo com a app fechada (novas notas, circulares, pedidos, etc.).
+                    </p>
+                    {permission === 'denied' && (
+                        <p className="text-xs text-red-600 mt-2">
+                            Permissão bloqueada. Remova o bloqueio nas definições do browser/sistema e tente de novo.
+                        </p>
+                    )}
+                </div>
+
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    disabled={loading || needsInstall || permission === 'denied'}
+                    onClick={() => {
+                        clearError()
+                        if (enabled) void disable()
+                        else void enable()
+                    }}
+                    className={[
+                        'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors',
+                        'focus:outline-none focus:ring-2 focus:ring-primary-500/30 focus:ring-offset-1',
+                        'disabled:opacity-50 disabled:cursor-not-allowed',
+                        enabled ? 'bg-primary-600' : 'bg-slate-300',
+                    ].join(' ')}
+                >
+                    <span
+                        className={[
+                            'inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform',
+                            enabled ? 'translate-x-6' : 'translate-x-1',
+                        ].join(' ')}
+                    />
+                </button>
+            </div>
+
+            {loading && (
+                <p className="text-xs text-slate-500 inline-flex items-center gap-1.5">
+                    <Icons.Spinner className="w-3.5 h-3.5" />
+                    A actualizar…
+                </p>
+            )}
+
+            {error && (
+                <p className="text-xs text-red-600 leading-relaxed" role="alert">
+                    {error}
+                </p>
+            )}
+
+            {enabled && !error && (
+                <p className="text-xs text-emerald-700 inline-flex items-center gap-1.5">
+                    <Icons.Check className="w-3.5 h-3.5" />
+                    Activadas neste dispositivo
+                </p>
+            )}
+        </div>
+    )
+}

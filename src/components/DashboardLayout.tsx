@@ -14,6 +14,7 @@ import { NotificationDetailModal } from './NotificationDetailModal'
 import { AppNotification } from '../utils/notificationUtils'
 import { fetchNotifications, markAsRead, markAllAsRead, deleteNotification, deleteAllNotifications, subscribeToNotifications } from '../utils/notificationApi'
 import { syncReformaNotificacoes } from '../utils/reformaNotificacoes'
+import { syncPushSubscriptionIfGranted } from '../utils/pushNotifications'
 import { isSuperAdmin } from '../utils/permissions'
 import {
     getDepartamentoProvincialLabel,
@@ -94,6 +95,12 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
             loadNotifications()
         }
     }, [user])
+
+    // Re-sync Web Push subscription after login / SW update (when already permitted)
+    useEffect(() => {
+        if (!user?.id) return
+        void syncPushSubscriptionIfGranted(user.id)
+    }, [user?.id])
 
     // Alertas de previsão de reforma (≤ 12 meses) — Escola / DM / DP
     useEffect(() => {

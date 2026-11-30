@@ -120,12 +120,13 @@ function App() {
         }
     }, [user, isEscola, escolaProfile])
 
-    // Deep-link após aceitar convite do Conselho de Notas
+    // Deep-link: Conselho de Notas + abertura a partir de Web Push (?page=...)
     useEffect(() => {
         if (!user) return
         const params = new URLSearchParams(window.location.search)
         const open = params.get('open')
         const tab = params.get('tab')
+        const pageFromPush = params.get('page')
         let turmaId: string | undefined
         try {
             const raw = sessionStorage.getItem('conselho_invite_pending')
@@ -140,6 +141,11 @@ function App() {
             setCurrentPage('reports')
             if (tab === 'conselho-notas') setReportsInitialTab('conselho-notas')
             if (turmaId) setReportsInitialTurmaId(turmaId)
+            window.history.replaceState(null, '', '/')
+            return
+        }
+        if (pageFromPush) {
+            setCurrentPage(pageFromPush)
             window.history.replaceState(null, '', '/')
         }
     }, [user])

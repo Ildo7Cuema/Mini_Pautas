@@ -316,6 +316,8 @@ export default defineConfig(({ mode }) => ({
             },
             workbox: {
                 globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+                // Handlers for Web Push (OS notifications with the PWA closed)
+                importScripts: ['sw-push.js'],
                 runtimeCaching: [
                     {
                         urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

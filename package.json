@@ -27,6 +27,8 @@
         "db:apply-usage-stats": "node scripts/apply-system-usage-stats.mjs",
         "db:apply-conselho-membros": "node scripts/apply-conselho-membros-propostas.mjs",
         "db:apply-conselho-notif": "node scripts/apply-conselho-notificacoes.mjs",
+        "db:apply-web-push": "node scripts/apply-web-push.mjs",
+        "generate:vapid": "node scripts/generate-vapid-keys.mjs",
         "db:apply-security-hardening": "node scripts/apply-security-hardening-20261108.mjs",
         "db:apply-security-close-public": "node scripts/apply-security-close-public-payment.mjs",
         "db:apply-security-profile-payments": "node scripts/apply-security-harden-profile-payments-20261116.mjs",

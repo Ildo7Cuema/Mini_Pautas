@@ -26,6 +26,7 @@ import {
 import { applyMedCurriculumTemplates } from '../utils/applyMedCurriculumTemplates'
 import { Alert } from './ui/Alert'
 import { Icons } from './ui/Icons'
+import { PushNotificationSettings } from './PushNotificationSettings'
 
 type TipoEscolaConfig = Exclude<TipoEscolaCenso, 'desconhecido'>
 
@@ -82,7 +83,7 @@ const SectionCard = ({
 )
 
 export const SettingsPage: React.FC = () => {
-    const { profile, signOut, escolaProfile, professorProfile, secretarioProfile, isEscola, isProfessor, isSecretario, refreshProfile } = useAuth()
+    const { user, profile, signOut, escolaProfile, professorProfile, secretarioProfile, isEscola, isProfessor, isSecretario, refreshProfile } = useAuth()
     const [fullName, setFullName] = useState('')
     const [email, setEmail] = useState('')
     const [newPassword, setNewPassword] = useState('')
@@ -615,6 +616,19 @@ export const SettingsPage: React.FC = () => {
                         </SectionCard>
                     )}
                 </div>
+
+                <SectionCard
+                    tone="bg-sky-50 text-sky-600"
+                    icon={<Icons.Bell className="w-4 h-4" />}
+                    title="Notificações push"
+                    subtitle="Alertas no telemóvel com a app fechada"
+                >
+                    {(profile?.user_id || user?.id) ? (
+                        <PushNotificationSettings userId={(profile?.user_id || user?.id)!} />
+                    ) : (
+                        <p className="text-sm text-slate-500">Sessão necessária para gerir notificações.</p>
+                    )}
+                </SectionCard>
 
                 {/* Conta + info da app */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5">
