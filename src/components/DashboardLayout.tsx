@@ -326,6 +326,16 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
             showInMobile: true,
         },
         {
+            name: 'Gateway',
+            icon: (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                </svg>
+            ),
+            path: 'superadmin-pagamentos',
+            showInMobile: false,
+        },
+        {
             name: 'Auditoria',
             icon: (
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -577,7 +587,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
         if (item.path === 'teachers') return isEscola // Only show teachers menu for School Admins
         if (item.path === 'staff') return isEscola // Only show staff menu for School Admins
         if (item.path === 'classes' || item.path === 'propinas') return isEscola // Hide for professors
-        if (item.path === 'subscription') return isEscola // Only show subscription menu for School Admins
+        if (item.path === 'subscription') return isEscola || isDirecaoMunicipalRole || isDirecaoProvincialRole
         if (item.path === 'matriculas') return isEscola // Only show matriculas menu for School Admins
         if (item.path === 'censo-escolar') return isEscola // Censo Escolar — escola only (MVP)
         if (item.path === 'templates') return isEscola // Only show templates menu for School Admins
@@ -595,6 +605,13 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
         </svg>
     )
 
+    // Shared propinas icon
+    const propinasNavIcon = (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+        </svg>
+    )
+
     // ALUNO navigation items
     const alunoNavItems: NavItem[] = [
         {
@@ -605,6 +622,12 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                 </svg>
             ),
             path: 'aluno-notas',
+            showInMobile: true,
+        },
+        {
+            name: 'Propinas',
+            icon: propinasNavIcon,
+            path: 'portal-propinas',
             showInMobile: true,
         },
         {
@@ -625,6 +648,12 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                 </svg>
             ),
             path: 'encarregado-notas',
+            showInMobile: true,
+        },
+        {
+            name: 'Propinas',
+            icon: propinasNavIcon,
+            path: 'portal-propinas',
             showInMobile: true,
         },
         {
@@ -830,6 +859,16 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
             showInMobile: false,
         },
         {
+            name: 'Subscrição',
+            icon: (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" />
+                </svg>
+            ),
+            path: 'subscription',
+            showInMobile: false,
+        },
+        {
             name: 'Configurações',
             icon: (
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -982,6 +1021,16 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                 </svg>
             ),
             path: 'provincial-relatorios',
+            showInMobile: false,
+        },
+        {
+            name: 'Subscrição',
+            icon: (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" />
+                </svg>
+            ),
+            path: 'subscription',
             showInMobile: false,
         },
         {

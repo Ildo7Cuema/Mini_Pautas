@@ -290,6 +290,7 @@ export async function fetchPagamentosPropinas(
                 *,
                 alunos!inner(
                     id, nome_completo, numero_processo, turma_id,
+                    nome_encarregado, telefone_encarregado,
                     turmas(id, nome, codigo_turma)
                 )
             `)
@@ -374,13 +375,26 @@ export async function gerarNumeroRecibo(escolaId: string): Promise<string> {
 /**
  * Register a new tuition payment
  */
+function mensagemErroPagamento(error: any): Error {
+    const code = error?.code || error?.error_code
+    const raw = String(error?.message || error || '')
+
+    if (code === '23505' || /duplicate key|numero_recibo/i.test(raw)) {
+        return new Error(
+            'Não foi possível emitir o número do recibo (colisão de sequência). Tente novamente.'
+        )
+    }
+    if (code === '42501' || /row-level security|permission denied/i.test(raw)) {
+        return new Error('Não tem permissão para registar pagamentos nesta escola.')
+    }
+    if (error instanceof Error) return error
+    return new Error(raw || 'Erro ao registar pagamento')
+}
+
 export async function registarPagamento(
     request: RegistarPagamentoRequest
 ): Promise<PagamentoPropina> {
     try {
-        // Generate receipt number
-        const numero_recibo = await gerarNumeroRecibo(request.escola_id)
-
         // Get current user
         const { data: { user } } = await supabase.auth.getUser()
 
@@ -419,65 +433,75 @@ export async function registarPagamento(
             throw new Error(`O valor excede o montante em dívida. Valor restante: ${formatarValor(restante)}`)
         }
 
-        // Generate AGT Hash (Simplified for demo/mvp)
-        // Format: Date + Recibo + Valor
         const dataPagamento = new Date().toISOString()
-        const hashInput = `${dataPagamento}${numero_recibo}${request.valor.toFixed(2)}`
+        const maxAttempts = 3
+        let lastError: any = null
 
-        // Simulating a hash - in production usage use crypto.subtle.digest('SHA-1', ...)
-        // For now we do a simple string manipulation for display
-        const simpleHash = btoa(hashInput).replace(/[^a-zA-Z0-9]/g, '').substring(0, 100)
-        const hash = `AGT:${simpleHash}`.padEnd(60, 'X')
-        const hash_control = simpleHash.substring(0, 4).toUpperCase()
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            // Generate receipt number (server-side; may collide if function is outdated)
+            const numero_recibo = await gerarNumeroRecibo(request.escola_id)
 
-        const { data, error } = await supabase
-            .from('pagamentos_propinas')
-            .insert({
-                aluno_id: request.aluno_id,
-                escola_id: request.escola_id,
-                mes_referencia: request.mes_referencia,
-                ano_referencia: request.ano_referencia,
-                valor: request.valor,
-                metodo_pagamento: request.metodo_pagamento,
-                observacao: request.observacao,
-                numero_recibo,
-                registado_por: user?.id,
-                data_pagamento: dataPagamento,
+            // Placeholder hash — trigger generate_hash_chained overwrites on INSERT
+            const hashInput = `${dataPagamento}${numero_recibo}${request.valor.toFixed(2)}`
+            const simpleHash = btoa(hashInput).replace(/[^a-zA-Z0-9]/g, '').substring(0, 100)
+            const hash = `AGT:${simpleHash}`.padEnd(60, 'X')
+            const hash_control = simpleHash.substring(0, 4).toUpperCase()
 
-                // New Fields
-                estado: 'valido',
-                hash,
-                hash_control,
-                sistema_certificado: 'Processado por programa válido n31.1/AGT20',
-                tipo_documento: 'RG'
-            })
-            .select(`
-                *,
-                alunos(
-                    id, nome_completo, numero_processo, turma_id,
-                    turmas(id, nome, codigo_turma)
-                )
-            `)
-            .single()
+            const { data, error } = await supabase
+                .from('pagamentos_propinas')
+                .insert({
+                    aluno_id: request.aluno_id,
+                    escola_id: request.escola_id,
+                    mes_referencia: request.mes_referencia,
+                    ano_referencia: request.ano_referencia,
+                    valor: request.valor,
+                    metodo_pagamento: request.metodo_pagamento,
+                    observacao: request.observacao,
+                    numero_recibo,
+                    registado_por: user?.id,
+                    data_pagamento: dataPagamento,
+                    estado: 'valido',
+                    hash,
+                    hash_control,
+                    sistema_certificado: 'Processado por programa válido n31.1/AGT20',
+                    // FR = Factura-Recibo (pagamento no acto) — SAF-T(AO) / DP 71/25
+                    tipo_documento: 'FR'
+                })
+                .select(`
+                    *,
+                    alunos(
+                        id, nome_completo, numero_processo, turma_id,
+                        nome_encarregado, telefone_encarregado,
+                        turmas(id, nome, codigo_turma)
+                    )
+                `)
+                .single()
 
-        if (error) {
-            throw error
+            if (!error && data) {
+                const alunoRaw = data.alunos
+                return {
+                    ...data,
+                    aluno: alunoRaw
+                        ? {
+                            ...alunoRaw,
+                            turma: alunoRaw.turmas || null,
+                            turmas: alunoRaw.turmas || null
+                        }
+                        : undefined
+                } as PagamentoPropina
+            }
+
+            lastError = error
+            const isDup =
+                error?.code === '23505' ||
+                /duplicate key|numero_recibo/i.test(String(error?.message || ''))
+            if (!isDup || attempt === maxAttempts) break
         }
 
-        const alunoRaw = data.alunos
-        return {
-            ...data,
-            aluno: alunoRaw
-                ? {
-                    ...alunoRaw,
-                    turma: alunoRaw.turmas || null,
-                    turmas: alunoRaw.turmas || null
-                }
-                : undefined
-        } as PagamentoPropina
+        throw mensagemErroPagamento(lastError)
     } catch (error) {
         console.error('Error registering payment:', error)
-        throw error
+        throw mensagemErroPagamento(error)
     }
 }
 
@@ -668,7 +692,9 @@ export function getMetodoPagamentoLabel(metodo: string): string {
     const labels: Record<string, string> = {
         'numerario': 'Numerário',
         'transferencia': 'Transferência Bancária',
-        'deposito': 'Depósito Bancário'
+        'deposito': 'Depósito Bancário',
+        'multicaixa_express': 'Multicaixa Express',
+        'online_gpo': 'Online GPO',
     }
     return labels[metodo] || metodo
 }

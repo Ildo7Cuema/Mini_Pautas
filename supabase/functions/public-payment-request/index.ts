@@ -10,7 +10,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 type Plano = 'trimestral' | 'semestral' | 'anual'
 
 interface Body {
-    escola_id: string
+    escola_id?: string
+    tipo_instituicao?: 'ESCOLA' | 'DIRECAO_MUNICIPAL' | 'DIRECAO_PROVINCIAL'
+    instituicao_id?: string
     plano: Plano
 }
 
@@ -85,11 +87,18 @@ serve(async (req) => {
 
     try {
         const body = (await req.json()) as Body
-        const escolaId = String(body.escola_id || '').trim()
+        const tipo = body.tipo_instituicao || 'ESCOLA'
+        const instituicaoId = String(body.instituicao_id || body.escola_id || '').trim()
         const plano = body.plano
 
-        if (!isUuid(escolaId)) {
-            return new Response(JSON.stringify({ success: false, error: 'escola_id inválido' }), {
+        if (!isUuid(instituicaoId)) {
+            return new Response(JSON.stringify({ success: false, error: 'instituicao_id inválido' }), {
+                status: 400,
+                headers: corsHeaders,
+            })
+        }
+        if (!['ESCOLA', 'DIRECAO_MUNICIPAL', 'DIRECAO_PROVINCIAL'].includes(tipo)) {
+            return new Response(JSON.stringify({ success: false, error: 'tipo_instituicao inválido' }), {
                 status: 400,
                 headers: corsHeaders,
             })
@@ -106,48 +115,96 @@ serve(async (req) => {
             Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
         )
 
-        const { data: school, error: schoolErr } = await admin
-            .from('escolas')
-            .select('id, nome, codigo_escola')
-            .eq('id', escolaId)
-            .maybeSingle()
+        let nome = 'Instituição'
+        let codigo = instituicaoId.slice(0, 8).toUpperCase()
 
-        if (schoolErr || !school) {
-            return new Response(JSON.stringify({ success: false, error: 'Escola não encontrada' }), {
-                status: 404,
-                headers: corsHeaders,
-            })
+        if (tipo === 'ESCOLA') {
+            const { data: school, error: schoolErr } = await admin
+                .from('escolas')
+                .select('id, nome, codigo_escola')
+                .eq('id', instituicaoId)
+                .maybeSingle()
+            if (schoolErr || !school) {
+                return new Response(JSON.stringify({ success: false, error: 'Escola não encontrada' }), {
+                    status: 404,
+                    headers: corsHeaders,
+                })
+            }
+            nome = school.nome
+            codigo = school.codigo_escola
+        } else if (tipo === 'DIRECAO_MUNICIPAL') {
+            const { data, error } = await admin
+                .from('direcoes_municipais')
+                .select('id, nome, municipio')
+                .eq('id', instituicaoId)
+                .maybeSingle()
+            if (error || !data) {
+                return new Response(JSON.stringify({ success: false, error: 'Direção Municipal não encontrada' }), {
+                    status: 404,
+                    headers: corsHeaders,
+                })
+            }
+            nome = data.nome
+            codigo = `DM-${(data.municipio || data.id).toString().slice(0, 8).toUpperCase()}`
+        } else {
+            const { data, error } = await admin
+                .from('direcoes_provinciais')
+                .select('id, nome, provincia')
+                .eq('id', instituicaoId)
+                .maybeSingle()
+            if (error || !data) {
+                return new Response(JSON.stringify({ success: false, error: 'Direção Provincial não encontrada' }), {
+                    status: 404,
+                    headers: corsHeaders,
+                })
+            }
+            nome = data.nome
+            codigo = `DP-${(data.provincia || data.id).toString().slice(0, 8).toUpperCase()}`
         }
 
         // Preço server-side (nunca confiar no cliente)
         let valor = DEFAULT_PRICES[plano]
-        const { data: priceRow } = await admin
-            .from('precos_licenca')
-            .select('valor')
-            .eq('plano', plano)
-            .eq('ativo', true)
-            .maybeSingle()
-        if (priceRow?.valor != null) valor = Number(priceRow.valor)
+        const { data: resolved } = await admin.rpc('resolver_preco_licenca', {
+            p_tipo_instituicao: tipo,
+            p_instituicao_id: instituicaoId,
+            p_plano: plano,
+        })
+        if (resolved != null) {
+            const n = typeof resolved === 'number' ? resolved : Number((resolved as any)?.valor ?? resolved)
+            if (!Number.isNaN(n) && n > 0) valor = n
+        } else {
+            const { data: priceRow } = await admin
+                .from('precos_licenca')
+                .select('valor')
+                .eq('plano', plano)
+                .eq('ativo', true)
+                .maybeSingle()
+            if (priceRow?.valor != null) valor = Number(priceRow.valor)
+        }
 
         const dataInicio = new Date()
         const dataFim = endDateFor(plano, dataInicio)
         const reference = `PAG-${Date.now()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+        const escolaId = tipo === 'ESCOLA' ? instituicaoId : null
 
         const { data: transacao, error: txErr } = await admin
             .from('transacoes_pagamento')
             .insert({
-                escola_id: school.id,
+                escola_id: escolaId,
+                tipo_instituicao: tipo,
+                instituicao_id: instituicaoId,
                 provider: 'manual',
                 provider_transaction_id: reference,
                 valor,
                 estado: 'pendente',
                 moeda: 'AOA',
-                descricao: `Licença ${plano} - ${school.nome} (${school.codigo_escola})`,
+                descricao: `Licença ${plano} - ${nome} (${codigo})`,
                 metadata: {
                     plano,
                     reference,
                     public_payment: true,
                     tipo: 'manual_subscription_request',
+                    tipo_instituicao: tipo,
                     solicitado_em: new Date().toISOString(),
                     data_inicio: dataInicio.toISOString().split('T')[0],
                     data_fim: dataFim.toISOString().split('T')[0],

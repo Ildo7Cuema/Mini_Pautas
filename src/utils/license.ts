@@ -10,6 +10,7 @@ import type {
     LicenseStatus,
     LicenseStats,
     PlanoLicenca,
+    PaymentProvider,
     CreatePaymentRequest,
     CreatePaymentResponse
 } from '../types'
@@ -44,7 +45,7 @@ export const TIPO_INSTITUICAO_LABELS: Record<TipoInstituicaoAssinatura, string> 
  */
 export async function checkLicenseStatus(escolaId: string): Promise<LicenseStatus> {
     try {
-        return await checkLicenseStatusDirect(escolaId)
+        return await checkLicenseStatusForInstitution('ESCOLA', escolaId)
     } catch (error) {
         console.error('Error checking license status:', error)
         return {
@@ -55,51 +56,100 @@ export async function checkLicenseStatus(escolaId: string): Promise<LicenseStatu
 }
 
 /**
- * Direct database query for license status (fallback)
+ * License status for ESCOLA / DIRECAO_MUNICIPAL / DIRECAO_PROVINCIAL
  */
-async function checkLicenseStatusDirect(escolaId: string): Promise<LicenseStatus> {
-    const [{ data: escola }, { data: licenca }] = await Promise.all([
-        supabase
-            .from('escolas')
-            .select('bloqueado, bloqueado_motivo, ativo')
-            .eq('id', escolaId)
-            .maybeSingle(),
-        supabase
+export async function checkLicenseStatusForInstitution(
+    tipo: TipoInstituicaoAssinatura,
+    instituicaoId: string
+): Promise<LicenseStatus> {
+    try {
+        let bloqueado = false
+        let bloqueioMotivo: string | undefined
+        let ativo = true
+
+        if (tipo === 'ESCOLA') {
+            const { data } = await supabase
+                .from('escolas')
+                .select('bloqueado, bloqueado_motivo, ativo')
+                .eq('id', instituicaoId)
+                .maybeSingle()
+            bloqueado = data?.bloqueado === true
+            bloqueioMotivo = data?.bloqueado_motivo || undefined
+            ativo = data?.ativo !== false
+        } else if (tipo === 'DIRECAO_MUNICIPAL') {
+            const { data } = await supabase
+                .from('direcoes_municipais')
+                .select('bloqueado, bloqueado_motivo, ativo')
+                .eq('id', instituicaoId)
+                .maybeSingle()
+            bloqueado = data?.bloqueado === true
+            bloqueioMotivo = data?.bloqueado_motivo || undefined
+            ativo = data?.ativo !== false
+        } else {
+            const { data } = await supabase
+                .from('direcoes_provinciais')
+                .select('bloqueado, bloqueado_motivo, ativo')
+                .eq('id', instituicaoId)
+                .maybeSingle()
+            bloqueado = data?.bloqueado === true
+            bloqueioMotivo = data?.bloqueado_motivo || undefined
+            ativo = data?.ativo !== false
+        }
+
+        const { data: licenca } = await supabase
             .from('licencas')
             .select('*')
-            .eq('escola_id', escolaId)
+            .eq('tipo_instituicao', tipo)
+            .eq('instituicao_id', instituicaoId)
             .eq('estado', 'ativa')
             .order('data_fim', { ascending: false })
             .limit(1)
-            .maybeSingle(),
-    ])
+            .maybeSingle()
 
-    if (!licenca) {
-        return {
-            valid: false,
-            dias_restantes: -1,
-            escola_bloqueada: escola?.bloqueado === true,
-            bloqueio_motivo: escola?.bloqueado_motivo || undefined,
+        // Fallback for pre-migration rows still keyed only by escola_id
+        let licencaFinal = licenca
+        if (!licencaFinal && tipo === 'ESCOLA') {
+            const { data } = await supabase
+                .from('licencas')
+                .select('*')
+                .eq('escola_id', instituicaoId)
+                .eq('estado', 'ativa')
+                .order('data_fim', { ascending: false })
+                .limit(1)
+                .maybeSingle()
+            licencaFinal = data
         }
-    }
 
-    const dataFim = new Date(licenca.data_fim)
-    const hoje = new Date()
-    hoje.setHours(0, 0, 0, 0)
-    dataFim.setHours(0, 0, 0, 0)
+        if (!licencaFinal) {
+            return {
+                valid: false,
+                dias_restantes: -1,
+                escola_bloqueada: bloqueado,
+                bloqueio_motivo: bloqueioMotivo,
+            }
+        }
 
-    const diasRestantes = Math.ceil((dataFim.getTime() - hoje.getTime()) / (1000 * 60 * 60 * 24))
-    const licencaValida = diasRestantes >= 0
+        const dataFim = new Date(licencaFinal.data_fim)
+        const hoje = new Date()
+        hoje.setHours(0, 0, 0, 0)
+        dataFim.setHours(0, 0, 0, 0)
 
-    return {
-        valid: licencaValida && !escola?.bloqueado && escola?.ativo !== false,
-        dias_restantes: diasRestantes,
-        estado: licenca.estado,
-        plano: licenca.plano,
-        data_fim: licenca.data_fim,
-        licenca,
-        escola_bloqueada: escola?.bloqueado === true,
-        bloqueio_motivo: escola?.bloqueado_motivo || undefined,
+        const diasRestantes = Math.ceil((dataFim.getTime() - hoje.getTime()) / (1000 * 60 * 60 * 24))
+        const licencaValida = diasRestantes >= 0
+
+        return {
+            valid: licencaValida && !bloqueado && ativo,
+            dias_restantes: diasRestantes,
+            estado: licencaFinal.estado,
+            plano: licencaFinal.plano,
+            data_fim: licencaFinal.data_fim,
+            licenca: licencaFinal,
+            escola_bloqueada: bloqueado,
+            bloqueio_motivo: bloqueioMotivo,
+        }
+    } catch (error) {
+        console.error('Error checking institution license status:', error)
+        return { valid: false, dias_restantes: -1 }
     }
 }
 
@@ -304,14 +354,22 @@ export async function createPayment(
 /**
  * Fetch payment transactions for a school
  */
-export async function fetchTransactions(escolaId?: string): Promise<TransacaoPagamento[]> {
+export async function fetchTransactions(
+    escolaId?: string,
+    opts?: { tipo_instituicao?: TipoInstituicaoAssinatura; instituicao_id?: string }
+): Promise<TransacaoPagamento[]> {
     try {
         let query = supabase
             .from('transacoes_pagamento')
             .select('*, licencas(*), escolas(id, nome, codigo_escola)')
             .order('created_at', { ascending: false })
 
-        if (escolaId) {
+        if (opts?.instituicao_id) {
+            query = query.eq('instituicao_id', opts.instituicao_id)
+            if (opts.tipo_instituicao) {
+                query = query.eq('tipo_instituicao', opts.tipo_instituicao)
+            }
+        } else if (escolaId) {
             query = query.eq('escola_id', escolaId)
         }
 
@@ -651,6 +709,26 @@ export interface PaymentModeConfig {
     pagamento_online_habilitado: boolean
     providers_configurados: string[]
     mensagem_modo_manual?: string
+    // Extended gateway config fields
+    provider_ativo?: PaymentProvider
+    ambiente?: 'sandbox' | 'producao'
+    merchant_id?: string
+    credenciais_configuradas?: boolean
+}
+
+export interface PaymentGatewayAdminConfig {
+    pagamento_online_habilitado: boolean
+    provider_ativo: 'emis_gpo' | 'proxypay' | 'appypay' | 'manual'
+    ambiente: 'sandbox' | 'producao'
+    merchant_id?: string
+    client_id?: string
+    client_secret?: string
+    webhook_secret?: string
+    api_url?: string
+    webhook_url?: string
+    credenciais_configuradas?: boolean
+    dados_bancarios?: DadosBancarios
+    superadmin_whatsapp?: SuperAdminContact
 }
 
 /**
@@ -949,6 +1027,119 @@ export async function rejectManualSubscription(
     } catch (error) {
         console.error('Error rejecting manual subscription:', error)
         throw error
+    }
+}
+
+/**
+ * Request a manual subscription for any institution type (DM/DP/ESCOLA)
+ * Calls the edge function `request-manual-subscription`
+ */
+export async function requestManualSubscriptionForInstitution(
+    tipo: TipoInstituicaoAssinatura,
+    instituicaoId: string,
+    plano: PlanoLicenca,
+    codigo?: string
+): Promise<{ success: boolean; reference: string; transaction_id?: string; error?: string }> {
+    try {
+        const { data, error } = await supabase.functions.invoke('request-manual-subscription', {
+            body: { tipo_instituicao: tipo, instituicao_id: instituicaoId, plano, codigo }
+        })
+
+        if (error) throw error
+
+        if (!data?.success) {
+            return {
+                success: false,
+                reference: '',
+                error: data?.error || 'Erro ao solicitar assinatura'
+            }
+        }
+
+        return {
+            success: true,
+            reference: data.reference || '',
+            transaction_id: data.transaction_id
+        }
+    } catch (err) {
+        // Fallback: if edge function isn't deployed yet, use direct insert for ESCOLA
+        if (tipo === 'ESCOLA' && codigo) {
+            return requestManualSubscription(instituicaoId, codigo, plano)
+        }
+        console.error('Error requesting manual subscription for institution:', err)
+        return {
+            success: false,
+            reference: '',
+            error: err instanceof Error ? err.message : 'Erro ao solicitar assinatura'
+        }
+    }
+}
+
+/**
+ * Create an online payment for any institution type
+ */
+export async function createOnlinePayment(params: {
+    tipo_instituicao: TipoInstituicaoAssinatura
+    instituicao_id: string
+    plano: PlanoLicenca
+}): Promise<{ success: boolean; payment_url?: string; transaction_id?: string; error?: string }> {
+    try {
+        const { data, error } = await supabase.functions.invoke('create-payment', {
+            body: params
+        })
+
+        if (error) throw error
+
+        return {
+            success: data?.success ?? true,
+            payment_url: data?.payment_url,
+            transaction_id: data?.transaction_id,
+            error: data?.error
+        }
+    } catch (err) {
+        console.error('Error creating online payment:', err)
+        return {
+            success: false,
+            error: err instanceof Error ? err.message : 'Erro ao criar pagamento online'
+        }
+    }
+}
+
+/**
+ * Load the full payment gateway admin config (SUPERADMIN only)
+ */
+export async function getPaymentGatewayAdminConfig(): Promise<PaymentGatewayAdminConfig | null> {
+    try {
+        const { data, error } = await supabase.functions.invoke('configure-payment-gateway', {
+            body: { action: 'get' }
+        })
+
+        if (error) throw error
+        return data as PaymentGatewayAdminConfig
+    } catch (err) {
+        console.error('Error loading payment gateway config:', err)
+        return null
+    }
+}
+
+/**
+ * Save the payment gateway admin config (SUPERADMIN only)
+ */
+export async function savePaymentGatewayAdminConfig(
+    payload: Partial<PaymentGatewayAdminConfig>
+): Promise<{ success: boolean; error?: string }> {
+    try {
+        const { data, error } = await supabase.functions.invoke('configure-payment-gateway', {
+            body: { action: 'save', ...payload }
+        })
+
+        if (error) throw error
+        return { success: data?.success ?? true }
+    } catch (err) {
+        console.error('Error saving payment gateway config:', err)
+        return {
+            success: false,
+            error: err instanceof Error ? err.message : 'Erro ao guardar configuração'
+        }
     }
 }
 

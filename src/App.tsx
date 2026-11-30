@@ -34,8 +34,10 @@ const SystemAccessLog = lazy(() => import('./components/SystemAccessLog').then(m
 const SuperAdminUsageStats = lazy(() => import('./components/SuperAdminUsageStats').then(m => ({ default: m.SuperAdminUsageStats })))
 const SuperAdminNotifications = lazy(() => import('./components/SuperAdminNotifications').then(m => ({ default: m.SuperAdminNotifications })))
 const LicenseManagement = lazy(() => import('./components/LicenseManagement').then(m => ({ default: m.LicenseManagement })))
+const SuperAdminPaymentGateway = lazy(() => import('./components/SuperAdminPaymentGateway').then(m => ({ default: m.SuperAdminPaymentGateway })))
 const AlunoNotasPage = lazy(() => import('./components/AlunoNotasPage').then(m => ({ default: m.AlunoNotasPage })))
 const EncarregadoNotasPage = lazy(() => import('./components/EncarregadoNotasPage').then(m => ({ default: m.EncarregadoNotasPage })))
+const PortalPropinasPage = lazy(() => import('./components/PortalPropinasPage').then(m => ({ default: m.PortalPropinasPage })))
 const SubscriptionPage = lazy(() => import('./components/SubscriptionPage').then(m => ({ default: m.SubscriptionPage })))
 const PublicPaymentPage = lazy(() => import('./components/PublicPaymentPage').then(m => ({ default: m.PublicPaymentPage })))
 const TuitionPaymentsPage = lazy(() => import('./components/TuitionPaymentsPage').then(m => ({ default: m.TuitionPaymentsPage })))
@@ -344,6 +346,8 @@ function App() {
                     return <EscolaManagement initialFilter={navigationParams.filter as any} />
                 case 'superadmin-licencas':
                     return <LicenseManagement />
+                case 'superadmin-pagamentos':
+                    return <SuperAdminPaymentGateway />
                 case 'superadmin-audit':
                     return <SuperAdminAuditLog />
                 case 'superadmin-tutoriais':
@@ -402,6 +406,8 @@ function App() {
                     return <ConsolidadoAvaliacaoTutelaPage variant="municipal" />
                 case 'config-documentos':
                     return <ConfiguracaoDocumentos />
+                case 'subscription':
+                    return <SubscriptionPage />
                 case 'reports':
                     return (
                         <ReportsPage
@@ -458,6 +464,8 @@ function App() {
                     return <ContratacaoEmpresasProvinciaisPage />
                 case 'provincial-projectos':
                     return <ProjectosProvinciaisPage />
+                case 'subscription':
+                    return <SubscriptionPage />
                 case 'settings':
                     return <SettingsPage />
                 default:
@@ -465,11 +473,14 @@ function App() {
             }
         }
 
-        // ALUNO routes - read-only grade viewing
+        // ALUNO routes - read-only grade viewing + propinas portal
         if (isAluno) {
             switch (currentPage) {
                 case 'settings':
                     return <SettingsPage />
+                case 'portal-propinas':
+                case 'propinas':
+                    return <PortalPropinasPage />
                 case 'aluno-notas':
                 case 'dashboard':
                     return <AlunoNotasPage />
@@ -478,11 +489,14 @@ function App() {
             }
         }
 
-        // ENCARREGADO routes - guardian grade viewing
+        // ENCARREGADO routes - guardian grade viewing + propinas portal
         if (isEncarregado) {
             switch (currentPage) {
                 case 'settings':
                     return <SettingsPage />
+                case 'portal-propinas':
+                case 'propinas':
+                    return <PortalPropinasPage />
                 case 'encarregado-notas':
                 case 'dashboard':
                     return <EncarregadoNotasPage />

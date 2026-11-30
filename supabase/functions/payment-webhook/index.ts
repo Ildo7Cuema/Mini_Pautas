@@ -291,51 +291,108 @@ serve(async (req) => {
             })
         }
 
-        if (internalStatus === 'sucesso' && transacao.licenca_id && transacao.estado !== 'sucesso') {
-            const { error: licenseError } = await supabaseAdmin
-                .from('licencas')
-                .update({
-                    estado: 'ativa',
-                    data_ultimo_pagamento: new Date().toISOString(),
-                    updated_at: new Date().toISOString(),
-                })
-                .eq('id', transacao.licenca_id)
+        const tipoInst =
+            (transacao.tipo_instituicao as string) ||
+            (transacao.metadata?.tipo_instituicao as string) ||
+            'ESCOLA'
+        const instituicaoId =
+            (transacao.instituicao_id as string) ||
+            (transacao.escola_id as string)
+        const escolaId = tipoInst === 'ESCOLA' ? instituicaoId : null
+        const plano =
+            (transacao.metadata?.plano as string) ||
+            (transacao.metadata?.plano_aprovado as string) ||
+            'trimestral'
 
-            if (licenseError) {
-                console.error('Error updating license:', licenseError)
+        if (internalStatus === 'sucesso' && transacao.estado !== 'sucesso') {
+            let licencaId = transacao.licenca_id as string | null
+
+            if (!licencaId && instituicaoId) {
+                await supabaseAdmin
+                    .from('licencas')
+                    .update({ estado: 'cancelada', updated_at: new Date().toISOString() })
+                    .eq('tipo_instituicao', tipoInst)
+                    .eq('instituicao_id', instituicaoId)
+                    .eq('estado', 'ativa')
+
+                const start = new Date()
+                const end = new Date(start)
+                if (plano === 'semestral') end.setMonth(end.getMonth() + 6)
+                else if (plano === 'anual') end.setFullYear(end.getFullYear() + 1)
+                else end.setMonth(end.getMonth() + 3)
+
+                const { data: novaLicenca, error: createLicErr } = await supabaseAdmin
+                    .from('licencas')
+                    .insert({
+                        escola_id: escolaId,
+                        tipo_instituicao: tipoInst,
+                        instituicao_id: instituicaoId,
+                        plano,
+                        data_inicio: start.toISOString().split('T')[0],
+                        data_fim: end.toISOString().split('T')[0],
+                        estado: 'ativa',
+                        valor: transacao.valor,
+                        data_ultimo_pagamento: new Date().toISOString(),
+                    })
+                    .select('id')
+                    .single()
+
+                if (createLicErr) {
+                    console.error('Error creating license from webhook:', createLicErr)
+                } else {
+                    licencaId = novaLicenca.id
+                    await supabaseAdmin
+                        .from('transacoes_pagamento')
+                        .update({ licenca_id: licencaId })
+                        .eq('id', transacao.id)
+                }
+            } else if (licencaId) {
+                const { error: licenseError } = await supabaseAdmin
+                    .from('licencas')
+                    .update({
+                        estado: 'ativa',
+                        data_ultimo_pagamento: new Date().toISOString(),
+                        updated_at: new Date().toISOString(),
+                    })
+                    .eq('id', licencaId)
+
+                if (licenseError) {
+                    console.error('Error updating license:', licenseError)
+                }
             }
 
-            const { error: unblockError } = await supabaseAdmin
-                .from('escolas')
-                .update({
-                    bloqueado: false,
-                    bloqueado_motivo: null,
-                    bloqueado_em: null,
-                    bloqueado_por: null,
-                    ativo: true,
+            if (instituicaoId) {
+                const { error: unblockError } = await supabaseAdmin.rpc('desbloquear_instituicao', {
+                    p_tipo: tipoInst,
+                    p_instituicao_id: instituicaoId,
                 })
-                .eq('id', transacao.escola_id)
-
-            if (unblockError) {
-                console.error('Error unblocking school:', unblockError)
+                if (unblockError) {
+                    console.error('Error unblocking institution:', unblockError)
+                }
             }
 
-            await supabaseAdmin.from('historico_licencas').insert({
-                licenca_id: transacao.licenca_id,
-                escola_id: transacao.escola_id,
-                estado_anterior: transacao.licencas?.estado || 'pendente',
-                estado_novo: 'ativa',
-                motivo: `Pagamento confirmado via ${provider} - Ref: ${safeId}`,
-                metadata: { transaction_id: transacao.id, provider },
-            })
+            if (licencaId) {
+                await supabaseAdmin.from('historico_licencas').insert({
+                    licenca_id: licencaId,
+                    escola_id: escolaId,
+                    tipo_instituicao: tipoInst,
+                    instituicao_id: instituicaoId,
+                    estado_anterior: transacao.licencas?.estado || 'pendente',
+                    estado_novo: 'ativa',
+                    motivo: `Pagamento confirmado via ${provider} - Ref: ${safeId}`,
+                    metadata: { transaction_id: transacao.id, provider },
+                })
+            }
 
-            console.log('License activated and school unblocked:', transacao.escola_id)
+            console.log('License activated and institution unblocked:', tipoInst, instituicaoId)
         }
 
         if (internalStatus === 'falha' && transacao.licenca_id) {
             await supabaseAdmin.from('historico_licencas').insert({
                 licenca_id: transacao.licenca_id,
-                escola_id: transacao.escola_id,
+                escola_id: escolaId,
+                tipo_instituicao: tipoInst,
+                instituicao_id: instituicaoId,
                 estado_anterior: transacao.licencas?.estado,
                 estado_novo: transacao.licencas?.estado || 'pendente',
                 motivo: `Pagamento falhou via ${provider} - Ref: ${safeId}`,

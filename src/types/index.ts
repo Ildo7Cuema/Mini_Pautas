@@ -1109,7 +1109,7 @@ export type MetodoPagamento = 'multicaixa_express' | 'referencia' | 'transferenc
 
 export interface Licenca {
     id: string;
-    escola_id: string;
+    escola_id: string | null;  // Nullable for DM/DP compat
     plano: PlanoLicenca;
     data_inicio: string;
     data_fim: string;
@@ -1119,6 +1119,10 @@ export interface Licenca {
     criado_por?: string;
     created_at: string;
     updated_at: string;
+    // Institution fields (DM/DP support)
+    tipo_instituicao?: TipoInstituicaoAssinatura;
+    instituicao_id?: string;
+    instituicao_nome?: string;
     // Joined fields
     escola?: Escola;
 }
@@ -1126,7 +1130,7 @@ export interface Licenca {
 export interface TransacaoPagamento {
     id: string;
     licenca_id?: string;
-    escola_id: string;
+    escola_id: string | null;  // Nullable for DM/DP compat
     provider: PaymentProvider;
     provider_transaction_id?: string;
     valor: number;
@@ -1138,6 +1142,10 @@ export interface TransacaoPagamento {
     ip_address?: string;
     created_at: string;
     updated_at: string;
+    // Institution fields (DM/DP support)
+    tipo_instituicao?: TipoInstituicaoAssinatura;
+    instituicao_id?: string;
+    instituicao_nome?: string;
     // Joined fields
     licenca?: Licenca;
     escola?: Escola;
@@ -1218,7 +1226,9 @@ export interface LicenseStats {
 }
 
 export interface CreatePaymentRequest {
-    escola_id: string;
+    escola_id?: string | null;  // Keep optional/nullable for DM/DP compat
+    tipo_instituicao?: TipoInstituicaoAssinatura;
+    instituicao_id?: string;
     plano: PlanoLicenca;
     provider?: PaymentProvider;
 }
@@ -1236,7 +1246,7 @@ export interface CreatePaymentResponse {
 // TUITION PAYMENT TYPES
 // ============================================
 
-export type MetodoPagamentoPropina = 'numerario' | 'transferencia' | 'deposito';
+export type MetodoPagamentoPropina = 'numerario' | 'transferencia' | 'deposito' | 'multicaixa_express' | 'online_gpo';
 export type MesReferencia = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
 
 export interface PropinasConfig {

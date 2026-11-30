@@ -1,22 +1,23 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { encode as base64Encode } from 'https://deno.land/std@0.168.0/encoding/base64.ts'
 
 /**
- * Edge Function: Create Payment
- * 
+ * Edge Function: Create Payment (GPO Plataforma)
  * POST /create-payment
- * 
- * Creates a new payment transaction and returns payment details
- * for the school to complete the payment via their chosen provider.
- * 
- * Body: { escola_id, plano, provider? }
- * Returns: { success, transaction_id, payment_url?, reference? }
+ * Body: { tipo_instituicao?, instituicao_id?, escola_id?, plano, provider? }
  */
 
+type TipoInst = 'ESCOLA' | 'DIRECAO_MUNICIPAL' | 'DIRECAO_PROVINCIAL'
+type Plano = 'trimestral' | 'semestral' | 'anual'
+type Provider = 'emis_gpo' | 'proxypay' | 'appypay'
+
 interface CreatePaymentRequest {
-    escola_id: string
-    plano: 'trimestral' | 'semestral' | 'anual'
-    provider?: 'emis_gpo' | 'proxypay' | 'appypay' | 'manual'
+    escola_id?: string
+    tipo_instituicao?: TipoInst
+    instituicao_id?: string
+    plano: Plano
+    provider?: Provider
 }
 
 interface PaymentProviderResponse {
@@ -26,289 +27,398 @@ interface PaymentProviderResponse {
     expires_at?: string
 }
 
-// Default prices in AOA (Angolan Kwanza)
-const DEFAULT_PRICES: Record<string, number> = {
+interface ProviderSecrets {
+    client_id: string | null
+    client_secret: string | null
+    merchant_id: string | null
+    webhook_secret: string | null
+    api_url: string | null
+}
+
+const corsHeaders = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Content-Type': 'application/json',
+}
+
+const DEFAULT_PRICES: Record<Plano, number> = {
     trimestral: 15000,
     semestral: 27000,
-    anual: 48000
+    anual: 48000,
 }
 
-// Calculate license end date based on plan
-function calculateEndDate(startDate: Date, plano: string): Date {
-    const endDate = new Date(startDate)
-    switch (plano) {
-        case 'trimestral':
-            endDate.setMonth(endDate.getMonth() + 3)
-            break
-        case 'semestral':
-            endDate.setMonth(endDate.getMonth() + 6)
-            break
-        case 'anual':
-            endDate.setFullYear(endDate.getFullYear() + 1)
-            break
-    }
-    return endDate
+function isUuid(v: string): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v)
 }
 
-// Mock payment provider integration (replace with actual provider SDK)
-async function initializePayment(
+async function loadPlataformaSecrets(
+    admin: ReturnType<typeof createClient>,
     provider: string,
-    escola_id: string,
+): Promise<ProviderSecrets | null> {
+    const { data } = await admin
+        .from('payment_provider_secrets')
+        .select('client_id, client_secret, merchant_id, webhook_secret, api_url')
+        .eq('escopo', 'plataforma')
+        .eq('provider', provider)
+        .maybeSingle()
+
+    if (data) return data as ProviderSecrets
+
+    // Fallback env (legado)
+    if (provider === 'emis_gpo') {
+        const client_id = Deno.env.get('EMIS_CLIENT_ID')
+        const client_secret = Deno.env.get('EMIS_CLIENT_SECRET')
+        const merchant_id = Deno.env.get('EMIS_MERCHANT_ID')
+        if (client_id && client_secret && merchant_id) {
+            return {
+                client_id,
+                client_secret,
+                merchant_id,
+                webhook_secret: Deno.env.get('EMIS_GPO_WEBHOOK_SECRET'),
+                api_url: Deno.env.get('EMIS_API_URL') || 'https://gpo.emis.co.ao/api/v1',
+            }
+        }
+    }
+    return null
+}
+
+async function getEMISToken(secrets: ProviderSecrets): Promise<string> {
+    const apiUrl = secrets.api_url || 'https://gpo.emis.co.ao/api/v1'
+    if (!secrets.client_id || !secrets.client_secret) {
+        throw new Error('Credenciais EMIS não configuradas')
+    }
+    const credentials = base64Encode(`${secrets.client_id}:${secrets.client_secret}`)
+    const response = await fetch(`${apiUrl}/oauth/token`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Authorization: `Basic ${credentials}`,
+        },
+        body: 'grant_type=client_credentials',
+    })
+    if (!response.ok) {
+        console.error('EMIS auth error:', await response.text())
+        throw new Error('Falha na autenticação EMIS GPO')
+    }
+    const data = await response.json()
+    return data.access_token as string
+}
+
+async function initializePaymentEMIS(
+    secrets: ProviderSecrets,
+    instituicao_id: string,
     valor: number,
-    descricao: string
+    descricao: string,
+    metadataExtra: Record<string, unknown>,
 ): Promise<PaymentProviderResponse> {
-    // In production, this would call the actual payment provider API
-    // For now, we return mock data for testing
+    const apiUrl = secrets.api_url || 'https://gpo.emis.co.ao/api/v1'
+    const frontendUrl = Deno.env.get('FRONTEND_URL') || 'https://edugest.vercel.app'
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')
+    if (!secrets.merchant_id) throw new Error('EMIS_MERCHANT_ID não configurado')
 
-    switch (provider) {
-        case 'emis_gpo':
-            // EMIS GPO integration would go here
-            return {
-                reference: `EMIS-${Date.now()}`,
-                payment_url: `https://gpo.emis.co.ao/pay?ref=EMIS-${Date.now()}`,
-                provider_transaction_id: `GPO-${Date.now()}`,
-                expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-            }
+    const accessToken = await getEMISToken(secrets)
+    const reference = `EDU-${instituicao_id.slice(0, 8)}-${Date.now()}`
 
-        case 'proxypay':
-            // ProxyPay integration would go here
-            return {
-                reference: `PP-${Date.now()}`,
-                payment_url: `https://api.proxypay.co.ao/payments/${Date.now()}`,
-                provider_transaction_id: `PROXY-${Date.now()}`,
-                expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-            }
+    const paymentPayload = {
+        merchant_id: secrets.merchant_id,
+        amount: valor,
+        currency: 'AOA',
+        reference,
+        description: descricao,
+        callback_url: `${supabaseUrl}/functions/v1/payment-webhook`,
+        return_url: `${frontendUrl}/?payment=success&ref=${reference}`,
+        cancel_url: `${frontendUrl}/?payment=cancelled&ref=${reference}`,
+        expiry_minutes: 1440,
+        metadata: { ...metadataExtra, instituicao_id, system: 'edugest_angola' },
+    }
 
-        case 'appypay':
-            // AppyPay integration would go here
-            return {
-                reference: `AP-${Date.now()}`,
-                payment_url: `https://appypay.ao/checkout/${Date.now()}`,
-                provider_transaction_id: `APPY-${Date.now()}`,
-                expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
-            }
+    const response = await fetch(`${apiUrl}/payments`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+            'X-Request-Id': reference,
+        },
+        body: JSON.stringify(paymentPayload),
+    })
 
-        default:
-            // Manual payment - no external provider
-            return {
-                reference: `MANUAL-${Date.now()}`,
-                provider_transaction_id: `MANUAL-${Date.now()}`
-            }
+    if (!response.ok) {
+        console.error('EMIS create payment error:', await response.text())
+        throw new Error(`Falha ao criar pagamento EMIS: ${response.status}`)
+    }
+
+    const payment = await response.json()
+    return {
+        reference,
+        payment_url: payment.checkout_url,
+        provider_transaction_id: payment.transaction_id,
+        expires_at: payment.expires_at || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    }
+}
+
+async function initializePayment(
+    provider: Provider,
+    secrets: ProviderSecrets,
+    instituicao_id: string,
+    valor: number,
+    descricao: string,
+    metadataExtra: Record<string, unknown>,
+): Promise<PaymentProviderResponse> {
+    if (provider === 'emis_gpo') {
+        return await initializePaymentEMIS(secrets, instituicao_id, valor, descricao, metadataExtra)
+    }
+    // Stubs for other providers when secrets exist (sandbox placeholders)
+    const prefix = provider === 'proxypay' ? 'PP' : 'AP'
+    return {
+        reference: `${prefix}-${Date.now()}`,
+        payment_url: `https://checkout.example/${provider}/${Date.now()}`,
+        provider_transaction_id: `${prefix}-${Date.now()}`,
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     }
 }
 
 serve(async (req) => {
-    // Handle CORS preflight
     if (req.method === 'OPTIONS') {
-        return new Response('ok', {
-            headers: {
-                'Access-Control-Allow-Origin': '*',
-                'Access-Control-Allow-Methods': 'POST, OPTIONS',
-                'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-            },
+        return new Response('ok', { headers: corsHeaders })
+    }
+    if (req.method !== 'POST') {
+        return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+            status: 405,
+            headers: corsHeaders,
         })
     }
 
-    // Only allow POST
-    if (req.method !== 'POST') {
-        return new Response(
-            JSON.stringify({ error: 'Method not allowed' }),
-            { status: 405, headers: { 'Content-Type': 'application/json' } }
-        )
-    }
-
     try {
-        // Create Supabase client with user context
-        const supabaseClient = createClient(
+        const authHeader = req.headers.get('Authorization')
+        if (!authHeader) {
+            return new Response(JSON.stringify({ error: 'Não autenticado' }), {
+                status: 401,
+                headers: corsHeaders,
+            })
+        }
+
+        const userClient = createClient(
             Deno.env.get('SUPABASE_URL') ?? '',
             Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-            {
-                global: {
-                    headers: { Authorization: req.headers.get('Authorization')! },
-                },
-            }
+            { global: { headers: { Authorization: authHeader } } },
+        )
+        const admin = createClient(
+            Deno.env.get('SUPABASE_URL') ?? '',
+            Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
         )
 
-        // Parse request body
+        const { data: userData, error: userErr } = await userClient.auth.getUser()
+        if (userErr || !userData?.user) {
+            return new Response(JSON.stringify({ error: 'Sessão inválida' }), {
+                status: 401,
+                headers: corsHeaders,
+            })
+        }
+
         const body: CreatePaymentRequest = await req.json()
-        const { escola_id, plano, provider = 'manual' } = body
+        const tipo: TipoInst =
+            body.tipo_instituicao ||
+            (body.escola_id ? 'ESCOLA' : undefined) ||
+            'ESCOLA'
+        const instituicaoId = String(body.instituicao_id || body.escola_id || '').trim()
+        const plano = body.plano
 
-        // Validate required fields
-        if (!escola_id) {
-            return new Response(
-                JSON.stringify({ error: 'escola_id é obrigatório' }),
-                { status: 400, headers: { 'Content-Type': 'application/json' } }
-            )
+        if (!isUuid(instituicaoId)) {
+            return new Response(JSON.stringify({ error: 'instituicao_id inválido' }), {
+                status: 400,
+                headers: corsHeaders,
+            })
+        }
+        if (!['trimestral', 'semestral', 'anual'].includes(plano)) {
+            return new Response(JSON.stringify({ error: 'Plano inválido' }), {
+                status: 400,
+                headers: corsHeaders,
+            })
+        }
+        if (!['ESCOLA', 'DIRECAO_MUNICIPAL', 'DIRECAO_PROVINCIAL'].includes(tipo)) {
+            return new Response(JSON.stringify({ error: 'tipo_instituicao inválido' }), {
+                status: 400,
+                headers: corsHeaders,
+            })
         }
 
-        if (!plano || !['trimestral', 'semestral', 'anual'].includes(plano)) {
-            return new Response(
-                JSON.stringify({ error: 'Plano inválido. Use: trimestral, semestral ou anual' }),
-                { status: 400, headers: { 'Content-Type': 'application/json' } }
-            )
-        }
-
-        // Verify escola exists
-        const { data: escola, error: escolaError } = await supabaseClient
-            .from('escolas')
-            .select('id, nome, codigo_escola')
-            .eq('id', escola_id)
-            .single()
-
-        if (escolaError || !escola) {
-            return new Response(
-                JSON.stringify({ error: 'Escola não encontrada' }),
-                { status: 404, headers: { 'Content-Type': 'application/json' } }
-            )
-        }
-
-        // Get price from configuration or use default
-        const { data: precoData } = await supabaseClient
-            .from('precos_licenca')
+        // Online mode gate
+        const { data: modoRow } = await admin
+            .from('configuracoes_sistema')
             .select('valor')
-            .eq('plano', plano)
-            .eq('ativo', true)
-            .single()
-
-        const valor = precoData?.valor ?? DEFAULT_PRICES[plano]
-
-        // Calculate license dates
-        const dataInicio = new Date()
-        const dataFim = calculateEndDate(dataInicio, plano)
-
-        // Check for existing active license and extend if present
-        const { data: existingLicense } = await supabaseClient
-            .from('licencas')
-            .select('id, data_fim')
-            .eq('escola_id', escola_id)
-            .eq('estado', 'ativa')
-            .single()
-
-        let licencaId: string
-
-        if (existingLicense) {
-            // Extend existing license
-            const currentEndDate = new Date(existingLicense.data_fim)
-            const newEndDate = calculateEndDate(
-                currentEndDate > dataInicio ? currentEndDate : dataInicio,
-                plano
+            .eq('chave', 'modo_pagamento')
+            .maybeSingle()
+        const modo = (modoRow?.valor || {}) as Record<string, unknown>
+        if (!modo.pagamento_online_habilitado) {
+            return new Response(
+                JSON.stringify({
+                    error: 'Pagamento online não está habilitado. Utilize o pagamento manual.',
+                }),
+                { status: 400, headers: corsHeaders },
             )
-
-            const { data: updatedLicense, error: updateError } = await supabaseClient
-                .from('licencas')
-                .update({
-                    data_fim: newEndDate.toISOString().split('T')[0],
-                    plano: plano,
-                    valor: valor,
-                    updated_at: new Date().toISOString()
-                })
-                .eq('id', existingLicense.id)
-                .select('id')
-                .single()
-
-            if (updateError) {
-                console.error('Error updating license:', updateError)
-                return new Response(
-                    JSON.stringify({ error: 'Erro ao actualizar licença existente' }),
-                    { status: 500, headers: { 'Content-Type': 'application/json' } }
-                )
-            }
-
-            licencaId = updatedLicense.id
-        } else {
-            // Create new license (in pending state until payment confirmed)
-            const { data: newLicense, error: licenseError } = await supabaseClient
-                .from('licencas')
-                .insert({
-                    escola_id: escola_id,
-                    plano: plano,
-                    data_inicio: dataInicio.toISOString().split('T')[0],
-                    data_fim: dataFim.toISOString().split('T')[0],
-                    estado: 'ativa', // Will be set to 'ativa' after payment confirmation
-                    valor: valor
-                })
-                .select('id')
-                .single()
-
-            if (licenseError) {
-                console.error('Error creating license:', licenseError)
-                return new Response(
-                    JSON.stringify({ error: 'Erro ao criar licença' }),
-                    { status: 500, headers: { 'Content-Type': 'application/json' } }
-                )
-            }
-
-            licencaId = newLicense.id
         }
 
-        // Initialize payment with provider
-        const descricao = `Licença ${plano} - ${escola.nome} (${escola.codigo_escola})`
-        const providerResponse = await initializePayment(provider, escola_id, valor, descricao)
+        const provider = (body.provider ||
+            (modo.provider_ativo as Provider) ||
+            'emis_gpo') as Provider
+        if (!['emis_gpo', 'proxypay', 'appypay'].includes(provider)) {
+            return new Response(JSON.stringify({ error: 'Provider inválido' }), {
+                status: 400,
+                headers: corsHeaders,
+            })
+        }
 
-        // Create payment transaction record
-        const { data: transacao, error: transacaoError } = await supabaseClient
+        const secrets = await loadPlataformaSecrets(admin, provider)
+        if (!secrets?.client_id || !secrets?.client_secret || !secrets?.merchant_id) {
+            return new Response(
+                JSON.stringify({
+                    error: 'Credenciais do gateway não configuradas. Contacte o SuperAdmin.',
+                }),
+                { status: 400, headers: corsHeaders },
+            )
+        }
+
+        // Resolve institution
+        let nome = 'Instituição'
+        let codigo = instituicaoId.slice(0, 8).toUpperCase()
+        if (tipo === 'ESCOLA') {
+            const { data, error } = await admin
+                .from('escolas')
+                .select('id, nome, codigo_escola')
+                .eq('id', instituicaoId)
+                .maybeSingle()
+            if (error || !data) {
+                return new Response(JSON.stringify({ error: 'Escola não encontrada' }), {
+                    status: 404,
+                    headers: corsHeaders,
+                })
+            }
+            nome = data.nome
+            codigo = data.codigo_escola
+        } else if (tipo === 'DIRECAO_MUNICIPAL') {
+            const { data, error } = await admin
+                .from('direcoes_municipais')
+                .select('id, nome, municipio')
+                .eq('id', instituicaoId)
+                .maybeSingle()
+            if (error || !data) {
+                return new Response(JSON.stringify({ error: 'Direção Municipal não encontrada' }), {
+                    status: 404,
+                    headers: corsHeaders,
+                })
+            }
+            nome = data.nome
+            codigo = `DM-${(data.municipio || '').slice(0, 6).toUpperCase() || data.id.slice(0, 6)}`
+        } else {
+            const { data, error } = await admin
+                .from('direcoes_provinciais')
+                .select('id, nome, provincia')
+                .eq('id', instituicaoId)
+                .maybeSingle()
+            if (error || !data) {
+                return new Response(JSON.stringify({ error: 'Direção Provincial não encontrada' }), {
+                    status: 404,
+                    headers: corsHeaders,
+                })
+            }
+            nome = data.nome
+            codigo = `DP-${(data.provincia || '').slice(0, 6).toUpperCase() || data.id.slice(0, 6)}`
+        }
+
+        // Price via RPC if available
+        let valor = DEFAULT_PRICES[plano]
+        const { data: resolved } = await admin.rpc('resolver_preco_licenca', {
+            p_tipo_instituicao: tipo,
+            p_instituicao_id: instituicaoId,
+            p_plano: plano,
+        })
+        if (resolved != null) {
+            const n = typeof resolved === 'number' ? resolved : Number((resolved as any)?.valor ?? resolved)
+            if (!Number.isNaN(n) && n > 0) valor = n
+        } else {
+            const { data: precoData } = await admin
+                .from('precos_licenca')
+                .select('valor')
+                .eq('plano', plano)
+                .eq('ativo', true)
+                .maybeSingle()
+            if (precoData?.valor) valor = Number(precoData.valor)
+        }
+
+        const escolaId = tipo === 'ESCOLA' ? instituicaoId : null
+        const descricao = `Licença ${plano} - ${nome} (${codigo})`
+
+        const providerResponse = await initializePayment(
+            provider,
+            secrets,
+            instituicaoId,
+            valor,
+            descricao,
+            { tipo_instituicao: tipo, plano },
+        )
+
+        const { data: transacao, error: transacaoError } = await admin
             .from('transacoes_pagamento')
             .insert({
-                escola_id: escola_id,
-                licenca_id: licencaId,
-                provider: provider,
+                escola_id: escolaId,
+                tipo_instituicao: tipo,
+                instituicao_id: instituicaoId,
+                licenca_id: null,
+                provider,
                 provider_transaction_id: providerResponse.provider_transaction_id,
-                valor: valor,
+                valor,
                 estado: 'pendente',
+                metodo_pagamento: 'multicaixa_express',
                 moeda: 'AOA',
-                descricao: descricao,
+                descricao,
                 metadata: {
-                    plano: plano,
+                    plano,
                     reference: providerResponse.reference,
-                    expires_at: providerResponse.expires_at
+                    expires_at: providerResponse.expires_at,
+                    tipo: 'online_subscription',
+                    tipo_instituicao: tipo,
+                    solicitado_por: userData.user.id,
+                    solicitado_em: new Date().toISOString(),
                 },
-                ip_address: req.headers.get('x-real-ip') || req.headers.get('x-forwarded-for') || 'unknown'
+                ip_address:
+                    req.headers.get('x-real-ip') ||
+                    req.headers.get('x-forwarded-for') ||
+                    'unknown',
             })
             .select('id')
             .single()
 
         if (transacaoError) {
             console.error('Error creating transaction:', transacaoError)
-            return new Response(
-                JSON.stringify({ error: 'Erro ao criar transação de pagamento' }),
-                { status: 500, headers: { 'Content-Type': 'application/json' } }
-            )
+            return new Response(JSON.stringify({ error: 'Erro ao criar transação de pagamento' }), {
+                status: 500,
+                headers: corsHeaders,
+            })
         }
 
-        // Return success response
         return new Response(
             JSON.stringify({
                 success: true,
                 transaction_id: transacao.id,
-                licenca_id: licencaId,
                 payment_url: providerResponse.payment_url,
                 reference: providerResponse.reference,
                 expires_at: providerResponse.expires_at,
-                valor: valor,
+                valor,
                 moeda: 'AOA',
-                plano: plano,
-                data_inicio: dataInicio.toISOString().split('T')[0],
-                data_fim: dataFim.toISOString().split('T')[0]
+                plano,
+                tipo_instituicao: tipo,
+                instituicao_id: instituicaoId,
             }),
-            {
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Access-Control-Allow-Origin': '*',
-                },
-            }
+            { headers: corsHeaders },
         )
-
     } catch (error) {
-        console.error('Error:', error)
+        console.error('create-payment error:', error)
         return new Response(
-            JSON.stringify({ error: error.message || 'Erro interno do servidor' }),
-            {
-                status: 500,
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Access-Control-Allow-Origin': '*',
-                },
-            }
+            JSON.stringify({
+                error: error instanceof Error ? error.message : 'Erro interno do servidor',
+            }),
+            { status: 500, headers: corsHeaders },
         )
     }
 })

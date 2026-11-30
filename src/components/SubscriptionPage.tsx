@@ -8,13 +8,16 @@ import React, { useEffect, useState } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabaseClient'
 import {
-    checkLicenseStatus,
+    checkLicenseStatusForInstitution,
     fetchTransactions,
     fetchPrices,
     updatePrice,
     getSuperAdminContact,
     getDadosBancarios,
     requestManualSubscription,
+    requestManualSubscriptionForInstitution,
+    createOnlinePayment,
+    isOnlinePaymentEnabled,
     generateWhatsAppLink,
     getTransactionStatusLabel,
     resolvePricesForInstitution,
@@ -23,17 +26,52 @@ import {
     type DadosBancarios
 } from '../utils/license'
 import { PriceEditModal } from './PriceEditModal'
-import type { LicenseStatus, TransacaoPagamento, PrecoLicenca, PlanoLicenca, PlanoAssinaturaResolvido } from '../types'
+import type { LicenseStatus, TransacaoPagamento, PrecoLicenca, PlanoLicenca, PlanoAssinaturaResolvido, TipoInstituicaoAssinatura } from '../types'
 
 export const SubscriptionPage: React.FC = () => {
-    const { escolaProfile, profile } = useAuth()
+    const {
+        escolaProfile,
+        direcaoMunicipalProfile,
+        direcaoProvincialProfile,
+        isEscola,
+        isDirecaoMunicipal,
+        isDirecaoProvincial,
+        profile,
+    } = useAuth()
     const isSuperAdmin = profile?.tipo_perfil === 'SUPERADMIN'
+
+    // Resolve the active institution type + ids
+    const tipoInstituicao: TipoInstituicaoAssinatura = isDirecaoProvincial
+        ? 'DIRECAO_PROVINCIAL'
+        : isDirecaoMunicipal
+            ? 'DIRECAO_MUNICIPAL'
+            : 'ESCOLA'
+
+    const instituicaoId = isEscola
+        ? escolaProfile?.id
+        : isDirecaoMunicipal
+            ? direcaoMunicipalProfile?.id
+            : isDirecaoProvincial
+                ? direcaoProvincialProfile?.id
+                : undefined
+
+    const instituicaoNome = isEscola
+        ? escolaProfile?.nome || ''
+        : isDirecaoMunicipal
+            ? direcaoMunicipalProfile?.nome || ''
+            : isDirecaoProvincial
+                ? direcaoProvincialProfile?.nome || ''
+                : ''
+
+    const instituicaoCodigo = isEscola ? (escolaProfile?.codigo_escola || '') : ''
+
     const [licenseStatus, setLicenseStatus] = useState<LicenseStatus | null>(null)
     const [transactions, setTransactions] = useState<TransacaoPagamento[]>([])
     const [prices, setPrices] = useState<PrecoLicenca[]>([])
     const [resolvedPrices, setResolvedPrices] = useState<PlanoAssinaturaResolvido[]>([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
+    const [onlineEnabled, setOnlineEnabled] = useState(false)
 
     // Manual subscription flow
     const [superAdminContact, setSuperAdminContact] = useState<SuperAdminContact | null>(null)
@@ -47,6 +85,7 @@ export const SubscriptionPage: React.FC = () => {
         success: boolean
         reference?: string
         whatsappLink?: string
+        payment_url?: string
         message?: string
     } | null>(null)
 
@@ -54,6 +93,7 @@ export const SubscriptionPage: React.FC = () => {
     const [showEditModal, setShowEditModal] = useState(false)
     const [editingPrice, setEditingPrice] = useState<PrecoLicenca | null>(null)
 
+    // Legacy compat aliases
     const escolaId = escolaProfile?.id
     const escolaCodigo = escolaProfile?.codigo_escola || ''
     const escolaNome = escolaProfile?.nome || ''
@@ -73,20 +113,22 @@ export const SubscriptionPage: React.FC = () => {
 
     useEffect(() => {
         loadData()
-    }, [escolaId])
+    }, [instituicaoId])
 
     useEffect(() => {
-        if (!escolaId) return
+        if (!instituicaoId) return
 
+        // Listen for transaction changes for this institution
+        const filterCol = isEscola ? 'escola_id' : 'instituicao_id'
         const channel = supabase
-            .channel(`subscription-payments-${escolaId}`)
+            .channel(`subscription-payments-${instituicaoId}`)
             .on(
                 'postgres_changes',
                 {
                     event: '*',
                     schema: 'public',
                     table: 'transacoes_pagamento',
-                    filter: `escola_id=eq.${escolaId}`
+                    filter: `${filterCol}=eq.${instituicaoId}`
                 },
                 () => {
                     loadData()
@@ -97,24 +139,41 @@ export const SubscriptionPage: React.FC = () => {
         return () => {
             supabase.removeChannel(channel)
         }
-    }, [escolaId])
+    }, [instituicaoId, isEscola])
 
     const loadData = async () => {
         try {
             setLoading(true)
             setError(null)
 
-            const [statusData, transData, pricesData, contactData, bankData, resolvedData] = await Promise.all([
-                escolaId ? checkLicenseStatus(escolaId) : Promise.resolve(null),
-                escolaId ? fetchTransactions(escolaId) : Promise.resolve([]),
+            const [statusData, transData, pricesData, contactData, bankData, resolvedData, onlineFlag] = await Promise.all([
+                instituicaoId
+                    ? checkLicenseStatusForInstitution(tipoInstituicao, instituicaoId)
+                    : Promise.resolve(null),
+                instituicaoId
+                    ? fetchTransactions(isEscola ? instituicaoId : undefined, {
+                          tipo_instituicao: tipoInstituicao,
+                          instituicao_id: instituicaoId,
+                      })
+                    : Promise.resolve([]),
                 fetchPrices(),
                 getSuperAdminContact(),
                 getDadosBancarios(),
-                escolaId ? resolvePricesForInstitution('ESCOLA', escolaId) : Promise.resolve([]),
+                instituicaoId ? resolvePricesForInstitution(tipoInstituicao, instituicaoId) : Promise.resolve([]),
+                isOnlinePaymentEnabled(),
             ])
 
             if (statusData) setLicenseStatus(statusData)
-            setTransactions(transData)
+            setTransactions(
+                isEscola
+                    ? transData
+                    : transData.filter(
+                          (t) =>
+                              t.instituicao_id === instituicaoId ||
+                              t.metadata?.instituicao_id === instituicaoId ||
+                              t.metadata?.tipo_instituicao === tipoInstituicao,
+                      ),
+            )
             setPrices(pricesData)
             setResolvedPrices(resolvedData.length > 0 ? resolvedData : pricesData.map(p => ({
                 plano: p.plano,
@@ -126,6 +185,7 @@ export const SubscriptionPage: React.FC = () => {
             })))
             setSuperAdminContact(contactData)
             setDadosBancarios(bankData)
+            setOnlineEnabled(onlineFlag)
         } catch (err) {
             console.error('Error loading subscription data:', err)
             setError('Erro ao carregar dados da subscrição')
@@ -135,19 +195,31 @@ export const SubscriptionPage: React.FC = () => {
     }
 
     const handleManualSubscription = async () => {
-        if (!escolaId || !escolaCodigo) return
+        if (!instituicaoId) return
 
         try {
             setProcessing(true)
             setSubscriptionResult(null)
 
-            const result = await requestManualSubscription(escolaId, escolaCodigo, selectedPlano)
+            let result: { success: boolean; reference: string; transaction_id?: string; error?: string }
+
+            if (isEscola && escolaId && escolaCodigo) {
+                // Keep original escola flow for backward compat
+                result = await requestManualSubscription(escolaId, escolaCodigo, selectedPlano)
+            } else {
+                result = await requestManualSubscriptionForInstitution(
+                    tipoInstituicao,
+                    instituicaoId,
+                    selectedPlano,
+                    instituicaoCodigo || undefined
+                )
+            }
 
             if (result.success && superAdminContact) {
                 const whatsappLink = generateWhatsAppLink(
                     superAdminContact.numero,
-                    escolaNome,
-                    escolaCodigo,
+                    instituicaoNome,
+                    instituicaoCodigo || instituicaoId,
                     selectedPlano,
                     result.reference
                 )
@@ -157,6 +229,12 @@ export const SubscriptionPage: React.FC = () => {
                     reference: result.reference,
                     whatsappLink,
                     message: 'Solicitação criada! Envie o comprovativo pelo WhatsApp.'
+                })
+            } else if (result.success) {
+                setSubscriptionResult({
+                    success: true,
+                    reference: result.reference,
+                    message: 'Solicitação criada com sucesso! Aguarde confirmação.'
                 })
             } else {
                 setSubscriptionResult({
@@ -168,6 +246,42 @@ export const SubscriptionPage: React.FC = () => {
             setSubscriptionResult({
                 success: false,
                 message: 'Erro ao processar solicitação. Tente novamente.'
+            })
+        } finally {
+            setProcessing(false)
+        }
+    }
+
+    const handleOnlinePayment = async () => {
+        if (!instituicaoId) return
+
+        try {
+            setProcessing(true)
+            setSubscriptionResult(null)
+
+            const result = await createOnlinePayment({
+                tipo_instituicao: tipoInstituicao,
+                instituicao_id: instituicaoId,
+                plano: selectedPlano,
+            })
+
+            if (result.success && result.payment_url) {
+                setSubscriptionResult({
+                    success: true,
+                    payment_url: result.payment_url,
+                    message: 'Redirecionando para o gateway de pagamento...'
+                })
+                window.location.href = result.payment_url
+            } else {
+                setSubscriptionResult({
+                    success: false,
+                    message: result.error || 'Erro ao criar pagamento online'
+                })
+            }
+        } catch (err) {
+            setSubscriptionResult({
+                success: false,
+                message: 'Erro ao processar pagamento. Tente novamente.'
             })
         } finally {
             setProcessing(false)
@@ -286,8 +400,8 @@ export const SubscriptionPage: React.FC = () => {
                                     <a
                                         href={generateWhatsAppLink(
                                             superAdminContact.numero,
-                                            escolaNome,
-                                            escolaCodigo,
+                                            instituicaoNome || escolaNome,
+                                            instituicaoCodigo || escolaCodigo,
                                             pendingTransaction.metadata?.plano || 'N/A',
                                             pendingTransaction.metadata?.reference || ''
                                         )}
@@ -764,25 +878,49 @@ export const SubscriptionPage: React.FC = () => {
                                     </p>
                                 </div>
 
-                                <div className="flex gap-3">
-                                    <button
-                                        onClick={() => setShowPaymentModal(false)}
-                                        className="flex-1 px-4 py-3 border border-neutral-300 rounded-xl font-medium text-neutral-700 hover:bg-neutral-50 transition-colors"
-                                    >
-                                        Cancelar
-                                    </button>
-                                    <button
-                                        onClick={handleManualSubscription}
-                                        disabled={processing}
-                                        className="flex-1 px-4 py-3 bg-gradient-to-r from-primary-500 to-primary-600 text-white rounded-xl font-semibold disabled:opacity-50 transition-all"
-                                    >
-                                        {processing ? (
-                                            <span className="flex items-center justify-center gap-2">
-                                                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                                                Processando...
-                                            </span>
-                                        ) : '📋 Solicitar Assinatura'}
-                                    </button>
+                                <div className="flex flex-col gap-3">
+                                    {/* Online payment button (shown when gateway is active) */}
+                                    {onlineEnabled && (
+                                        <button
+                                            onClick={handleOnlinePayment}
+                                            disabled={processing}
+                                            className="w-full px-4 py-3 bg-gradient-to-r from-green-500 to-green-600 text-white rounded-xl font-semibold disabled:opacity-50 transition-all flex items-center justify-center gap-2"
+                                        >
+                                            {processing ? (
+                                                <>
+                                                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                                    Processando...
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                                                    </svg>
+                                                    💳 Pagar online
+                                                </>
+                                            )}
+                                        </button>
+                                    )}
+                                    <div className="flex gap-3">
+                                        <button
+                                            onClick={() => setShowPaymentModal(false)}
+                                            className="flex-1 px-4 py-3 border border-neutral-300 rounded-xl font-medium text-neutral-700 hover:bg-neutral-50 transition-colors"
+                                        >
+                                            Cancelar
+                                        </button>
+                                        <button
+                                            onClick={handleManualSubscription}
+                                            disabled={processing}
+                                            className="flex-1 px-4 py-3 bg-gradient-to-r from-primary-500 to-primary-600 text-white rounded-xl font-semibold disabled:opacity-50 transition-all"
+                                        >
+                                            {processing ? (
+                                                <span className="flex items-center justify-center gap-2">
+                                                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                                    Processando...
+                                                </span>
+                                            ) : '📋 Solicitar via transferência'}
+                                        </button>
+                                    </div>
                                 </div>
                             </>
                         ) : (

@@ -344,12 +344,19 @@ export const LicenseManagement: React.FC = () => {
                         <div className="space-y-3">
                             {pendingApprovals.map((trans) => {
                                 const escola = (trans as any).escolas
+                                const instNome = trans.instituicao_nome || escola?.nome || 'N/A'
+                                const instTipo = trans.tipo_instituicao
                                 return (
                                     <div key={trans.id} className="bg-white rounded-xl p-4 border border-amber-200">
                                         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                                             <div className="flex-1">
-                                                <p className="font-bold text-neutral-800">{escola?.nome || 'N/A'}</p>
-                                                <p className="text-sm text-neutral-500 font-mono">{escola?.codigo_escola}</p>
+                                                <p className="font-bold text-neutral-800">{instNome}</p>
+                                                {instTipo && instTipo !== 'ESCOLA' && (
+                                                    <p className="text-xs text-primary-600 font-semibold capitalize">
+                                                        {instTipo === 'DIRECAO_MUNICIPAL' ? 'Direção Municipal' : 'Direção Provincial'}
+                                                    </p>
+                                                )}
+                                                <p className="text-sm text-neutral-500 font-mono">{escola?.codigo_escola || trans.metadata?.codigo}</p>
                                                 <div className="mt-2 flex flex-wrap gap-2 text-xs">
                                                     <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded-full font-medium capitalize">
                                                         {trans.metadata?.plano || 'N/A'}
@@ -494,6 +501,7 @@ export const LicenseManagement: React.FC = () => {
                     <div className="md:hidden space-y-3">
                         {filteredLicenses.map((license, index) => {
                             const escola = (license as any).escolas
+                            const displayNome = license.instituicao_nome || escola?.nome || 'N/A'
                             return (
                                 <div
                                     key={license.id}
@@ -502,7 +510,12 @@ export const LicenseManagement: React.FC = () => {
                                 >
                                     <div className="flex justify-between items-start gap-2 mb-3">
                                         <div className="flex-1 min-w-0">
-                                            <p className="font-bold text-neutral-800 truncate">{escola?.nome || 'N/A'}</p>
+                                            <p className="font-bold text-neutral-800 truncate">{displayNome}</p>
+                                            {license.tipo_instituicao && license.tipo_instituicao !== 'ESCOLA' && (
+                                                <p className="text-[10px] text-primary-600 font-semibold">
+                                                    {license.tipo_instituicao === 'DIRECAO_MUNICIPAL' ? 'Dir. Municipal' : 'Dir. Provincial'}
+                                                </p>
+                                            )}
                                             <p className="text-xs text-neutral-500 font-mono">{escola?.codigo_escola}</p>
                                         </div>
                                         <EstadoBadge estado={license.estado} />
@@ -566,7 +579,7 @@ export const LicenseManagement: React.FC = () => {
                             <table className="table-excel w-full">
                                 <thead>
                                     <tr>
-                                        <th className="text-left">Escola</th>
+                                        <th className="text-left">Instituição</th>
                                         <th className="text-center">Plano</th>
                                         <th className="text-left">Validade</th>
                                         <th className="text-right">Valor</th>
@@ -577,10 +590,16 @@ export const LicenseManagement: React.FC = () => {
                                 <tbody>
                                     {filteredLicenses.map((license) => {
                                         const escola = (license as any).escolas
+                                        const displayNomeDt = license.instituicao_nome || escola?.nome || 'N/A'
                                         return (
                                             <tr key={license.id} className="hover:bg-neutral-50 transition-colors">
                                                 <td className="text-left">
-                                                    <div className="font-medium text-neutral-800">{escola?.nome || 'N/A'}</div>
+                                                    <div className="font-medium text-neutral-800">{displayNomeDt}</div>
+                                                    {license.tipo_instituicao && license.tipo_instituicao !== 'ESCOLA' && (
+                                                        <div className="text-[10px] text-primary-600 font-semibold">
+                                                            {license.tipo_instituicao === 'DIRECAO_MUNICIPAL' ? 'Dir. Municipal' : 'Dir. Provincial'}
+                                                        </div>
+                                                    )}
                                                     <div className="text-xs text-neutral-500 font-mono">{escola?.codigo_escola}</div>
                                                 </td>
                                                 <td className="text-center">
@@ -825,7 +844,8 @@ export const LicenseManagement: React.FC = () => {
 
                         <div className="bg-green-50 border border-green-200 rounded-xl p-4 mb-4">
                             <p className="text-sm text-green-800 mb-2">
-                                <strong>Escola:</strong> {(approvingTransaction as any).escolas?.nome}
+                                <strong>{approvingTransaction.tipo_instituicao === 'DIRECAO_MUNICIPAL' ? 'Dir. Municipal' : approvingTransaction.tipo_instituicao === 'DIRECAO_PROVINCIAL' ? 'Dir. Provincial' : 'Escola'}:</strong>{' '}
+                                {approvingTransaction.instituicao_nome || (approvingTransaction as any).escolas?.nome}
                             </p>
                             <p className="text-sm text-green-800 mb-2">
                                 <strong>Referência:</strong> {approvingTransaction.metadata?.reference}

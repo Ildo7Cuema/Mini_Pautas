@@ -4,18 +4,45 @@ import { HeaderConfig, getOrgaoEducacao } from './headerConfigUtils'
 import { imageUrlToBase64, getImageFormat } from './imageUtils'
 import { PagamentoPropina, EscolaProfile } from '../types'
 import { formatarValor, getNomeMes, getMetodoPagamentoLabel } from './tuitionPayments'
+import { valorPorExtenso } from './valorPorExtenso'
 
 const COLORS = {
     ink: [15, 23, 42] as [number, number, number],
     muted: [100, 116, 139] as [number, number, number],
     line: [203, 213, 225] as [number, number, number],
-    headerBg: [30, 64, 175] as [number, number, number], // primary-ish blue
+    headerBg: [30, 64, 175] as [number, number, number],
     rowAlt: [248, 250, 252] as [number, number, number],
     totalBg: [236, 253, 245] as [number, number, number],
     totalInk: [6, 95, 70] as [number, number, number],
     annulBg: [254, 226, 226] as [number, number, number],
     annulInk: [185, 28, 28] as [number, number, number],
     softBand: [241, 245, 249] as [number, number, number],
+}
+
+/** Controlo impresso AGT: chars nas posições 1.ª, 11.ª, 21.ª e 31.ª do hash. */
+export function formatHashControlAgT(hash?: string | null, fallback?: string | null): string {
+    if (hash && hash.length >= 31) {
+        return `${hash[0]}${hash[10]}${hash[20]}${hash[30]}`
+    }
+    return (fallback || 'XXXX').slice(0, 4).toUpperCase()
+}
+
+export function formatDocumentoFr(
+    numeroRecibo: string,
+    anoReferencia: number,
+    tipoDocumento?: string | null
+): { tipo: string; numeroExibicao: string; serie: string; sequencia: string } {
+    const rawTipo = (tipoDocumento || 'FR').toUpperCase()
+    const tipo = rawTipo === 'RG' ? 'FR' : rawTipo
+    const seqMatch = numeroRecibo?.match(/(\d+)$/)
+    const sequencia = (seqMatch?.[1] || '0').padStart(6, '0')
+    const ano = anoReferencia || new Date().getFullYear()
+    return {
+        tipo,
+        serie: 'A',
+        sequencia,
+        numeroExibicao: `${tipo} ${ano}/${sequencia}`
+    }
 }
 
 /**
@@ -116,7 +143,6 @@ export async function renderOfficialSchoolHeader(
         currentY += 4
     }
 
-    // Double rule under header (Excel-like document feel)
     doc.setDrawColor(...COLORS.headerBg)
     doc.setLineWidth(1.1)
     doc.line(margin, currentY, pageWidth - margin, currentY)
@@ -127,14 +153,21 @@ export async function renderOfficialSchoolHeader(
     return currentY
 }
 
+export interface GenerateReceiptOptions {
+    /** 1.ª via (original) ou reimpressão */
+    via?: 'original' | 'segunda'
+}
+
 /**
- * Generate a personalized, Excel-style tuition receipt PDF
+ * Factura-Recibo (FR) de propina — modelo EduGest alinhado ao DP 71/25 art. 10.º
  */
 export async function generateReceiptPDF(
     pagamento: PagamentoPropina,
     headerConfig: HeaderConfig | null,
-    escola: EscolaProfile | undefined
+    escola: EscolaProfile | undefined,
+    options: GenerateReceiptOptions = {}
 ): Promise<void> {
+    const via = options.via || 'original'
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
     const pageWidth = doc.internal.pageSize.getWidth()
     const pageHeight = doc.internal.pageSize.getHeight()
@@ -151,7 +184,6 @@ export async function generateReceiptPDF(
 
     let currentY = await renderOfficialSchoolHeader(doc, headerConfig, escolaData, pageWidth, margin)
 
-    // Watermark for annulled receipts
     if (pagamento.estado === 'anulado') {
         doc.saveGraphicsState()
         doc.setTextColor(255, 210, 210)
@@ -165,54 +197,24 @@ export async function generateReceiptPDF(
         doc.restoreGraphicsState()
     }
 
-    // Title band (compact)
-    doc.setFillColor(...COLORS.softBand)
-    doc.rect(margin, currentY, contentWidth, 12, 'F')
-    doc.setDrawColor(...COLORS.line)
-    doc.setLineWidth(0.3)
-    doc.rect(margin, currentY, contentWidth, 12, 'S')
-
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(11)
-    doc.setTextColor(...COLORS.ink)
-    doc.text('RECIBO DE PAGAMENTO DE PROPINA', pageWidth / 2, currentY + 5, { align: 'center' })
-
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7.5)
-    doc.setTextColor(...COLORS.muted)
-    doc.text('Comprovativo oficial de recebimento', pageWidth / 2, currentY + 9.5, { align: 'center' })
-    currentY += 15
-
-    // Meta strip: recibo + estado
-    const metaH = 9
-    doc.setFillColor(255, 255, 255)
-    doc.setDrawColor(...COLORS.line)
-    doc.rect(margin, currentY, contentWidth * 0.62, metaH, 'S')
-
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7)
-    doc.setTextColor(...COLORS.muted)
-    doc.text('N.º DO RECIBO', margin + 3, currentY + 3.2)
-    doc.setFont('courier', 'bold')
-    doc.setFontSize(10)
-    doc.setTextColor(...COLORS.headerBg)
-    doc.text(pagamento.numero_recibo, margin + 3, currentY + 7.2)
-
-    const estadoW = contentWidth * 0.38
-    const estadoX = margin + contentWidth * 0.62
+    const docMeta = formatDocumentoFr(
+        pagamento.numero_recibo,
+        pagamento.ano_referencia,
+        pagamento.tipo_documento
+    )
     const isAnulado = pagamento.estado === 'anulado'
-    doc.setFillColor(...(isAnulado ? COLORS.annulBg : COLORS.totalBg))
-    doc.rect(estadoX, currentY, estadoW, metaH, 'F')
-    doc.setDrawColor(...(isAnulado ? COLORS.annulInk : COLORS.totalInk))
-    doc.rect(estadoX, currentY, estadoW, metaH, 'S')
+    const escolaNome = headerConfig?.nome_escola || escola?.nome || 'Escola'
+    const escolaNif =
+        (escola as any)?.nif ||
+        (escola?.configuracoes as any)?.nif ||
+        null
+    const escolaContacto = [
+        escolaNif ? `NIF ${escolaNif}` : null,
+        escola?.endereco || null,
+        escola?.telefone || null,
+        escola?.email || null
+    ].filter(Boolean).join(' · ')
 
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(8)
-    doc.setTextColor(...(isAnulado ? COLORS.annulInk : COLORS.totalInk))
-    doc.text(isAnulado ? 'ESTADO: ANULADO' : 'ESTADO: VÁLIDO', estadoX + estadoW / 2, currentY + 5.8, { align: 'center' })
-    currentY += metaH + 5
-
-    // Resolve student / class labels
     const alunoNome = pagamento.aluno?.nome_completo || '—'
     const processo = pagamento.aluno?.numero_processo || '—'
     const turmaInfo =
@@ -224,8 +226,19 @@ export async function generateReceiptPDF(
             .filter(Boolean)
             .join(' ')
         : '—'
+
+    const adquirenteNome =
+        pagamento.aluno?.nome_encarregado?.trim() ||
+        'Consumidor final'
+    const adquirenteNif = 'Consumidor final'
+
     const dataPagamento = new Date(pagamento.data_pagamento)
     const dataFmt = dataPagamento.toLocaleDateString('pt-AO', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric'
+    })
+    const dataLonga = dataPagamento.toLocaleDateString('pt-AO', {
         day: '2-digit',
         month: 'long',
         year: 'numeric'
@@ -234,19 +247,126 @@ export async function generateReceiptPDF(
         hour: '2-digit',
         minute: '2-digit'
     })
-    const periodo = `${getNomeMes(pagamento.mes_referencia)} / ${pagamento.ano_referencia}`
+    const localPrestacao = [
+        headerConfig?.municipio || escola?.municipio,
+        headerConfig?.provincia || escola?.provincia
+    ].filter(Boolean).join(', ') || 'Angola'
+
+    const periodo = `${getNomeMes(pagamento.mes_referencia)} ${pagamento.ano_referencia}`
     const metodo = getMetodoPagamentoLabel(pagamento.metodo_pagamento)
-    const escolaNome = headerConfig?.nome_escola || escola?.nome || 'Escola'
+    const valorExtenso = valorPorExtenso(pagamento.valor)
+    const hashControl = formatHashControlAgT(pagamento.hash, pagamento.hash_control)
+    const viaLabel =
+        via === 'segunda'
+            ? '2.ª via, em conformidade com a original'
+            : 'Original'
 
-    // Compact row padding — frees space for a clear legal signature area
+    // Emitente (contactos sob o cabeçalho institucional)
+    if (escolaContacto) {
+        doc.setFont('helvetica', 'normal')
+        doc.setFontSize(7)
+        doc.setTextColor(...COLORS.muted)
+        const contactoLines = doc.splitTextToSize(escolaContacto, contentWidth)
+        doc.text(contactoLines, pageWidth / 2, currentY, { align: 'center' })
+        currentY += contactoLines.length * 3.2 + 2
+    }
+
+    // Título FACTURA-RECIBO
+    doc.setFillColor(...COLORS.softBand)
+    doc.rect(margin, currentY, contentWidth, 14, 'F')
+    doc.setDrawColor(...COLORS.line)
+    doc.setLineWidth(0.3)
+    doc.rect(margin, currentY, contentWidth, 14, 'S')
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(12)
+    doc.setTextColor(...COLORS.ink)
+    doc.text('FACTURA-RECIBO', margin + 3, currentY + 6)
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(14)
+    doc.setTextColor(...COLORS.headerBg)
+    doc.text(docMeta.tipo, pageWidth - margin - 3, currentY + 6.5, { align: 'right' })
+
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(7)
+    doc.setTextColor(...COLORS.muted)
+    doc.text(
+        'Documento que comprova a prestação e o pagamento no acto (DP 71/25)',
+        margin + 3,
+        currentY + 11
+    )
+    currentY += 17
+
+    // Meta: número / série / datas / estado
+    const metaH = 16
+    doc.setDrawColor(...COLORS.line)
+    doc.setFillColor(255, 255, 255)
+    doc.rect(margin, currentY, contentWidth * 0.62, metaH, 'FD')
+
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(6.5)
+    doc.setTextColor(...COLORS.muted)
+    doc.text('N.º DO DOCUMENTO', margin + 3, currentY + 3.5)
+    doc.setFont('courier', 'bold')
+    doc.setFontSize(11)
+    doc.setTextColor(...COLORS.headerBg)
+    doc.text(docMeta.numeroExibicao, margin + 3, currentY + 8.2)
+
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(6.5)
+    doc.setTextColor(...COLORS.muted)
+    doc.text(
+        `Série ${docMeta.serie}  ·  Ref. interna: ${pagamento.numero_recibo}`,
+        margin + 3,
+        currentY + 13
+    )
+
+    const estadoW = contentWidth * 0.38
+    const estadoX = margin + contentWidth * 0.62
+    doc.setFillColor(...(isAnulado ? COLORS.annulBg : COLORS.totalBg))
+    doc.rect(estadoX, currentY, estadoW, metaH, 'F')
+    doc.setDrawColor(...(isAnulado ? COLORS.annulInk : COLORS.totalInk))
+    doc.rect(estadoX, currentY, estadoW, metaH, 'S')
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9)
+    doc.setTextColor(...(isAnulado ? COLORS.annulInk : COLORS.totalInk))
+    doc.text(
+        isAnulado ? 'ANULADO' : 'PAGO',
+        estadoX + estadoW / 2,
+        currentY + 6.5,
+        { align: 'center' }
+    )
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(6.5)
+    doc.text(viaLabel, estadoX + estadoW / 2, currentY + 11.5, { align: 'center' })
+    currentY += metaH + 4
+
+    // Datas / local
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(7.5)
+    doc.setTextColor(...COLORS.ink)
+    doc.text(`Data de emissão: ${dataFmt} ${horaFmt}`, margin, currentY)
+    doc.text(`Local: ${localPrestacao}`, pageWidth - margin, currentY, { align: 'right' })
+    currentY += 4
+    doc.setTextColor(...COLORS.muted)
+    doc.setFontSize(7)
+    doc.text(
+        `Data/hora da prestação do serviço: ${dataLonga} · ${horaFmt}`,
+        margin,
+        currentY
+    )
+    currentY += 6
+
     const tablePad = { top: 1.15, bottom: 1.15, left: 2.5, right: 2.5 }
-    const sectionGap = 4.5
+    const sectionGap = 4
 
-    // Section: Identificação do aluno
+    // 1. Adquirente / Encarregado + aluno
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(8)
     doc.setTextColor(...COLORS.headerBg)
-    doc.text('1. IDENTIFICAÇÃO DO ALUNO', margin, currentY)
+    doc.text('1. ADQUIRENTE / ENCARREGADO', margin, currentY)
     currentY += 1.5
 
     autoTable(doc, {
@@ -269,10 +389,12 @@ export async function generateReceiptPDF(
             1: { cellWidth: contentWidth * 0.68, fontStyle: 'bold' }
         },
         body: [
-            ['Nome completo', alunoNome],
+            ['Nome', adquirenteNome],
+            ['NIF', adquirenteNif],
+            ['Aluno', alunoNome],
             ['N.º de processo', processo],
             ['Turma', turmaNome],
-            ['Escola', escolaNome]
+            ['Emitente', escolaNome]
         ],
         didParseCell: (data) => {
             if (data.section === 'body' && data.column.index === 0) {
@@ -285,55 +407,11 @@ export async function generateReceiptPDF(
 
     currentY = ((doc as any).lastAutoTable?.finalY || currentY) + sectionGap
 
-    // Section: Detalhes do pagamento
+    // 2. Linhas do documento
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(8)
     doc.setTextColor(...COLORS.headerBg)
-    doc.text('2. DETALHES DO PAGAMENTO', margin, currentY)
-    currentY += 1.5
-
-    autoTable(doc, {
-        startY: currentY,
-        margin: { left: margin, right: margin },
-        tableWidth: contentWidth,
-        theme: 'grid',
-        styles: {
-            font: 'helvetica',
-            fontSize: 8.5,
-            cellPadding: tablePad,
-            lineColor: COLORS.line,
-            lineWidth: 0.25,
-            textColor: COLORS.ink,
-            valign: 'middle',
-            minCellHeight: 5.2
-        },
-        columnStyles: {
-            0: { cellWidth: contentWidth * 0.32, fillColor: COLORS.rowAlt, fontStyle: 'bold', textColor: COLORS.muted, fontSize: 7.5 },
-            1: { cellWidth: contentWidth * 0.68, fontStyle: 'bold' }
-        },
-        body: [
-            ['Período / mês referente', periodo],
-            ['Método de pagamento', metodo],
-            ['Data do pagamento', `${dataFmt} · ${horaFmt}`],
-            ['Tipo de documento', pagamento.tipo_documento || 'RG — Recibo'],
-            ['Observação', pagamento.observacao?.trim() || '—']
-        ],
-        didParseCell: (data) => {
-            if (data.section === 'body' && data.column.index === 0) {
-                data.cell.styles.fontStyle = 'bold'
-                data.cell.styles.textColor = COLORS.muted
-                data.cell.styles.fillColor = COLORS.rowAlt
-            }
-        }
-    })
-
-    currentY = ((doc as any).lastAutoTable?.finalY || currentY) + sectionGap
-
-    // Section: Resumo financeiro
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(8)
-    doc.setTextColor(...COLORS.headerBg)
-    doc.text('3. RESUMO FINANCEIRO', margin, currentY)
+    doc.text('2. DISCRIMINAÇÃO DO SERVIÇO', margin, currentY)
     currentY += 1.5
 
     autoTable(doc, {
@@ -351,7 +429,7 @@ export async function generateReceiptPDF(
             valign: 'middle',
             minCellHeight: 5.4
         },
-        head: [['Descrição', 'Qtd.', 'Valor (Kz)']],
+        head: [['Descrição', 'Qtd.', 'Preço unit. (Kz)', 'Total (Kz)']],
         headStyles: {
             fillColor: COLORS.headerBg,
             textColor: [255, 255, 255],
@@ -362,20 +440,28 @@ export async function generateReceiptPDF(
             minCellHeight: 5
         },
         columnStyles: {
-            0: { cellWidth: contentWidth * 0.54, halign: 'left' },
-            1: { cellWidth: contentWidth * 0.14, halign: 'center' },
-            2: { cellWidth: contentWidth * 0.32, halign: 'right', fontStyle: 'bold' }
+            0: { cellWidth: contentWidth * 0.44, halign: 'left' },
+            1: { cellWidth: contentWidth * 0.12, halign: 'center' },
+            2: { cellWidth: contentWidth * 0.22, halign: 'right' },
+            3: { cellWidth: contentWidth * 0.22, halign: 'right', fontStyle: 'bold' }
         },
-        body: [
-            [
-                `Propina — ${periodo}`,
-                '1',
-                formatarValor(pagamento.valor)
-            ]
-        ],
+        body: [[
+            `Propina / comparticipação — ${periodo}`,
+            '1',
+            formatarValor(pagamento.valor),
+            formatarValor(pagamento.valor)
+        ]],
         foot: [[
-            { content: 'TOTAL RECEBIDO', styles: { fontStyle: 'bold', fillColor: COLORS.totalBg, textColor: COLORS.totalInk, cellPadding: { top: 1.4, bottom: 1.4, left: 2.5, right: 2.5 } } },
-            { content: '', styles: { fillColor: COLORS.totalBg } },
+            {
+                content: 'TOTAL A PAGAR',
+                colSpan: 3,
+                styles: {
+                    fontStyle: 'bold',
+                    fillColor: COLORS.totalBg,
+                    textColor: COLORS.totalInk,
+                    cellPadding: { top: 1.4, bottom: 1.4, left: 2.5, right: 2.5 }
+                }
+            },
             {
                 content: formatarValor(pagamento.valor),
                 styles: {
@@ -387,30 +473,64 @@ export async function generateReceiptPDF(
                     cellPadding: { top: 1.4, bottom: 1.4, left: 2.5, right: 2.5 }
                 }
             }
-        ]],
-        footStyles: {
-            fillColor: COLORS.totalBg,
-            textColor: COLORS.totalInk,
-            fontStyle: 'bold'
+        ]]
+    })
+
+    currentY = ((doc as any).lastAutoTable?.finalY || currentY) + sectionGap
+
+    // 3. Totais / IVA / pagamento
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(8)
+    doc.setTextColor(...COLORS.headerBg)
+    doc.text('3. TOTAIS, IVA E PAGAMENTO', margin, currentY)
+    currentY += 1.5
+
+    autoTable(doc, {
+        startY: currentY,
+        margin: { left: margin, right: margin },
+        tableWidth: contentWidth,
+        theme: 'grid',
+        styles: {
+            font: 'helvetica',
+            fontSize: 8,
+            cellPadding: tablePad,
+            lineColor: COLORS.line,
+            lineWidth: 0.25,
+            textColor: COLORS.ink,
+            valign: 'middle',
+            minCellHeight: 5
+        },
+        columnStyles: {
+            0: { cellWidth: contentWidth * 0.32, fillColor: COLORS.rowAlt, fontStyle: 'bold', textColor: COLORS.muted, fontSize: 7.5 },
+            1: { cellWidth: contentWidth * 0.68 }
+        },
+        body: [
+            ['Base tributável', formatarValor(pagamento.valor)],
+            [
+                'IVA',
+                'Não liquidado — serviços de educação / enquadramento da instituição (a confirmar pelo contabilista)'
+            ],
+            ['Total a pagar', formatarValor(pagamento.valor)],
+            ['Por extenso', valorExtenso],
+            ['Meio de pagamento', metodo],
+            ['Estado do pagamento', isAnulado ? 'Anulado' : 'Pago (FR comprova o pagamento)'],
+            ['Observação', pagamento.observacao?.trim() || '—']
+        ],
+        didParseCell: (data) => {
+            if (data.section === 'body' && data.column.index === 0) {
+                data.cell.styles.fontStyle = 'bold'
+                data.cell.styles.textColor = COLORS.muted
+                data.cell.styles.fillColor = COLORS.rowAlt
+            }
+            if (data.section === 'body' && data.row.index === 2 && data.column.index === 1) {
+                data.cell.styles.fontStyle = 'bold'
+                data.cell.styles.textColor = COLORS.totalInk
+            }
         }
     })
 
     currentY = ((doc as any).lastAutoTable?.finalY || currentY) + 3.5
 
-    // Compact reference strip
-    doc.setFillColor(...COLORS.softBand)
-    doc.setDrawColor(...COLORS.line)
-    doc.roundedRect(margin, currentY, contentWidth, 7, 1, 1, 'FD')
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7)
-    doc.setTextColor(...COLORS.muted)
-    doc.text('Referência:', margin + 2.5, currentY + 4.5)
-    doc.setFont('helvetica', 'bold')
-    doc.setTextColor(...COLORS.ink)
-    doc.text(`${formatarValor(pagamento.valor)} — Propina ${periodo}`, margin + 22, currentY + 4.5)
-    currentY += 10
-
-    // Annulment block
     if (isAnulado && pagamento.motivo_anulacao) {
         doc.setFillColor(...COLORS.annulBg)
         doc.setDrawColor(...COLORS.annulInk)
@@ -427,26 +547,19 @@ export async function generateReceiptPDF(
         currentY += 16
     }
 
-    // Signatures: ALWAYS below content (never pulled upward over tables)
-    const footerReserve = 44
-    const signatureBlockHeight = 40
+    // Assinaturas
+    const footerReserve = 48
+    const signatureBlockHeight = 38
     const footerTop = pageHeight - footerReserve
-    const minGapAfterContent = 8
-
-    let sigY = currentY + minGapAfterContent
-    // If signatures would collide with footer, keep them after content —
-    // the compacted tables should leave enough room on a normal receipt.
+    let sigY = currentY + 6
     const signaturesEnd = sigY + signatureBlockHeight
     if (signaturesEnd > footerTop - 4) {
-        // Soft clamp only when there is still clear space after the tables
         const roomAfterContent = footerTop - 4 - signatureBlockHeight
         if (roomAfterContent > currentY + 3) {
             sigY = roomAfterContent
         }
-        // else: leave sigY after content; footer may sit closer but won't cover tables
     }
 
-    // Modern signature zone label
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(8)
     doc.setTextColor(...COLORS.headerBg)
@@ -456,14 +569,13 @@ export async function generateReceiptPDF(
     doc.setDrawColor(...COLORS.line)
     doc.setLineWidth(0.25)
     doc.line(margin, sigY, pageWidth - margin, sigY)
-    sigY += 5
+    sigY += 4
 
     const sigWidth = (contentWidth - 14) / 2
     const leftSigCenter = margin + sigWidth / 2
     const rightSigCenter = margin + sigWidth + 14 + sigWidth / 2
     const lineY = sigY + 18
 
-    // Light boxes for a clean legal signature area
     doc.setDrawColor(...COLORS.line)
     doc.setFillColor(255, 255, 255)
     doc.setLineWidth(0.3)
@@ -483,13 +595,13 @@ export async function generateReceiptPDF(
     doc.setFontSize(6.5)
     doc.text(escolaNome, rightSigCenter, lineY + 9, { align: 'center' })
 
-    // AGT / technical footer — reserved bottom band
+    // Rodapé AGT
     const hashText = pagamento.hash || '—'
     doc.setFont('courier', 'normal')
     doc.setFontSize(6)
-    const hashLines: string[] = doc.splitTextToSize(`Hash: ${hashText}`, contentWidth - 36)
+    const hashLines: string[] = doc.splitTextToSize(`Hash: ${hashText}`, contentWidth - 40)
     const hashBlockH = Math.max(hashLines.length, 1) * 2.9
-    const footerY = footerTop + 4.5
+    const footerY = footerTop + 4
 
     doc.setDrawColor(...COLORS.line)
     doc.setLineWidth(0.35)
@@ -500,32 +612,31 @@ export async function generateReceiptPDF(
     doc.setTextColor(...COLORS.muted)
     doc.text(hashLines, margin, footerY)
 
-    if (pagamento.hash_control) {
-        doc.setFont('courier', 'bold')
-        doc.text(`Ctrl: ${pagamento.hash_control}`, pageWidth - margin, footerY, { align: 'right' })
-    }
+    doc.setFont('courier', 'bold')
+    doc.text(`Controlo: ${hashControl}`, pageWidth - margin, footerY, { align: 'right' })
 
-    // Certification — always visible in the footer (AGT)
-    const certText =
+    const certBase =
         (pagamento.sistema_certificado && pagamento.sistema_certificado.trim()) ||
-        'Processado por programa válido n31.1/AGT20'
-    const certY = footerY + hashBlockH + 3.5
+        'Processado por programa validado n.º 000/AGT/2024'
+    // Formato típico AGT: "PbRc-Processado por programa validado n.º …"
+    const certText = `${hashControl}-${certBase.replace(/^Processado por programa válido/, 'Processado por programa validado')}`
+    const certY = footerY + hashBlockH + 3.2
 
     doc.setFont('helvetica', 'bold')
-    doc.setFontSize(8)
+    doc.setFontSize(7.5)
     doc.setTextColor(...COLORS.ink)
-    const certLines = doc.splitTextToSize(certText, contentWidth - 10)
+    const certLines = doc.splitTextToSize(certText, contentWidth - 8)
     doc.text(certLines, pageWidth / 2, certY, { align: 'center' })
 
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(6.5)
     doc.setTextColor(...COLORS.muted)
     doc.text(
-        `Emitido em ${new Date().toLocaleString('pt-AO')} · Original · ${escolaNome}`,
+        `${viaLabel} · Emitido em ${new Date().toLocaleString('pt-AO')} · ${escolaNome}`,
         pageWidth / 2,
-        certY + certLines.length * 3.6 + 2,
+        certY + certLines.length * 3.4 + 2,
         { align: 'center' }
     )
 
-    doc.save(`Recibo_${pagamento.numero_recibo}.pdf`)
+    doc.save(`FR_${docMeta.sequencia}_${pagamento.numero_recibo}.pdf`)
 }

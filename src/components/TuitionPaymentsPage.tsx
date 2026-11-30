@@ -10,6 +10,7 @@ component-meta:
 import React, { useEffect, useState } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabaseClient'
+import { EscolaGpoSettings } from './EscolaGpoSettings'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { HeaderConfig, loadHeaderConfig, getOrgaoEducacao } from '../utils/headerConfigUtils'
@@ -32,7 +33,8 @@ import {
     MESES_LECTIVOS_FEV_NOV,
     MESES_LECTIVOS_JAN_NOV
 } from '../utils/tuitionPayments'
-import { generateReceiptPDF } from '../utils/receiptGenerator'
+import { formatDocumentoFr, formatHashControlAgT, generateReceiptPDF } from '../utils/receiptGenerator'
+import { valorPorExtenso } from '../utils/valorPorExtenso'
 import {
     generateTuitionPaymentsReportPDF,
     mapAlunosToReportRows
@@ -96,6 +98,7 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
     const [selectedAluno, setSelectedAluno] = useState<Aluno | null>(null)
     const [selectedMes, setSelectedMes] = useState<number>(currentMonth)
     const [selectedPagamento, setSelectedPagamento] = useState<PagamentoPropina | null>(null)
+    const [receiptPrintCount, setReceiptPrintCount] = useState(0)
 
     // PDF Export state
     const [showExportModal, setShowExportModal] = useState(false)
@@ -109,6 +112,19 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
     const [paymentToAnnul, setPaymentToAnnul] = useState<PagamentoPropina | null>(null)
     const [annulReason, setAnnulReason] = useState('')
     const [confirmationCheck, setConfirmationCheck] = useState(false)
+    const [annulling, setAnnulling] = useState(false)
+
+    /** Estado efectivo (default 'valido' — inserts antigos / joins incompletos). */
+    const estadoPagamento = (pag: PagamentoPropina | null | undefined): 'valido' | 'anulado' =>
+        pag?.estado === 'anulado' ? 'anulado' : 'valido'
+
+    /** FR válido e emitido há ≤ 24 h (regra de anulação no acto). */
+    const isPagamentoAnulavel = (pag: PagamentoPropina): boolean => {
+        if (estadoPagamento(pag) !== 'valido') return false
+        const created = new Date(pag.created_at || pag.data_pagamento).getTime()
+        if (!Number.isFinite(created)) return false
+        return (Date.now() - created) / (1000 * 60 * 60) <= 24
+    }
     const [toast, setToast] = useState<{ show: boolean; message: string; type: 'success' | 'error' }>({ show: false, message: '', type: 'success' })
 
     const showNotification = (message: string, type: 'success' | 'error' = 'success') => {
@@ -129,6 +145,7 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
     })
     const [submitting, setSubmitting] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    const [paymentModalError, setPaymentModalError] = useState<string | null>(null)
     const [success, setSuccess] = useState<string | null>(null)
 
     const mesesLectivos = normalizeMesesLectivos(
@@ -576,16 +593,22 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
             metodo_pagamento: 'numerario',
             observacao: ''
         })
+        setPaymentModalError(null)
         setShowPaymentModal(true)
     }
 
     const handleSubmitPayment = async () => {
         if (!selectedAluno || !paymentForm.valor) {
-            setError('Dados incompletos')
+            setPaymentModalError('Indique um valor válido para o pagamento.')
+            return
+        }
+        if (!escolaId) {
+            setPaymentModalError('Sessão sem escola associada. Volte a autenticar-se.')
             return
         }
 
         setSubmitting(true)
+        setPaymentModalError(null)
         setError(null)
         try {
             const pagamento = await registarPagamento({
@@ -602,10 +625,16 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
             const turmaFromAluno = (selectedAluno as any).turma || (selectedAluno as any).turmas
             const pagamentoComTurma = {
                 ...pagamento,
+                // Garantir estado para o botão Anular no modal do recibo
+                estado: (pagamento.estado === 'anulado' ? 'anulado' : 'valido') as 'valido' | 'anulado',
                 aluno: {
                     ...(pagamento.aluno || selectedAluno),
                     nome_completo: pagamento.aluno?.nome_completo || selectedAluno.nome_completo,
                     numero_processo: pagamento.aluno?.numero_processo || selectedAluno.numero_processo,
+                    nome_encarregado:
+                        pagamento.aluno?.nome_encarregado || selectedAluno.nome_encarregado,
+                    telefone_encarregado:
+                        pagamento.aluno?.telefone_encarregado || selectedAluno.telefone_encarregado,
                     turma: (pagamento.aluno as any)?.turma || (pagamento.aluno as any)?.turmas || turmaFromAluno,
                     turmas: (pagamento.aluno as any)?.turmas || (pagamento.aluno as any)?.turma || turmaFromAluno
                 }
@@ -613,49 +642,83 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
 
             setSuccess('Pagamento registado com sucesso!')
             setShowPaymentModal(false)
+            setPaymentModalError(null)
             setSelectedPagamento(pagamentoComTurma as any)
+            setReceiptPrintCount(0)
             setShowReceiptModal(true)
             loadData()
         } catch (err: any) {
-            setError(err.message || 'Erro ao registar pagamento')
+            const msg = err?.message || 'Erro ao registar pagamento'
+            setPaymentModalError(msg)
+            setError(msg)
         } finally {
             setSubmitting(false)
         }
     }
 
     const handleViewReceipt = (pagamento: PagamentoPropina) => {
-        // Enrich with turma from the loaded students list when missing on the payment join
+        // Enrich with turma / encarregado from the loaded students list when missing on the payment join
         const alunoLista = alunos.find(a => a.id === pagamento.aluno_id)
         const turmaFromList = (alunoLista as any)?.turma || (alunoLista as any)?.turmas
         const hasTurma = !!(pagamento.aluno as any)?.turma || !!(pagamento.aluno as any)?.turmas
         setSelectedPagamento(
             hasTurma || !turmaFromList
-                ? pagamento
+                ? {
+                    ...pagamento,
+                    aluno: {
+                        ...(pagamento.aluno || {}),
+                        nome_completo: pagamento.aluno?.nome_completo || alunoLista?.nome_completo,
+                        numero_processo: pagamento.aluno?.numero_processo || alunoLista?.numero_processo,
+                        nome_encarregado:
+                            pagamento.aluno?.nome_encarregado || alunoLista?.nome_encarregado,
+                        telefone_encarregado:
+                            pagamento.aluno?.telefone_encarregado || alunoLista?.telefone_encarregado
+                    } as any
+                }
                 : {
                     ...pagamento,
                     aluno: {
                         ...(pagamento.aluno || {}),
                         nome_completo: pagamento.aluno?.nome_completo || alunoLista?.nome_completo,
                         numero_processo: pagamento.aluno?.numero_processo || alunoLista?.numero_processo,
+                        nome_encarregado:
+                            pagamento.aluno?.nome_encarregado || alunoLista?.nome_encarregado,
+                        telefone_encarregado:
+                            pagamento.aluno?.telefone_encarregado || alunoLista?.telefone_encarregado,
                         turma: turmaFromList,
                         turmas: turmaFromList
                     } as any
                 }
         )
+        setReceiptPrintCount(0)
         setShowReceiptModal(true)
     }
 
     const handlePrintReceipt = async () => {
         if (!selectedPagamento) return
         try {
-            await generateReceiptPDF(selectedPagamento, headerConfig, escolaProfile || undefined)
+            const via = receiptPrintCount === 0 ? 'original' : 'segunda'
+            await generateReceiptPDF(selectedPagamento, headerConfig, escolaProfile || undefined, { via })
+            setReceiptPrintCount((n) => n + 1)
         } catch (err: any) {
             console.error('Error generating receipt PDF:', err)
-            showNotification(err?.message || 'Erro ao gerar o recibo em PDF', 'error')
+            showNotification(err?.message || 'Erro ao gerar a factura-recibo em PDF', 'error')
         }
     }
 
     const handleAnularPagamento = (pagamento: PagamentoPropina) => {
+        if (estadoPagamento(pagamento) === 'anulado') {
+            showNotification('Esta factura-recibo já se encontra anulada.', 'error')
+            return
+        }
+        if (!isPagamentoAnulavel(pagamento)) {
+            showNotification(
+                'Só é possível anular FR emitidas há menos de 24 horas. Para documentos mais antigos, contacte a administração.',
+                'error'
+            )
+            return
+        }
+        // Manter o modal do recibo aberto por baixo; o de anulação fica por cima (z mais alto)
         setPaymentToAnnul(pagamento)
         setAnnulReason('')
         setConfirmationCheck(false)
@@ -666,25 +729,28 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
         if (!paymentToAnnul) return
 
         if (!annulReason || annulReason.trim().length < 5) {
-            showNotification('A anulação não foi processada porque o motivo é inválido ou muito curto.', 'error')
+            showNotification('Indique um motivo válido para a anulação (mín. 5 caracteres).', 'error')
             return
         }
 
-        // Checkbox validation
         if (!confirmationCheck) {
-            showNotification('Por favor, confirme que entende que a ação é irreversível.', 'error')
+            showNotification('Confirme que compreende que a anulação é irreversível.', 'error')
             return
         }
 
+        setAnnulling(true)
         try {
             await anularPagamento(paymentToAnnul.id, annulReason)
-            showNotification('Recibo anulado com sucesso.', 'success')
+            showNotification('Factura-recibo anulada com sucesso.', 'success')
             setShowAnnulModal(false)
             setPaymentToAnnul(null)
-            loadData() // Reload to update UI
+            setSelectedPagamento(null)
+            loadData()
         } catch (err: any) {
             console.error('Error canceling payment:', err)
             showNotification(`Erro ao anular: ${err.message}`, 'error')
+        } finally {
+            setAnnulling(false)
         }
     }
 
@@ -1066,6 +1132,11 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                 </div>
             )}
 
+            {/* GPO Online Payment Settings — ESCOLA admin only */}
+            {escolaProfile && escolaId && (
+                <EscolaGpoSettings escolaId={escolaId} />
+            )}
+
             {/* Statistics Cards - Mobile Native */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 stagger-children">
                 {/* Total Alunos */}
@@ -1297,9 +1368,12 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                                                         {pag.status === 'pago' ? (
                                                             <button
                                                                 onClick={() => {
-                                                                    const pagamento = pagamentos.find(
+                                                                    const doMes = pagamentos.filter(
                                                                         p => p.aluno_id === aluno.id && p.mes_referencia === pag.mes
                                                                     )
+                                                                    const pagamento =
+                                                                        doMes.find(p => estadoPagamento(p) === 'valido') ||
+                                                                        doMes[0]
                                                                     if (pagamento) handleViewReceipt(pagamento)
                                                                 }}
                                                                 className="w-8 h-8 bg-emerald-100 text-emerald-600 rounded-lg flex items-center justify-center mx-auto hover:bg-emerald-200 hover:shadow-sm transition-all"
@@ -1445,19 +1519,48 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                                                 {new Date(pag.data_pagamento).toLocaleDateString('pt-AO')}
                                             </span>
                                         </div>
-                                        <div className="flex items-center justify-between mt-3 pt-3 border-t border-slate-100">
-                                            <span className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 text-slate-700 rounded-md text-xs font-mono">
+                                        <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-100">
+                                            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-mono ${estadoPagamento(pag) === 'anulado' ? 'bg-red-100 text-red-700 line-through' : 'bg-slate-100 text-slate-700'}`}>
                                                 {pag.numero_recibo}
+                                                {estadoPagamento(pag) === 'anulado' && (
+                                                    <span className="ml-1 no-underline font-sans font-semibold text-[10px]">ANULADO</span>
+                                                )}
                                             </span>
-                                            <button
-                                                onClick={() => handleViewReceipt(pag)}
-                                                className="inline-flex items-center gap-1.5 px-3 py-2 bg-primary-50 text-primary-600 rounded-xl text-sm font-medium hover:bg-primary-100 transition-colors min-h-touch"
-                                            >
-                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                                                </svg>
-                                                Ver Recibo
-                                            </button>
+                                            <div className="flex items-center gap-2" data-testid="pagamento-acoes">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleViewReceipt(pag)}
+                                                    title="Ver factura-recibo"
+                                                    aria-label="Ver recibo"
+                                                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-primary-50 text-primary-700 rounded-xl text-sm font-semibold hover:bg-primary-100 transition-colors min-h-touch"
+                                                >
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                                                    </svg>
+                                                    Recibo
+                                                </button>
+                                                {estadoPagamento(pag) !== 'anulado' ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleAnularPagamento(pag)}
+                                                        title={
+                                                            isPagamentoAnulavel(pag)
+                                                                ? 'Anular factura-recibo'
+                                                                : 'Anulação só nas primeiras 24 horas após emissão'
+                                                        }
+                                                        aria-label="Anular recibo"
+                                                        data-testid="btn-anular-recibo-lista"
+                                                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-red-600 text-white rounded-xl text-sm font-semibold hover:bg-red-700 transition-colors min-h-touch"
+                                                    >
+                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                        </svg>
+                                                        Anular
+                                                    </button>
+                                                ) : (
+                                                    <span className="text-[10px] font-semibold uppercase text-red-600 px-2">Anulado</span>
+                                                )}
+                                            </div>
                                         </div>
                                     </div>
                                 ))}
@@ -1511,35 +1614,51 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                                                     {new Date(pag.data_pagamento).toLocaleDateString('pt-AO')}
                                                 </td>
                                                 <td className="px-4 py-3 text-center">
-                                                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 ${pag.estado === 'anulado' ? 'bg-red-100 text-red-700 decoration-red-700 line-through' : 'bg-slate-100 text-slate-700'} rounded-lg text-xs font-mono`}>
+                                                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 ${estadoPagamento(pag) === 'anulado' ? 'bg-red-100 text-red-700 decoration-red-700 line-through' : 'bg-slate-100 text-slate-700'} rounded-lg text-xs font-mono`}>
                                                         {pag.numero_recibo}
                                                     </span>
-                                                    {pag.estado === 'anulado' && (
+                                                    {estadoPagamento(pag) === 'anulado' && (
                                                         <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-red-100 text-red-800">
                                                             ANULADO
                                                         </span>
                                                     )}
                                                 </td>
                                                 <td className="px-4 py-3 text-center">
-                                                    <button
-                                                        onClick={() => handleViewReceipt(pag)}
-                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary-50 text-primary-600 rounded-lg text-xs font-medium hover:bg-primary-100 hover:shadow-sm transition-all mr-2"
-                                                    >
-                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                                                        </svg>
-                                                        Recibo
-                                                    </button>
-                                                    {/* Só permitir anular se criado há menos de 24h e por este user (opcional) */}
-                                                    <button
-                                                        onClick={() => handleAnularPagamento(pag)}
-                                                        className="p-1 text-red-600 hover:text-red-800 hover:bg-red-50 rounded"
-                                                        title="Anular Recibo"
-                                                    >
-                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                        </svg>
-                                                    </button>
+                                                    <div className="inline-flex items-center gap-2 justify-center" data-testid="pagamento-acoes">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleViewReceipt(pag)}
+                                                            title="Ver factura-recibo"
+                                                            aria-label="Ver recibo"
+                                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary-50 text-primary-700 rounded-lg text-xs font-semibold hover:bg-primary-100 hover:shadow-sm transition-all"
+                                                        >
+                                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                                                            </svg>
+                                                            Recibo
+                                                        </button>
+                                                        {estadoPagamento(pag) !== 'anulado' ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleAnularPagamento(pag)}
+                                                                title={
+                                                                    isPagamentoAnulavel(pag)
+                                                                        ? 'Anular factura-recibo'
+                                                                        : 'Anulação só nas primeiras 24 horas após emissão'
+                                                                }
+                                                                aria-label="Anular recibo"
+                                                                data-testid="btn-anular-recibo-lista"
+                                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-semibold hover:bg-red-700 hover:shadow-sm transition-all"
+                                                            >
+                                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                                </svg>
+                                                                Anular
+                                                            </button>
+                                                        ) : (
+                                                            <span className="text-[10px] font-semibold uppercase text-red-600 px-2">Anulado</span>
+                                                        )}
+                                                    </div>
                                                 </td>
                                             </tr>
                                         ))}
@@ -1603,16 +1722,30 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                                     placeholder="Qualquer nota adicional..."
                                 />
                             </div>
+
+                            {paymentModalError && (
+                                <div
+                                    role="alert"
+                                    className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700"
+                                >
+                                    {paymentModalError}
+                                </div>
+                            )}
                         </div>
 
                         <div className="flex gap-3 mt-6">
                             <button
-                                onClick={() => setShowPaymentModal(false)}
+                                type="button"
+                                onClick={() => {
+                                    setShowPaymentModal(false)
+                                    setPaymentModalError(null)
+                                }}
                                 className="flex-1 px-4 py-2.5 bg-slate-100 text-slate-700 rounded-xl font-medium hover:bg-slate-200 transition-colors"
                             >
                                 Cancelar
                             </button>
                             <button
+                                type="button"
                                 onClick={handleSubmitPayment}
                                 disabled={submitting || !paymentForm.valor}
                                 className="flex-1 px-4 py-2.5 bg-primary-600 text-white rounded-xl font-medium hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
@@ -1642,7 +1775,7 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                     <div className="absolute inset-0 bg-gradient-to-br from-slate-900/70 via-slate-900/60 to-primary-900/40 backdrop-blur-md" onClick={() => setShowReceiptModal(false)} />
 
                     {/* Receipt Container - Full height on mobile, centered on desktop */}
-                    <div className="relative bg-white w-full max-w-md md:rounded-3xl rounded-t-3xl shadow-2xl animate-slide-up max-h-[95vh] md:max-h-[90vh] overflow-hidden flex flex-col print:shadow-none print:rounded-none print:max-h-none">
+                    <div className="relative bg-white w-full max-w-md md:rounded-3xl rounded-t-3xl shadow-2xl animate-slide-up max-h-[95vh] md:max-h-[90vh] overflow-hidden flex flex-col min-h-0 print:shadow-none print:rounded-none print:max-h-none">
 
                         {/* Decorative Top Pattern */}
                         <div className="absolute top-0 left-0 right-0 h-40 bg-gradient-to-br from-primary-600 via-primary-500 to-indigo-600 overflow-hidden">
@@ -1661,18 +1794,41 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                             <div className="absolute -bottom-20 -left-10 w-48 h-48 bg-indigo-400/20 rounded-full blur-2xl" />
                         </div>
 
-                        {/* Close button */}
-                        <button
-                            onClick={() => setShowReceiptModal(false)}
-                            className="absolute top-4 right-4 z-10 w-10 h-10 bg-white/20 backdrop-blur-sm text-white rounded-full flex items-center justify-center hover:bg-white/30 transition-colors print:hidden"
-                        >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                        </button>
+                        {/* Close + Anular (sempre no topo — não depende de scroll) */}
+                        <div className="absolute top-4 left-4 right-4 z-20 flex items-center justify-between gap-2 print:hidden">
+                            {estadoPagamento(selectedPagamento) !== 'anulado' ? (
+                                <button
+                                    type="button"
+                                    onClick={() => handleAnularPagamento(selectedPagamento)}
+                                    disabled={!isPagamentoAnulavel(selectedPagamento)}
+                                    title={
+                                        isPagamentoAnulavel(selectedPagamento)
+                                            ? 'Anular esta factura-recibo'
+                                            : 'Anulação só nas primeiras 24 horas após emissão'
+                                    }
+                                    className="px-3 py-2 rounded-full text-sm font-semibold bg-white text-red-700 shadow-md hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    Anular
+                                </button>
+                            ) : (
+                                <span className="px-3 py-2 rounded-full text-xs font-semibold bg-red-600 text-white shadow-md">
+                                    Anulado
+                                </span>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setShowReceiptModal(false)}
+                                className="w-10 h-10 bg-white/20 backdrop-blur-sm text-white rounded-full flex items-center justify-center hover:bg-white/30 transition-colors"
+                                aria-label="Fechar"
+                            >
+                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                            </button>
+                        </div>
 
                         {/* Receipt Content */}
-                        <div className="flex-1 overflow-y-auto" id="receipt-content">
+                        <div className="flex-1 min-h-0 overflow-y-auto" id="receipt-content">
                             {/* Header Section */}
                             <div className="relative pt-6 pb-16 px-6 text-center text-white">
                                 {/* School Logo Placeholder */}
@@ -1696,20 +1852,46 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                                     </div>
                                 </div>
 
-                                {/* Receipt Title */}
+                                {/* Factura-Recibo Title */}
                                 <div className="text-center mt-6 mb-6">
-                                    <h3 className="text-xl font-bold text-slate-900">Recibo de Pagamento</h3>
-                                    <div className="inline-flex items-center gap-2 mt-2 px-3 py-1.5 bg-primary-50 rounded-full">
-                                        <span className="text-xs font-medium text-primary-600">Nº</span>
-                                        <span className="text-sm font-bold font-mono text-primary-700">{selectedPagamento.numero_recibo}</span>
+                                    <div className="inline-flex items-center gap-2 mb-2">
+                                        <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded bg-primary-600 text-white">
+                                            {(selectedPagamento.tipo_documento || 'FR').toUpperCase() === 'RG'
+                                                ? 'FR'
+                                                : (selectedPagamento.tipo_documento || 'FR').toUpperCase()}
+                                        </span>
+                                        <span className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded ${
+                                            estadoPagamento(selectedPagamento) === 'anulado'
+                                                ? 'text-red-700 bg-red-50'
+                                                : 'text-emerald-700 bg-emerald-50'
+                                        }`}>
+                                            {estadoPagamento(selectedPagamento) === 'anulado' ? 'Anulado' : 'Pago'}
+                                        </span>
+                                    </div>
+                                    <h3 className="text-xl font-bold text-slate-900">Factura-Recibo</h3>
+                                    <p className="text-xs text-slate-500 mt-1">Pagamento no acto · DP 71/25</p>
+                                    <div className="inline-flex flex-col items-center gap-1 mt-3 px-3 py-2 bg-primary-50 rounded-xl">
+                                        <span className="text-sm font-bold font-mono text-primary-700">
+                                            {formatDocumentoFr(
+                                                selectedPagamento.numero_recibo,
+                                                selectedPagamento.ano_referencia,
+                                                selectedPagamento.tipo_documento
+                                            ).numeroExibicao}
+                                        </span>
+                                        <span className="text-[10px] text-slate-500 font-mono">
+                                            Ref. {selectedPagamento.numero_recibo}
+                                        </span>
                                     </div>
                                 </div>
 
                                 {/* Amount Card */}
                                 <div className="bg-gradient-to-r from-emerald-500 to-emerald-600 rounded-2xl p-5 mb-6 shadow-lg shadow-emerald-500/20">
-                                    <p className="text-emerald-100 text-sm text-center mb-1">Valor Pago</p>
+                                    <p className="text-emerald-100 text-sm text-center mb-1">Total a pagar</p>
                                     <p className="text-3xl md:text-4xl font-bold text-white text-center tracking-tight">
                                         {formatarValor(selectedPagamento.valor)}
+                                    </p>
+                                    <p className="text-emerald-100/90 text-[11px] text-center mt-2 leading-snug px-2 capitalize">
+                                        {valorPorExtenso(selectedPagamento.valor)}
                                     </p>
                                 </div>
 
@@ -1790,53 +1972,102 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                                     </div>
                                 )}
 
-                                {/* Footer */}
-                                <div className="mt-6 pt-4 border-t border-dashed border-slate-200 text-center">
-                                    <div className="inline-flex items-center gap-2 text-slate-400 text-xs mb-1">
-                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                                        </svg>
-                                        Documento emitido eletronicamente
-                                    </div>
+                                {/* Footer AGT */}
+                                <div className="mt-6 pt-4 border-t border-dashed border-slate-200 text-center space-y-1.5">
+                                    {selectedPagamento.hash_control && (
+                                        <p className="text-[11px] font-mono text-slate-500">
+                                            Controlo:{' '}
+                                            <span className="font-bold text-slate-700">
+                                                {formatHashControlAgT(
+                                                    selectedPagamento.hash,
+                                                    selectedPagamento.hash_control
+                                                )}
+                                            </span>
+                                        </p>
+                                    )}
+                                    <p className="text-[10px] text-slate-400 leading-snug px-2">
+                                        {(selectedPagamento.sistema_certificado ||
+                                            'Processado por programa validado n.º 000/AGT/2024')}
+                                    </p>
                                     <p className="text-xs text-slate-400">
-                                        {new Date().toLocaleDateString('pt-AO', { day: '2-digit', month: 'long', year: 'numeric' })} às {new Date().toLocaleTimeString('pt-AO', { hour: '2-digit', minute: '2-digit' })}
+                                        Original ·{' '}
+                                        {new Date().toLocaleDateString('pt-AO', {
+                                            day: '2-digit',
+                                            month: 'long',
+                                            year: 'numeric'
+                                        })}{' '}
+                                        às{' '}
+                                        {new Date().toLocaleTimeString('pt-AO', {
+                                            hour: '2-digit',
+                                            minute: '2-digit'
+                                        })}
                                     </p>
                                 </div>
                             </div>
                         </div>
 
-                        {/* Actions - Fixed at bottom on mobile */}
-                        <div className="flex-shrink-0 flex gap-3 p-4 bg-white border-t border-slate-100 print:hidden safe-area-inset-bottom">
-                            <button
-                                onClick={() => setShowReceiptModal(false)}
-                                className="flex-1 px-4 py-3.5 bg-slate-100 text-slate-700 rounded-xl font-semibold hover:bg-slate-200 transition-all active:scale-[0.98]"
-                            >
-                                Fechar
-                            </button>
-                            <button
-                                onClick={handlePrintReceipt}
-                                className="flex-1 px-4 py-3.5 bg-gradient-to-r from-primary-600 to-indigo-600 text-white rounded-xl font-semibold hover:from-primary-700 hover:to-indigo-700 transition-all active:scale-[0.98] flex items-center justify-center gap-2 shadow-lg shadow-primary-500/25"
-                            >
-                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                                </svg>
-                                Imprimir
-                            </button>
+                        {/* Actions - rodapé fixo (fora do scroll) */}
+                        <div className="flex-shrink-0 relative z-20 p-4 bg-white border-t border-slate-200 print:hidden pb-[max(1rem,env(safe-area-inset-bottom))] space-y-2 shadow-[0_-8px_24px_rgba(15,23,42,0.08)]">
+                            {estadoPagamento(selectedPagamento) !== 'anulado' ? (
+                                <button
+                                    type="button"
+                                    data-testid="btn-anular-pagamento-recibo"
+                                    onClick={() => handleAnularPagamento(selectedPagamento)}
+                                    disabled={!isPagamentoAnulavel(selectedPagamento)}
+                                    title={
+                                        isPagamentoAnulavel(selectedPagamento)
+                                            ? 'Anular esta factura-recibo (ex.: erro de lançamento)'
+                                            : 'Anulação só nas primeiras 24 horas após emissão'
+                                    }
+                                    className="w-full px-4 py-3.5 rounded-xl font-bold border-2 border-red-300 bg-red-600 text-white hover:bg-red-700 hover:border-red-700 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-md shadow-red-600/25"
+                                >
+                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                                    </svg>
+                                    Anular pagamento
+                                </button>
+                            ) : (
+                                <p className="text-center text-xs text-red-600 font-medium px-2">
+                                    Documento anulado
+                                    {selectedPagamento.motivo_anulacao
+                                        ? ` — ${selectedPagamento.motivo_anulacao}`
+                                        : ''}
+                                </p>
+                            )}
+                            <div className="flex gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowReceiptModal(false)}
+                                    className="flex-1 px-4 py-3.5 bg-slate-100 text-slate-700 rounded-xl font-semibold hover:bg-slate-200 transition-all active:scale-[0.98]"
+                                >
+                                    Fechar
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handlePrintReceipt}
+                                    className="flex-1 px-4 py-3.5 bg-gradient-to-r from-primary-600 to-indigo-600 text-white rounded-xl font-semibold hover:from-primary-700 hover:to-indigo-700 transition-all active:scale-[0.98] flex items-center justify-center gap-2 shadow-lg shadow-primary-500/25"
+                                >
+                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                                    </svg>
+                                    {receiptPrintCount === 0 ? 'Imprimir FR' : '2.ª via PDF'}
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
             )}
 
-            {/* Annulment Modal */}
+            {/* Annulment Modal — acima do modal do recibo */}
             {showAnnulModal && paymentToAnnul && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
                     <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-200">
                         <div className="p-6 border-b border-gray-100 bg-red-50/50">
                             <h3 className="text-lg font-semibold text-red-900 flex items-center gap-2">
                                 <svg className="w-5 h-5 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                                 </svg>
-                                Anular Recibo #{paymentToAnnul.numero_recibo}
+                                Anular FR #{paymentToAnnul.numero_recibo}
                             </h3>
                             <p className="text-sm text-red-700 mt-1">
                                 Esta acção é irreversível e ficará registada para efeitos fiscais.
@@ -1886,27 +2117,33 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                                     />
                                 </div>
                                 <label htmlFor="confirm-annul" className="text-sm text-red-800 font-medium select-none cursor-pointer">
-                                    Confirmo que pretendo anular este recibo e compreendo que esta acção é irreversível e será auditada.
+                                    Confirmo que pretendo anular esta factura-recibo e compreendo que a acção é irreversível e será auditada.
                                 </label>
                             </div>
+                            <p className="text-xs text-slate-500">
+                                O documento não é apagado: fica marcado como anulado (conformidade AGT). Só é permitido nas primeiras 24 horas.
+                            </p>
                         </div>
 
                         <div className="p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-3">
                             <button
+                                type="button"
                                 onClick={() => {
                                     setShowAnnulModal(false)
                                     setPaymentToAnnul(null)
                                 }}
-                                className="px-4 py-2 text-sm font-medium text-gray-700 hover:text-gray-900 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                                disabled={annulling}
+                                className="px-4 py-2 text-sm font-medium text-gray-700 hover:text-gray-900 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
                             >
-                                Cancelar
+                                Voltar
                             </button>
                             <button
+                                type="button"
                                 onClick={confirmAnnulment}
-                                disabled={!annulReason || annulReason.trim().length < 5 || !confirmationCheck}
+                                disabled={annulling || !annulReason || annulReason.trim().length < 5 || !confirmationCheck}
                                 className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2 shadow-sm"
                             >
-                                Confirmar Anulação
+                                {annulling ? 'A anular...' : 'Confirmar anulação'}
                             </button>
                         </div>
                     </div>
