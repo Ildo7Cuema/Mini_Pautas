@@ -3,7 +3,9 @@
  * @description Activar/desactivar Web Push (notificações com a app fechada no telemóvel)
  */
 
+import { useState } from 'react'
 import { usePushNotifications } from '../hooks/usePushNotifications'
+import { createNotification } from '../utils/notificationApi'
 import { Icons } from './ui/Icons'
 
 interface Props {
@@ -22,6 +24,27 @@ export const PushNotificationSettings: React.FC<Props> = ({ userId }) => {
         disable,
         clearError,
     } = usePushNotifications(userId)
+    const [testing, setTesting] = useState(false)
+    const [testMsg, setTestMsg] = useState<string | null>(null)
+
+    const sendTestPush = async () => {
+        setTesting(true)
+        setTestMsg(null)
+        const stamp = new Date().toLocaleTimeString('pt-AO', { hour: '2-digit', minute: '2-digit' })
+        const { error: insertErr } = await createNotification(
+            userId,
+            'sistema',
+            '🔔 Teste Web Push',
+            `Notificação de teste às ${stamp}. Feche a app e confirme se o telemóvel a mostra.`,
+            { link: 'settings', seed_marker: 'web-push-seed-test', source: 'settings-ui' },
+        )
+        setTesting(false)
+        setTestMsg(
+            insertErr
+                ? 'Falha ao criar notificação de teste.'
+                : 'Teste enviado. Feche a app e verifique a notificação do sistema.',
+        )
+    }
 
     if (!supported) {
         return (
@@ -103,6 +126,34 @@ export const PushNotificationSettings: React.FC<Props> = ({ userId }) => {
                     <Icons.Check className="w-3.5 h-3.5" />
                     Activadas neste dispositivo
                 </p>
+            )}
+
+            {enabled && (
+                <div className="pt-1">
+                    <button
+                        type="button"
+                        disabled={testing}
+                        onClick={() => void sendTestPush()}
+                        className={[
+                            'inline-flex items-center justify-center gap-1.5 h-9 px-3 text-sm font-medium rounded-lg',
+                            'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
+                            'focus:outline-none focus:ring-2 focus:ring-primary-500/20',
+                            'disabled:opacity-50 disabled:cursor-not-allowed',
+                        ].join(' ')}
+                    >
+                        {testing ? <Icons.Spinner className="w-4 h-4" /> : <Icons.Bell className="w-4 h-4" />}
+                        Enviar teste agora
+                    </button>
+                    {testMsg && (
+                        <p
+                            className={`text-xs mt-2 leading-relaxed ${
+                                testMsg.startsWith('Falha') ? 'text-red-600' : 'text-slate-600'
+                            }`}
+                        >
+                            {testMsg}
+                        </p>
+                    )}
+                </div>
             )}
         </div>
     )

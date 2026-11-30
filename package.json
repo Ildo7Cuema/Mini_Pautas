@@ -15,6 +15,8 @@
         "seed:test:clean": "node scripts/unseed-test-data.mjs",
         "seed:reforma": "node scripts/seed-reforma-previsao.mjs",
         "seed:reforma:clean": "node scripts/seed-reforma-previsao.mjs --clean",
+        "seed:web-push": "node scripts/seed-web-push-test.mjs",
+        "seed:web-push:clean": "node scripts/seed-web-push-test.mjs --clean",
         "security:check": "node scripts/security-level-check.mjs",
         "db:apply-delete-escola": "node scripts/apply-delete-escola-responsavel.mjs",
         "db:apply-concursos": "node scripts/apply-concursos-publicos.mjs",
