@@ -6,14 +6,18 @@ import webpush from 'npm:web-push@3.6.7'
  * Edge Function: send-web-push
  *
  * Called by DB trigger (x-push-secret) or service role after a row is
- * inserted into notificacoes. Sends Web Push to all device subscriptions
- * of the destinatario so the OS shows a notification even if the PWA is closed.
+ * inserted into notificacoes. Sends Web Push ONLY to device subscriptions
+ * of that row's destinatario_id — never a broadcast to all profiles.
+ *
+ * Targeting is decided when the notification is created (e.g. escola_nova
+ * inserts rows only for SUPERADMIN). This function just delivers to that user.
  *
  * Secrets (supabase secrets set ...):
  *   VAPID_PUBLIC_KEY
  *   VAPID_PRIVATE_KEY
  *   VAPID_SUBJECT          optional, default mailto:noreply@edugest.ao
  *   PUSH_DISPATCH_SECRET   shared with push_dispatch_settings.dispatch_secret
+ *   FRONTEND_URL           optional, for declarative navigate URLs
  */
 
 const CORS_HEADERS = {

@@ -2,15 +2,16 @@
 /**
  * Seed / teste de Web Push
  *
- * Insere uma notificação de teste para um utilizador seed (ou email dado).
- * Se o trigger + Edge Function estiverem activos e o dispositivo tiver
- * activado push em Configurações, o telemóvel recebe a notificação
- * mesmo com a app fechada.
+ * Insere uma notificação de teste para um utilizador (qualquer perfil).
+ * O trigger em `notificacoes` dispara Web Push para o destinatario_id —
+ * Escola, Professor, Secretário, Aluno, Encarregado, DM, DP, funcionários
+ * e SUPERADMIN — desde que esse utilizador tenha activado push no dispositivo.
  *
  * Uso:
  *   npm run seed:web-push
  *   node scripts/seed-web-push-test.mjs
  *   node scripts/seed-web-push-test.mjs --email=admin.primaria@seed.edugest.test
+ *   node scripts/seed-web-push-test.mjs --email=prof.primaria.1@seed.edugest.test --direct
  *   node scripts/seed-web-push-test.mjs --direct          # chama a Edge Function directamente
  *   node scripts/seed-web-push-test.mjs --list-subs       # só lista subscrições
  *   node scripts/seed-web-push-test.mjs --clean           # apaga notificações de teste push

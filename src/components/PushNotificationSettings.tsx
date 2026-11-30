@@ -73,7 +73,8 @@ export const PushNotificationSettings: React.FC<Props> = ({ userId }) => {
                 <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900">Notificações no telemóvel</p>
                     <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                        Receba alertas mesmo com a app fechada (novas notas, circulares, pedidos, etc.).
+                        Só alertas do seu perfil (ex.: SuperAdmin recebe cadastro de escola; professor
+                        recebe o que lhe for destinado). Nunca notificações de outros utilizadores.
                     </p>
                     {permission === 'denied' && (
                         <p className="text-xs text-red-600 mt-2">

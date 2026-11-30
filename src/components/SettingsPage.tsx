@@ -83,7 +83,24 @@ const SectionCard = ({
 )
 
 export const SettingsPage: React.FC = () => {
-    const { user, profile, signOut, escolaProfile, professorProfile, secretarioProfile, isEscola, isProfessor, isSecretario, refreshProfile } = useAuth()
+    const {
+        user,
+        profile,
+        signOut,
+        escolaProfile,
+        professorProfile,
+        secretarioProfile,
+        isEscola,
+        isProfessor,
+        isSecretario,
+        isAluno,
+        isEncarregado,
+        isDirecaoMunicipal,
+        isDirecaoProvincial,
+        isFuncionarioMunicipal,
+        isFuncionarioProvincial,
+        refreshProfile,
+    } = useAuth()
     const [fullName, setFullName] = useState('')
     const [email, setEmail] = useState('')
     const [newPassword, setNewPassword] = useState('')
@@ -116,7 +133,19 @@ export const SettingsPage: React.FC = () => {
                 ? 'Professor'
                 : isSecretario
                     ? 'Secretário'
-                    : 'Utilizador'
+                    : isDirecaoProvincial
+                        ? 'Direção Provincial'
+                        : isDirecaoMunicipal
+                            ? 'Direção Municipal'
+                            : isFuncionarioProvincial
+                                ? 'Funcionário Provincial'
+                                : isFuncionarioMunicipal
+                                    ? 'Funcionário Municipal'
+                                    : isAluno
+                                        ? 'Aluno'
+                                        : isEncarregado
+                                            ? 'Encarregado'
+                                            : 'Utilizador'
 
     useEffect(() => {
         loadUserData()

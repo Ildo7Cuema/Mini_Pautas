@@ -459,9 +459,7 @@ function App() {
                 case 'provincial-projectos':
                     return <ProjectosProvinciaisPage />
                 case 'settings':
-                    return isDirecaoProvincial ? <SettingsPage /> : (
-                        <DirecaoProvincialDashboard onNavigate={handleNavigate} />
-                    )
+                    return <SettingsPage />
                 default:
                     return <DirecaoProvincialDashboard onNavigate={handleNavigate} />
             }
@@ -470,6 +468,8 @@ function App() {
         // ALUNO routes - read-only grade viewing
         if (isAluno) {
             switch (currentPage) {
+                case 'settings':
+                    return <SettingsPage />
                 case 'aluno-notas':
                 case 'dashboard':
                     return <AlunoNotasPage />
@@ -481,6 +481,8 @@ function App() {
         // ENCARREGADO routes - guardian grade viewing
         if (isEncarregado) {
             switch (currentPage) {
+                case 'settings':
+                    return <SettingsPage />
                 case 'encarregado-notas':
                 case 'dashboard':
                     return <EncarregadoNotasPage />
