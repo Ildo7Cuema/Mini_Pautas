@@ -131,6 +131,21 @@ serve(async (req) => {
         return json({ sent: 0, skipped: 'no_subscriptions' })
     }
 
+    // Unread count for home-screen app icon badge (Badging API via service worker)
+    let unreadCount = 1
+    try {
+        const { count, error: countErr } = await admin
+            .from('notificacoes')
+            .select('*', { count: 'exact', head: true })
+            .eq('destinatario_id', destinatarioId)
+            .eq('lida', false)
+        if (!countErr && typeof count === 'number') {
+            unreadCount = Math.max(1, count)
+        }
+    } catch (err) {
+        console.warn('unread count failed:', err)
+    }
+
     webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate)
 
     const payload = JSON.stringify({
@@ -140,6 +155,7 @@ serve(async (req) => {
         link: page || undefined,
         tag: body.notificacao_id ? `notif-${body.notificacao_id}` : 'edugest-notification',
         tipo: body.tipo || undefined,
+        unreadCount,
     })
 
     let sent = 0

@@ -15,6 +15,7 @@ import { AppNotification } from '../utils/notificationUtils'
 import { fetchNotifications, markAsRead, markAllAsRead, deleteNotification, deleteAllNotifications, subscribeToNotifications } from '../utils/notificationApi'
 import { syncReformaNotificacoes } from '../utils/reformaNotificacoes'
 import { syncPushSubscriptionIfGranted } from '../utils/pushNotifications'
+import { setAppIconBadge } from '../utils/appBadge'
 import { isSuperAdmin } from '../utils/permissions'
 import {
     getDepartamentoProvincialLabel,
@@ -217,6 +218,21 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
     }
 
     const unreadCount = notifications.filter(n => !n.lida).length
+
+    // Home-screen app icon badge (iOS/Android PWA) — mirrors unread notifications
+    useEffect(() => {
+        void setAppIconBadge(unreadCount)
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+            void navigator.serviceWorker.ready.then((reg) => {
+                reg.active?.postMessage({ type: 'SET_APP_BADGE', count: unreadCount })
+            }).catch(() => {})
+        }
+    }, [unreadCount])
+
+    const handleSignOut = () => {
+        void setAppIconBadge(0)
+        void signOut()
+    }
 
     const getOrgSubtitle = (): string | null => {
         if (isFuncionarioProvincialRole) {
@@ -1218,7 +1234,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                             <div className="h-8 w-px bg-slate-200 mx-2 hidden md:block" />
 
                             <button
-                                onClick={() => signOut()}
+                                onClick={handleSignOut}
                                 className="hidden md:flex p-2.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all duration-200 active:scale-95 tooltip-trigger"
                                 title="Sair"
                             >
@@ -1317,7 +1333,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
 
                             {/* Logout */}
                             <button
-                                onClick={() => signOut()}
+                                onClick={handleSignOut}
                                 className="w-full flex items-center gap-4 px-4 py-3.5 rounded-xl text-red-600 hover:bg-red-50 transition-all active:scale-[0.98]"
                             >
                                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
