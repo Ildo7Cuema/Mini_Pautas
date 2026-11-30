@@ -99,17 +99,33 @@ const dispatchSecret =
     process.env.PUSH_DISPATCH_SECRET || randomBytes(24).toString('hex')
 
 const migrationSql = readFileSync(migrationPath, 'utf8')
+const fixAuthPath = join(
+    ROOT,
+    'supabase',
+    'migrations',
+    '20261130_web_push_dispatch_auth_headers.sql',
+)
+const fixAuthSql = existsSync(fixAuthPath) ? readFileSync(fixAuthPath, 'utf8') : ''
+
+const anonKey =
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    ''
+
 const settingsSql = `
-INSERT INTO public.push_dispatch_settings (id, supabase_url, dispatch_secret, updated_at)
+INSERT INTO public.push_dispatch_settings (id, supabase_url, dispatch_secret, anon_key, updated_at)
 VALUES (
   1,
   '${sqlLiteral(supabaseUrl)}',
   '${sqlLiteral(dispatchSecret)}',
+  ${anonKey ? `'${sqlLiteral(anonKey)}'` : 'NULL'},
   NOW()
 )
 ON CONFLICT (id) DO UPDATE
 SET supabase_url = EXCLUDED.supabase_url,
     dispatch_secret = EXCLUDED.dispatch_secret,
+    anon_key = COALESCE(EXCLUDED.anon_key, public.push_dispatch_settings.anon_key),
     updated_at = NOW();
 `
 
@@ -121,6 +137,7 @@ async function applyViaPostgres() {
     await client.connect()
     try {
         await client.query(migrationSql)
+        if (fixAuthSql) await client.query(fixAuthSql)
         await client.query(settingsSql)
     } finally {
         await client.end().catch(() => {})
@@ -150,6 +167,10 @@ async function runManagementSql(query) {
 async function applyViaManagementApi() {
     console.log(`🔗 A usar Management API (project ${projectRef})…`)
     await runManagementSql(migrationSql)
+    if (fixAuthSql) {
+        console.log('🔧 A aplicar fix Authorization headers no trigger…')
+        await runManagementSql(fixAuthSql)
+    }
     await runManagementSql(settingsSql)
 }
 

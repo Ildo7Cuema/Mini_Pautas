@@ -1,0 +1,3 @@
+# Invoked by DB trigger with x-push-secret (not a user JWT).
+# Auth is enforced in the function via PUSH_DISPATCH_SECRET / service role.
+verify_jwt = false

@@ -14,9 +14,8 @@ import { NotificationDetailModal } from './NotificationDetailModal'
 import { AppNotification } from '../utils/notificationUtils'
 import { fetchNotifications, markAsRead, markAllAsRead, deleteNotification, deleteAllNotifications, subscribeToNotifications } from '../utils/notificationApi'
 import { syncReformaNotificacoes } from '../utils/reformaNotificacoes'
-import { syncPushSubscriptionIfGranted } from '../utils/pushNotifications'
+import { ensurePushEnabledByDefault } from '../utils/pushNotifications'
 import { setAppIconBadge } from '../utils/appBadge'
-import { PushOptInBanner } from './PushOptInBanner'
 import { isSuperAdmin } from '../utils/permissions'
 import {
     getDepartamentoProvincialLabel,
@@ -99,10 +98,10 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
         }
     }, [user])
 
-    // Re-sync Web Push subscription after login / SW update (when already permitted)
+    // Push activo por omissão para todos os perfis (respeita se o utilizador desligar)
     useEffect(() => {
         if (!user?.id) return
-        void syncPushSubscriptionIfGranted(user.id)
+        void ensurePushEnabledByDefault(user.id)
     }, [user?.id])
 
     // Alertas de previsão de reforma (≤ 12 meses) — Escola / DM / DP
@@ -1166,8 +1165,6 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
 
             {/* Main Content */}
             <main className="flex-1 flex flex-col overflow-hidden pb-[calc(env(safe-area-inset-bottom)+60px)] md:pb-0 z-10">
-                {user?.id && <PushOptInBanner userId={user.id} />}
-
                 {/* Header - Responsive */}
                 <header className="h-16 bg-white/80 backdrop-blur-md border-b border-slate-200/60 flex items-center justify-between px-4 md:px-8 z-20 sticky top-0 overflow-visible">
                     <div className="flex items-center gap-4">

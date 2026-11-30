@@ -1,7 +1,7 @@
 /*
 hook-meta:
   name: usePushNotifications
-  description: Gere permissão e subscrição Web Push para notificações com a app fechada
+  description: Gere permissão e subscrição Web Push (activo por omissão para todos os perfis)
   tokens: [web-push, service-worker, Notification]
 */
 
@@ -9,11 +9,13 @@ import { useCallback, useEffect, useState } from 'react'
 import {
     disablePushNotifications,
     enablePushNotifications,
+    ensurePushEnabledByDefault,
     getExistingPushSubscription,
     getPushPermission,
+    isPushPreferenceEnabled,
     isPushSupported,
     needsInstallForPush,
-    syncPushSubscriptionIfGranted,
+    setPushPreferenceEnabled,
     type PushPermissionState,
 } from '../utils/pushNotifications'
 
@@ -21,7 +23,10 @@ export interface UsePushNotificationsReturn {
     supported: boolean
     needsInstall: boolean
     permission: PushPermissionState
+    /** Preferência do utilizador — por omissão true (interruptor ligado). */
     enabled: boolean
+    /** Subscrição real neste dispositivo. */
+    subscribed: boolean
     loading: boolean
     error: string | null
     enable: () => Promise<boolean>
@@ -31,35 +36,46 @@ export interface UsePushNotificationsReturn {
 
 export function usePushNotifications(userId: string | null | undefined): UsePushNotificationsReturn {
     const [supported] = useState(() => isPushSupported())
-    const [needsInstall] = useState(() => needsInstallForPush())
+    const [needsInstall, setNeedsInstall] = useState(() => needsInstallForPush())
     const [permission, setPermission] = useState<PushPermissionState>(() => getPushPermission())
-    const [enabled, setEnabled] = useState(false)
+    const [enabled, setEnabled] = useState(() => (userId ? isPushPreferenceEnabled(userId) : true))
+    const [subscribed, setSubscribed] = useState(false)
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
 
     const refresh = useCallback(async () => {
         setPermission(getPushPermission())
-        if (!supported || !userId) {
-            setEnabled(false)
+        setNeedsInstall(needsInstallForPush())
+        if (!userId) {
+            setEnabled(true)
+            setSubscribed(false)
+            return
+        }
+        setEnabled(isPushPreferenceEnabled(userId))
+        if (!supported) {
+            setSubscribed(false)
             return
         }
         const sub = await getExistingPushSubscription()
-        setEnabled(!!sub && Notification.permission === 'granted')
+        setSubscribed(!!sub && Notification.permission === 'granted')
     }, [supported, userId])
 
     useEffect(() => {
         void refresh()
     }, [refresh])
 
+    // Activo por omissão: tenta subscrever sem o utilizador abrir Configurações
     useEffect(() => {
         if (!userId) return
-        void syncPushSubscriptionIfGranted(userId).then(() => refresh())
+        void ensurePushEnabledByDefault(userId).then(() => refresh())
     }, [userId, refresh])
 
     const enable = useCallback(async () => {
         if (!userId) return false
         setLoading(true)
         setError(null)
+        setPushPreferenceEnabled(userId, true)
+        setEnabled(true)
         const result = await enablePushNotifications(userId)
         setLoading(false)
         if (!result.ok) {
@@ -75,6 +91,8 @@ export function usePushNotifications(userId: string | null | undefined): UsePush
         if (!userId) return false
         setLoading(true)
         setError(null)
+        setPushPreferenceEnabled(userId, false)
+        setEnabled(false)
         const result = await disablePushNotifications(userId)
         setLoading(false)
         if (!result.ok) {
@@ -91,6 +109,7 @@ export function usePushNotifications(userId: string | null | undefined): UsePush
         needsInstall,
         permission,
         enabled,
+        subscribed,
         loading,
         error,
         enable,

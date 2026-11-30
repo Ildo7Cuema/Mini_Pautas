@@ -1,6 +1,6 @@
 /**
  * @component PushNotificationSettings
- * @description Activar/desactivar Web Push (notificações com a app fechada no telemóvel)
+ * @description Interruptor de Web Push — activo por omissão; o utilizador pode desligar
  */
 
 import { useState } from 'react'
@@ -18,6 +18,7 @@ export const PushNotificationSettings: React.FC<Props> = ({ userId }) => {
         needsInstall,
         permission,
         enabled,
+        subscribed,
         loading,
         error,
         enable,
@@ -63,8 +64,8 @@ export const PushNotificationSettings: React.FC<Props> = ({ userId }) => {
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5">
                     <p className="text-sm text-amber-900 font-medium">Instale a app no iPhone/iPad</p>
                     <p className="text-xs text-amber-800 mt-1 leading-relaxed">
-                        No Safari: Partilhar → Adicionar ao Ecrã de Início. Depois abra o EduGest a
-                        partir do ícone e active as notificações aqui.
+                        No Safari: Partilhar → Adicionar ao Ecrã de Início. Abra pelo ícone para o
+                        sistema poder entregar notificações com a app fechada.
                     </p>
                 </div>
             )}
@@ -73,12 +74,13 @@ export const PushNotificationSettings: React.FC<Props> = ({ userId }) => {
                 <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900">Notificações no telemóvel</p>
                     <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                        Só alertas do seu perfil (ex.: SuperAdmin recebe cadastro de escola; professor
-                        recebe o que lhe for destinado). Nunca notificações de outros utilizadores.
+                        Activas por omissão para o seu perfil. Só recebe alertas que lhe digam
+                        respeito. Pode desactivar a qualquer momento.
                     </p>
                     {permission === 'denied' && (
                         <p className="text-xs text-red-600 mt-2">
-                            Permissão bloqueada. Remova o bloqueio nas definições do browser/sistema e tente de novo.
+                            Permissão bloqueada nas definições do sistema. Reactive-a para voltar a
+                            receber push.
                         </p>
                     )}
                 </div>
@@ -125,8 +127,14 @@ export const PushNotificationSettings: React.FC<Props> = ({ userId }) => {
             {enabled && !error && (
                 <p className="text-xs text-emerald-700 inline-flex items-center gap-1.5">
                     <Icons.Check className="w-3.5 h-3.5" />
-                    Activadas neste dispositivo
+                    {subscribed
+                        ? 'Activas neste dispositivo'
+                        : 'Activas — a concluir permissão do sistema…'}
                 </p>
+            )}
+
+            {!enabled && !error && (
+                <p className="text-xs text-slate-500">Desactivadas neste dispositivo.</p>
             )}
 
             {enabled && (

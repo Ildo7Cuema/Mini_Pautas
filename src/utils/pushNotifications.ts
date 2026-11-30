@@ -35,6 +35,31 @@ export function getPushPermission(): PushPermissionState {
     return Notification.permission
 }
 
+/** Preference defaults to ON for every profile unless the user turns it off. */
+function preferenceKey(userId: string) {
+    return `edugest_push_pref_enabled_${userId}`
+}
+
+export function isPushPreferenceEnabled(userId: string): boolean {
+    if (typeof localStorage === 'undefined') return true
+    try {
+        const raw = localStorage.getItem(preferenceKey(userId))
+        if (raw === null) return true
+        return raw !== '0' && raw !== 'false'
+    } catch {
+        return true
+    }
+}
+
+export function setPushPreferenceEnabled(userId: string, enabled: boolean): void {
+    if (typeof localStorage === 'undefined') return
+    try {
+        localStorage.setItem(preferenceKey(userId), enabled ? '1' : '0')
+    } catch {
+        /* ignore */
+    }
+}
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
     const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
     const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
@@ -210,6 +235,7 @@ export async function disablePushNotifications(
  */
 export async function syncPushSubscriptionIfGranted(userId: string): Promise<void> {
     if (!isPushSupported()) return
+    if (!isPushPreferenceEnabled(userId)) return
     if (needsInstallForPush()) return
     if (Notification.permission !== 'granted') return
 
@@ -218,4 +244,36 @@ export async function syncPushSubscriptionIfGranted(userId: string): Promise<voi
     } catch (err) {
         console.warn('[push] sync skipped:', err)
     }
+}
+
+/**
+ * Default-ON: try to activate push for this user.
+ * Browsers/iOS may require a user gesture for the first permission prompt —
+ * in that case we arm a one-time pointer/keydown listener.
+ */
+export async function ensurePushEnabledByDefault(userId: string): Promise<void> {
+    if (!userId || !isPushSupported()) return
+    if (!isPushPreferenceEnabled(userId)) return
+    if (needsInstallForPush()) return
+    if (Notification.permission === 'denied') return
+
+    const tryEnable = async () => {
+        if (!isPushPreferenceEnabled(userId)) return
+        const result = await enablePushNotifications(userId)
+        if (result.ok) return true
+        return false
+    }
+
+    const ok = await tryEnable()
+    if (ok) return
+    if (Notification.permission === 'denied') return
+
+    // First interaction after login satisfies iOS/Chrome user-activation rules
+    const onGesture = async () => {
+        window.removeEventListener('pointerdown', onGesture, true)
+        window.removeEventListener('keydown', onGesture, true)
+        await tryEnable()
+    }
+    window.addEventListener('pointerdown', onGesture, true)
+    window.addEventListener('keydown', onGesture, true)
 }
