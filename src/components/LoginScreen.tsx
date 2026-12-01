@@ -706,6 +706,20 @@ export const LoginScreen: React.FC = () => {
                             <p className="text-slate-500 text-xs sm:text-sm">
                                 Entre com as suas credenciais para continuar
                             </p>
+                            <div
+                                role="note"
+                                className="mt-3 rounded-lg border border-sky-100 bg-sky-50/90 px-3 py-2.5 text-[11px] leading-relaxed text-sky-950"
+                            >
+                                <p className="font-semibold text-sky-900">
+                                    Funciona offline para escolas e professores
+                                </p>
+                                <p className="mt-1 text-sky-900/85">
+                                    Com Internet, faça login e descarregue os dados no indicador
+                                    Online/Offline. Depois pode consultar, lançar notas, editar e
+                                    exportar sem rede; as alterações sincronizam quando a ligação
+                                    voltar.
+                                </p>
+                            </div>
                         </div>
 
                         {/* Error Message */}

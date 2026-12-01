@@ -179,6 +179,11 @@ export function subscribeToNotifications(
     userId: string,
     callback: (notification: AppNotification) => void
 ) {
+    // Avoid noisy WebSocket failures while offline; notifications require network.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return () => undefined
+    }
+
     const channel = supabase
         .channel('notifications')
         .on(

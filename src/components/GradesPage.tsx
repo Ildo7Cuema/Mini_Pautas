@@ -17,7 +17,18 @@ import { translateError } from '../utils/translations'
 import { GradeStatsCard } from './GradeStatsCard'
 import { GradeImportModal } from './GradeImportModal'
 import { useAuth } from '../contexts/AuthContext'
-import { listEntities, readThroughList, saveNotasMutation } from '../offline'
+import {
+    getConnectivitySnapshot,
+    listEntities,
+    putEntities,
+    readThroughList,
+    refreshConnectivity,
+    saveNotasMutation,
+    useOfflineOptional,
+} from '../offline'
+import { notaMirrorId } from '../offline/conflicts'
+import { ensureTurmaNotasMirrored } from '../offline/reportReads'
+import { OfflineDataNotice } from './offline/OfflineDataNotice'
 import {
     calculateGradeStats,
     validateGradeValue,
@@ -51,6 +62,8 @@ interface GradesPageProps {
 
 export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearchQuery = '' }) => {
     const { isProfessor, professorProfile, escolaProfile, secretarioProfile } = useAuth()
+    const offlineCtx = useOfflineOptional()
+    const isOffline = Boolean(offlineCtx?.isOffline)
     // Selection state
     const [turmas, setTurmas] = useState<Turma[]>([])
     const [selectedTurma, setSelectedTurma] = useState<string>('')
@@ -68,6 +81,8 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
     const [notas, setNotas] = useState<Record<string, number>>({})
     const [originalNotas, setOriginalNotas] = useState<Record<string, number>>({})
     const [errors, setErrors] = useState<Record<string, string>>({})
+    const [notasSource, setNotasSource] = useState<'online' | 'local' | null>(null)
+    const [localNotasCount, setLocalNotasCount] = useState(0)
 
     // UI state
     const [loading, setLoading] = useState(false)
@@ -133,7 +148,7 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
         if (selectedComponente && selectedTurma) {
             loadNotas()
         }
-    }, [selectedComponente, selectedTurma, trimestre])
+    }, [selectedComponente, selectedTurma, trimestre, isOffline, alunos.length])
 
     // Check for changes
     useEffect(() => {
@@ -476,51 +491,50 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
 
     const loadComponentes = async () => {
         try {
-            // Check if user is authenticated
-            const { data: { session } } = await supabase.auth.getSession()
-            if (!session) {
-                console.warn('No active session when loading componentes')
-                return
-            }
+            const escolaId =
+                escolaProfile?.id || secretarioProfile?.escola_id || professorProfile?.escola_id || ''
+            if (!escolaId || !selectedDisciplina) return
 
             console.log('📊 Carregando componentes:', {
                 disciplina_id: selectedDisciplina,
-                trimestre: trimestre
+                trimestre: trimestre,
             })
 
-            // Load all components for the disciplina/trimestre, then keep only those
-            // eligible for manual lançamento (calculated ones are excluded for every class).
-            let { data, error } = await supabase
-                .from('componentes_avaliacao')
-                .select('*')
-                .eq('disciplina_id', selectedDisciplina)
-                .eq('trimestre', trimestre)
-                .order('ordem')
+            const { data } = await readThroughList<ComponenteAvaliacao & { id: string }>({
+                escolaId,
+                table: 'componentes_avaliacao',
+                fetchOnline: async () => {
+                    let { data, error } = await supabase
+                        .from('componentes_avaliacao')
+                        .select('*')
+                        .eq('disciplina_id', selectedDisciplina)
+                        .eq('trimestre', trimestre)
+                        .order('ordem')
 
-            // If no components found with trimestre filter, try without (for legacy data)
-            if (!error && (!data || data.length === 0)) {
-                console.log('📊 Nenhum componente com trimestre, tentando buscar todos...')
-                const result = await supabase
-                    .from('componentes_avaliacao')
-                    .select('*')
-                    .eq('disciplina_id', selectedDisciplina)
-                    .order('ordem')
-
-                data = result.data
-                error = result.error
-            }
-
-            console.log('📊 Resultado componentes:', {
-                count: data?.length || 0,
-                data: data,
-                error: error
+                    if (!error && (!data || data.length === 0)) {
+                        const result = await supabase
+                            .from('componentes_avaliacao')
+                            .select('*')
+                            .eq('disciplina_id', selectedDisciplina)
+                            .order('ordem')
+                        data = result.data
+                        error = result.error
+                    }
+                    if (error) throw error
+                    return (data || []) as Array<ComponenteAvaliacao & { id: string }>
+                },
             })
 
-            if (error) throw error
-
-            const entryComponents = (data || []).filter(isManualGradeEntryComponent)
-
-            console.log('📊 Componentes para lançamento manual:', entryComponents.length)
+            const forDisciplina = data.filter(
+                (c) => String((c as { disciplina_id?: string }).disciplina_id || '') === String(selectedDisciplina),
+            )
+            const withTrimestre = forDisciplina.filter((c) => {
+                const t = (c as { trimestre?: number | null }).trimestre
+                return t == null || Number(t) === Number(trimestre)
+            })
+            const entryComponents = (withTrimestre.length ? withTrimestre : forDisciplina).filter(
+                isManualGradeEntryComponent,
+            )
             setComponentes(entryComponents)
             setSelectedComponente('')
         } catch (err) {
@@ -533,22 +547,42 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
     const loadAlunos = async () => {
         try {
             setLoading(true)
-            // Check if user is authenticated
-            const { data: { session } } = await supabase.auth.getSession()
-            if (!session) {
-                console.warn('No active session when loading alunos')
-                return
-            }
+            const escolaId =
+                escolaProfile?.id || secretarioProfile?.escola_id || professorProfile?.escola_id || ''
+            if (!escolaId || !selectedTurma) return
 
-            const { data, error } = await supabase
-                .from('alunos')
-                .select('id, turma_id, nome_completo, numero_processo, ativo, created_at, updated_at')
-                .eq('turma_id', selectedTurma)
-                .eq('ativo', true)
-                .order('numero_processo')
+            const { data } = await readThroughList<{
+                id: string
+                turma_id: string
+                nome_completo: string
+                numero_processo: string
+                ativo?: boolean
+                created_at?: string
+                updated_at?: string
+            }>({
+                escolaId,
+                table: 'alunos',
+                fetchOnline: async () => {
+                    const { data, error } = await supabase
+                        .from('alunos')
+                        .select(
+                            'id, turma_id, nome_completo, numero_processo, ativo, created_at, updated_at',
+                        )
+                        .eq('turma_id', selectedTurma)
+                        .eq('ativo', true)
+                        .order('numero_processo')
+                    if (error) throw error
+                    return data || []
+                },
+            })
 
-            if (error) throw error
-            setAlunos(data || [])
+            setAlunos(
+                data.filter(
+                    (a) =>
+                        a.turma_id === selectedTurma &&
+                        (a.ativo === undefined || a.ativo === true),
+                ) as unknown as Aluno[],
+            )
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar alunos'
             setError(translateError(errorMessage))
@@ -557,69 +591,194 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
         }
     }
 
+    const loadNotasFromLocal = async (escolaId: string) => {
+        const local = await listEntities<{
+            id?: string
+            aluno_id?: string
+            valor?: number | string | null
+            componente_id?: string
+            turma_id?: string
+            trimestre?: number | string
+            _pending_sync?: boolean
+        }>(escolaId, 'notas')
+
+        const alunoIdsInTurma = new Set(alunos.map((a) => String(a.id)))
+        const notasMap: Record<string, number> = {}
+        const pendingIds = new Set<string>()
+
+        for (const n of local) {
+            if (String(n.componente_id || '') !== String(selectedComponente)) continue
+            if (Number(n.trimestre) !== Number(trimestre)) continue
+
+            const alunoId = String(n.aluno_id || '')
+            if (!alunoId) continue
+
+            const turmaMatch = String(n.turma_id || '') === String(selectedTurma)
+            const alunoInTurma = alunoIdsInTurma.size === 0 || alunoIdsInTurma.has(alunoId)
+            // Accept by turma_id OR (legacy rows) aluno belonging to current turma
+            if (!turmaMatch && !alunoInTurma) continue
+
+            if (n.valor === null || n.valor === undefined || n.valor === '') continue
+            const valor = Number(n.valor)
+            if (Number.isNaN(valor)) continue
+
+            notasMap[alunoId] = valor
+            if (n._pending_sync) pendingIds.add(alunoId)
+        }
+        return { notasMap, pendingIds, scanned: local.length }
+    }
+
+    const mirrorNotasLocally = async (
+        escolaId: string,
+        rows: Array<{
+            id?: string
+            aluno_id: string
+            componente_id: string
+            turma_id: string
+            trimestre: number
+            valor: number
+            lancado_por?: string
+            data_lancamento?: string
+            updated_at?: string
+        }>,
+    ) => {
+        if (!escolaId || !rows.length) return
+        await putEntities(
+            escolaId,
+            'notas',
+            rows.map((r) => ({
+                id: notaMirrorId(r),
+                data: r as unknown as Record<string, unknown>,
+                updatedAt: r.updated_at || r.data_lancamento || new Date().toISOString(),
+            })),
+        )
+    }
+
+    const applyNotasMap = (
+        notasMap: Record<string, number>,
+        source: 'online' | 'local',
+    ) => {
+        setNotas(notasMap)
+        setOriginalNotas(notasMap)
+        setNotasSource(source)
+        setLocalNotasCount(Object.keys(notasMap).length)
+        setErrors({})
+    }
+
     const loadNotas = async () => {
         try {
             setLoading(true)
-            // Check if user is authenticated
-            const { data: { session } } = await supabase.auth.getSession()
-            if (!session) {
-                console.warn('No active session when loading notas')
+            setError(null)
+
+            if (!selectedComponente || !selectedTurma) {
+                setNotas({})
+                setOriginalNotas({})
+                setNotasSource(null)
+                setLocalNotasCount(0)
                 return
             }
 
             const escolaId =
                 escolaProfile?.id || secretarioProfile?.escola_id || professorProfile?.escola_id || ''
 
+            await refreshConnectivity()
+            const probe = getConnectivitySnapshot()
+            const canOnline = probe.browserOnline && probe.serverReachable
+
+            // Offline-first: always use local mirror (must have been downloaded / viewed online before)
+            if (escolaId && !canOnline) {
+                const local = await loadNotasFromLocal(escolaId)
+                applyNotasMap(local.notasMap, 'local')
+                return
+            }
+
             const notasMap: Record<string, number> = {}
 
             if (escolaId) {
                 try {
+                    const { data: { session } } = await supabase.auth.getSession()
+                    if (!session) {
+                        const local = await loadNotasFromLocal(escolaId)
+                        applyNotasMap(local.notasMap, 'local')
+                        return
+                    }
+
                     const { data, error } = await supabase
                         .from('notas')
-                        .select('aluno_id, valor, componente_id, turma_id, trimestre')
+                        .select(
+                            'id, aluno_id, valor, componente_id, turma_id, trimestre, lancado_por, data_lancamento, updated_at',
+                        )
                         .eq('componente_id', selectedComponente)
                         .eq('turma_id', selectedTurma)
                         .eq('trimestre', trimestre)
                     if (error) throw error
-                    data?.forEach((nota) => {
+
+                    const remoteRows =
+                        data
+                            ?.filter((nota) => nota.valor !== null && nota.valor !== undefined)
+                            .map((nota) => ({
+                                id: nota.id,
+                                aluno_id: nota.aluno_id,
+                                componente_id: nota.componente_id || selectedComponente,
+                                turma_id: nota.turma_id || selectedTurma,
+                                trimestre: Number(nota.trimestre ?? trimestre),
+                                valor: Number(nota.valor),
+                                lancado_por: nota.lancado_por,
+                                data_lancamento: nota.data_lancamento,
+                                updated_at: nota.updated_at,
+                            })) || []
+
+                    remoteRows.forEach((nota) => {
                         notasMap[nota.aluno_id] = nota.valor
                     })
-                } catch {
-                    const local = await listEntities<{
-                        aluno_id: string
-                        valor: number
-                        componente_id: string
-                        turma_id: string
-                        trimestre: number
-                    }>(escolaId, 'notas')
-                    local
-                        .filter(
-                            (n) =>
-                                n.componente_id === selectedComponente &&
-                                n.turma_id === selectedTurma &&
-                                Number(n.trimestre) === Number(trimestre),
-                        )
-                        .forEach((nota) => {
-                            notasMap[nota.aluno_id] = Number(nota.valor)
-                        })
+
+                    // Critical: cache what we just read so offline launch is safe
+                    await mirrorNotasLocally(escolaId, remoteRows)
+                    // Also mirror the full turma catalog (paged) once per session
+                    void ensureTurmaNotasMirrored(escolaId, selectedTurma)
+
+                    // Keep unsynced local edits visible over remote snapshot
+                    const local = await loadNotasFromLocal(escolaId)
+                    for (const alunoId of local.pendingIds) {
+                        if (local.notasMap[alunoId] !== undefined) {
+                            notasMap[alunoId] = local.notasMap[alunoId]
+                        }
+                    }
+                    applyNotasMap(notasMap, 'online')
+                    return
+                } catch (err) {
+                    console.warn('[grades] online notas failed, using local mirror', err)
+                    const local = await loadNotasFromLocal(escolaId)
+                    applyNotasMap(local.notasMap, 'local')
+                    return
                 }
-            } else {
-                const { data, error } = await supabase
-                    .from('notas')
-                    .select('aluno_id, valor')
-                    .eq('componente_id', selectedComponente)
-                    .eq('turma_id', selectedTurma)
-                    .eq('trimestre', trimestre)
-                if (error) throw error
-                data?.forEach((nota) => {
-                    notasMap[nota.aluno_id] = nota.valor
-                })
             }
 
-            setNotas(notasMap)
-            setOriginalNotas(notasMap)
-            setErrors({})
+            const { data, error } = await supabase
+                .from('notas')
+                .select('aluno_id, valor')
+                .eq('componente_id', selectedComponente)
+                .eq('turma_id', selectedTurma)
+                .eq('trimestre', trimestre)
+            if (error) throw error
+            data?.forEach((nota) => {
+                if (nota.valor !== null && nota.valor !== undefined) {
+                    notasMap[nota.aluno_id] = nota.valor
+                }
+            })
+            applyNotasMap(notasMap, 'online')
         } catch (err) {
+            const escolaId =
+                escolaProfile?.id || secretarioProfile?.escola_id || professorProfile?.escola_id || ''
+            if (escolaId) {
+                try {
+                    const local = await loadNotasFromLocal(escolaId)
+                    applyNotasMap(local.notasMap, 'local')
+                    return
+                } catch {
+                    // fall through
+                }
+            }
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar notas'
             setError(translateError(errorMessage))
         } finally {
@@ -640,7 +799,20 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
             componenteMax: componente?.escala_maxima,
         })
 
+    // Offline without mirrored notes for this component → block edits (avoid overwriting unknown server values)
+    const gradesEditBlocked =
+        Boolean(selectedComponente) &&
+        (isOffline || notasSource === 'local') &&
+        localNotasCount === 0 &&
+        isOffline
+
     const handleNotaChange = (alunoId: string, valor: string) => {
+        if (gradesEditBlocked) {
+            setError(
+                'Sem notas locais deste componente. Com Internet, abra o componente (ou descarregue dados offline) antes de lançar — evita alterar valores que ainda não estão neste dispositivo.',
+            )
+            return
+        }
         const numericValue = parseFloat(valor)
         const componente = componentes.find(c => c.id === selectedComponente)
 
@@ -723,6 +895,12 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
             if (!silent) {
                 setError(null)
                 setSuccess(null)
+            }
+
+            if (gradesEditBlocked) {
+                throw new Error(
+                    'Não é seguro lançar notas offline sem dados locais deste componente. Descarregue os dados offline com Internet e volte a abrir o componente.',
+                )
             }
 
             const { data: { session } } = await supabase.auth.getSession()
@@ -1028,6 +1206,42 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                 </CardBody>
             </Card>
 
+            {selectedComponente && (
+                <div className="space-y-2">
+                    <OfflineDataNotice
+                        source={notasSource === 'local' ? 'local' : isOffline ? 'local' : notasSource}
+                        entityLabel="notas"
+                        emptyLocal={Boolean(isOffline && localNotasCount === 0)}
+                    />
+                    {isOffline && localNotasCount > 0 && (
+                        <div
+                            role="status"
+                            className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-950"
+                        >
+                            <p className="font-semibold">Notas locais carregadas com segurança</p>
+                            <p className="mt-1 text-emerald-900/90">
+                                {localNotasCount} nota(s) deste componente estão neste dispositivo (última
+                                descarga ou consulta online). Confirme os valores antes de alterar.
+                            </p>
+                        </div>
+                    )}
+                    {gradesEditBlocked && (
+                        <div
+                            role="alert"
+                            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950"
+                        >
+                            <p className="font-semibold">Lançamento bloqueado em modo offline</p>
+                            <p className="mt-1 text-red-900/90">
+                                Não há notas deste componente guardadas no dispositivo. Editar agora poderia
+                                criar confusão ou sobrescrever notas já lançadas no servidor. Com Internet:
+                                abra este componente (para espelhar) ou use <strong>Descarregar dados offline</strong>,
+                                e só depois lance offline.
+                            </p>
+                        </div>
+                    )}
+                </div>
+            )}
+
             {/* Statistics */}
             {selectedComponente && alunos.length > 0 && (
                 <GradeStatsCard stats={stats} loading={loading} nivelEnsino={turmaNivelEnsino} />
@@ -1176,8 +1390,16 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                                                             min={activeGradeScale.min}
                                                             max={activeGradeScale.max}
                                                             value={nota ?? ''}
+                                                            disabled={gradesEditBlocked}
+                                                            readOnly={gradesEditBlocked}
+                                                            title={
+                                                                gradesEditBlocked
+                                                                    ? 'Descarregue notas offline antes de editar'
+                                                                    : undefined
+                                                            }
                                                             onChange={(e) => handleNotaChange(aluno.id, e.target.value)}
                                                             className={`w-full h-12 text-center text-lg font-bold rounded-xl border-2 transition-all focus:ring-2 focus:ring-primary-500 focus:border-primary-500
+                                                                ${gradesEditBlocked ? 'opacity-60 cursor-not-allowed bg-slate-100' : ''}
                                                                 ${hasError
                                                                     ? 'border-red-500 bg-red-50 text-red-700'
                                                                     : hasNota
@@ -1227,8 +1449,15 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                                                                     min={activeGradeScale.min}
                                                                     max={activeGradeScale.max}
                                                                     value={nota ?? ''}
+                                                                    disabled={gradesEditBlocked}
+                                                                    readOnly={gradesEditBlocked}
+                                                                    title={
+                                                                        gradesEditBlocked
+                                                                            ? 'Descarregue notas offline antes de editar'
+                                                                            : undefined
+                                                                    }
                                                                     onChange={(e) => handleNotaChange(aluno.id, e.target.value)}
-                                                                    className={`table-excel-input ${hasError ? 'border-red-500 bg-red-50' : ''
+                                                                    className={`table-excel-input ${gradesEditBlocked ? 'opacity-60 cursor-not-allowed bg-slate-100' : ''} ${hasError ? 'border-red-500 bg-red-50' : ''
                                                                         } ${hasNota ? getGradeColor(nota, turmaNivelEnsino) : ''}`}
                                                                     placeholder="0.0"
                                                                 />
@@ -1273,7 +1502,11 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                                 variant="primary"
                                 onClick={() => handleSaveNotas(false)}
                                 loading={saving}
-                                disabled={Object.keys(errors).length > 0 || !hasChanges}
+                                disabled={
+                                    gradesEditBlocked ||
+                                    Object.keys(errors).length > 0 ||
+                                    !hasChanges
+                                }
                                 className="flex-1 sm:flex-none"
                             >
                                 {saving ? 'Salvando...' : 'Salvar Notas'}

@@ -8,10 +8,11 @@ import { getMeta, setMeta } from './db'
 import { addSyncLog } from './outbox'
 import { replaceTableSnapshot } from './entityStore'
 import { OFFLINE_META_KEYS } from './types'
-import { getConnectivitySnapshot } from './connectivity'
+import { getConnectivitySnapshot, refreshConnectivity } from './connectivity'
 import { mergeCriticalTable, notaMirrorId } from './conflicts'
 import { cacheGpoPropinasEnabled } from './financePolicy'
 import { isEscolaPropinasOnlineEnabled } from '../utils/escolaGpo'
+import { fetchAllInChunks, fetchAllPaged } from './supabasePaged'
 
 export type PullResult = {
     ok: boolean
@@ -20,6 +21,15 @@ export type PullResult = {
     conflicts?: number
     error?: string
 }
+
+export type PullProgressCallback = (update: {
+    step: number
+    total: number
+    label: string
+}) => void | Promise<void>
+
+/** Stable step count for UI progress during catalog download */
+export const PULL_CATALOG_STEPS = 9
 
 function asRows(data: unknown): Record<string, unknown>[] {
     return Array.isArray(data) ? (data as Record<string, unknown>[]) : []
@@ -38,18 +48,31 @@ function toMirrorRows(rows: Record<string, unknown>[]) {
 /**
  * Download reference data the authenticated user can access for one school.
  */
-export async function pullSchoolCatalog(escolaId: string): Promise<PullResult> {
+export async function pullSchoolCatalog(
+    escolaId: string,
+    options?: { onProgress?: PullProgressCallback },
+): Promise<PullResult> {
     const counts: Record<string, number> = {}
     if (!escolaId) {
         return { ok: false, escolaId, counts, error: 'escolaId em falta' }
     }
 
+    const stepTotal = PULL_CATALOG_STEPS
+    let step = 0
+    const report = async (label: string) => {
+        step += 1
+        await options?.onProgress?.({ step, total: stepTotal, label })
+    }
+
+    await refreshConnectivity()
     const probe = getConnectivitySnapshot()
     if (!probe.browserOnline || !probe.serverReachable) {
         return { ok: false, escolaId, counts, error: 'Sem ligação ao servidor' }
     }
 
     try {
+        await report('A preparar descarregamento…')
+
         // 0) Cache GPO finance policy (online-only finance only when GPO is enabled)
         try {
             const gpoOn = await isEscolaPropinasOnlineEnabled(escolaId)
@@ -58,28 +81,51 @@ export async function pullSchoolCatalog(escolaId: string): Promise<PullResult> {
         } catch {
             counts.gpo_propinas_enabled = -1
         }
+        await report('A descarregar dados da escola…')
 
-        // 1) Escola
-        const { data: escola, error: escolaErr } = await supabase
-            .from('escolas')
-            .select('id, nome, codigo_escola, provincia, municipio, endereco, telefone, email, configuracoes, ativo, bloqueado, bloqueado_motivo, updated_at')
-            .eq('id', escolaId)
-            .maybeSingle()
-        if (escolaErr) throw escolaErr
-        if (escola?.id) {
-            counts.escolas = await replaceTableSnapshot(escolaId, 'escolas', toMirrorRows([escola as Record<string, unknown>]))
+        // 1) Escola — soft-fail: some roles may only see nested school data
+        {
+            const { data: escola, error: escolaErr } = await supabase
+                .from('escolas')
+                .select(
+                    'id, nome, codigo_escola, provincia, municipio, endereco, telefone, email, configuracoes, ativo, bloqueado, bloqueado_motivo, updated_at',
+                )
+                .eq('id', escolaId)
+                .maybeSingle()
+            if (escolaErr) {
+                console.warn('[offline] pull escolas:', escolaErr.message)
+                counts.escolas = 0
+            } else if (escola?.id) {
+                counts.escolas = await replaceTableSnapshot(
+                    escolaId,
+                    'escolas',
+                    toMirrorRows([escola as Record<string, unknown>]),
+                )
+            }
         }
 
         // 2) Professores
-        const { data: professores, error: profErr } = await supabase
-            .from('professores')
-            .select('*')
-            .eq('escola_id', escolaId)
-            .order('nome_completo')
-        if (profErr) throw profErr
-        counts.professores = await replaceTableSnapshot(escolaId, 'professores', toMirrorRows(asRows(professores)))
+        await report('A descarregar professores…')
+        {
+            const { data: professores, error: profErr } = await supabase
+                .from('professores')
+                .select('*')
+                .eq('escola_id', escolaId)
+                .order('nome_completo')
+            if (profErr) {
+                console.warn('[offline] pull professores:', profErr.message)
+                counts.professores = 0
+            } else {
+                counts.professores = await replaceTableSnapshot(
+                    escolaId,
+                    'professores',
+                    toMirrorRows(asRows(professores)),
+                )
+            }
+        }
 
-        // 3) Turmas (explicit escola scope — do not rely on RLS alone for mirror)
+        // 3) Turmas — critical for offline work; fail hard if this fails
+        await report('A descarregar turmas…')
         const { data: turmas, error: turmasErr } = await supabase
             .from('turmas')
             .select('*')
@@ -91,18 +137,17 @@ export async function pullSchoolCatalog(escolaId: string): Promise<PullResult> {
         const turmaIds = turmaRows.map((t) => String(t.id)).filter(Boolean)
 
         // 4) Disciplinas + alunos + turma_professores via turma ids
+        await report('A descarregar alunos e disciplinas…')
         if (turmaIds.length === 0) {
             counts.disciplinas = await replaceTableSnapshot(escolaId, 'disciplinas', [])
             counts.alunos = await replaceTableSnapshot(escolaId, 'alunos', [])
             counts.turma_professores = await replaceTableSnapshot(escolaId, 'turma_professores', [])
             counts.notas = await replaceTableSnapshot(escolaId, 'notas', [])
+            await report('Sem turmas — notas em falta…')
+            await report('Sem turmas — componentes em falta…')
         } else {
-            const [{ data: disciplinas, error: discErr }, { data: alunos, error: alunosErr }, { data: tp, error: tpErr }] =
-                await Promise.all([
-                    supabase.from('disciplinas').select('*').in('turma_id', turmaIds).order('nome'),
-                    supabase
-                        .from('alunos')
-                        .select(`
+            // Prefer resilient paged selects — PostgREST truncates at ~1000 rows
+            const alunoSelectFull = `
                             id,
                             nome_completo,
                             numero_processo,
@@ -134,32 +179,84 @@ export async function pullSchoolCatalog(escolaId: string): Promise<PullResult> {
                             frequentou_pre_escolar,
                             frequencia_anual,
                             tipo_exame,
+                            observacao_transicao,
+                            motivo_retencao,
+                            matricula_condicional,
                             ativo,
-                            updated_at,
-                            turmas(nome)
-                        `)
-                        .in('turma_id', turmaIds)
-                        .order('nome_completo'),
-                    supabase.from('turma_professores').select('*').in('turma_id', turmaIds),
-                ])
+                            updated_at
+                        `
+            const [
+                { data: disciplinas, error: discErr },
+                alunosPaged,
+                { data: tp, error: tpErr },
+            ] = await Promise.all([
+                fetchAllInChunks<Record<string, unknown>>(
+                    turmaIds,
+                    (chunk) =>
+                        supabase.from('disciplinas').select('*').in('turma_id', chunk).order('id'),
+                    { chunkSize: 40 },
+                ),
+                fetchAllInChunks<Record<string, unknown>>(
+                    turmaIds,
+                    (chunk) =>
+                        supabase
+                            .from('alunos')
+                            .select(alunoSelectFull)
+                            .in('turma_id', chunk)
+                            .order('id'),
+                    { chunkSize: 20 },
+                ),
+                fetchAllInChunks<Record<string, unknown>>(
+                    turmaIds,
+                    (chunk) =>
+                        supabase.from('turma_professores').select('*').in('turma_id', chunk).order('id'),
+                    { chunkSize: 40 },
+                ),
+            ])
+
+            let alunos: Record<string, unknown>[] = alunosPaged.data
+            let alunosErr = alunosPaged.error
+            if (alunosErr) {
+                console.warn('[offline] pull alunos (full):', alunosErr.message)
+                const fallback = await fetchAllInChunks<Record<string, unknown>>(
+                    turmaIds,
+                    (chunk) =>
+                        supabase
+                            .from('alunos')
+                            .select(
+                                'id, nome_completo, numero_processo, turma_id, genero, ativo, frequencia_anual, tipo_exame, observacao_transicao, motivo_retencao, matricula_condicional, updated_at',
+                            )
+                            .in('turma_id', chunk)
+                            .order('id'),
+                    { chunkSize: 20 },
+                )
+                alunos = fallback.data
+                alunosErr = fallback.error
+            }
 
             if (discErr) throw discErr
             if (alunosErr) throw alunosErr
-            if (tpErr) throw tpErr
+            if (tpErr) {
+                console.warn('[offline] pull turma_professores:', tpErr.message)
+            }
 
             // Reference data: server wins
-            counts.disciplinas = await replaceTableSnapshot(escolaId, 'disciplinas', toMirrorRows(asRows(disciplinas)))
+            counts.disciplinas = await replaceTableSnapshot(
+                escolaId,
+                'disciplinas',
+                toMirrorRows(disciplinas || []),
+            )
             counts.turma_professores = await replaceTableSnapshot(
                 escolaId,
                 'turma_professores',
-                toMirrorRows(asRows(tp)),
+                toMirrorRows(tpErr ? [] : tp || []),
             )
 
             // Alunos: merge with conflict detection (frequencia / dados pedagógicos)
             const alunoMerge = await mergeCriticalTable({
                 escolaId,
                 table: 'alunos',
-                remoteRows: toMirrorRows(asRows(alunos)),
+                remoteRows: toMirrorRows(alunos || []),
                 compareFields: [
                     'frequencia_anual',
                     'nome_completo',
@@ -171,13 +268,22 @@ export async function pullSchoolCatalog(escolaId: string): Promise<PullResult> {
             counts.alunos = alunoMerge.merged
             counts.alunos_conflicts = alunoMerge.conflicts
 
-            // Notas: merge with conflict detection (never blind last-write for critical grades)
-            const { data: notas, error: notasErr } = await supabase
-                .from('notas')
-                .select('id, aluno_id, componente_id, turma_id, trimestre, valor, lancado_por, data_lancamento, updated_at')
-                .in('turma_id', turmaIds)
+            // Notas: paginate + chunk by turma (PostgREST caps ~1000 rows/request)
+            await report('A descarregar notas…')
+            const notaSelect =
+                'id, aluno_id, componente_id, turma_id, trimestre, valor, lancado_por, data_lancamento, updated_at'
+            const { data: allNotaRows, error: notasErr } = await fetchAllInChunks<Record<string, unknown>>(
+                turmaIds,
+                (chunk) =>
+                    supabase
+                        .from('notas')
+                        .select(notaSelect)
+                        .in('turma_id', chunk)
+                        .order('id'),
+                { chunkSize: 20, pageSize: 1000 },
+            )
             if (notasErr) throw notasErr
-            const notaRows = asRows(notas).map((r) => ({
+            const notaRows = allNotaRows.map((r) => ({
                 id: notaMirrorId(r as { id?: string; aluno_id?: string; componente_id?: string; trimestre?: number }),
                 data: r,
                 updatedAt: typeof r.updated_at === 'string' ? r.updated_at : undefined,
@@ -187,23 +293,34 @@ export async function pullSchoolCatalog(escolaId: string): Promise<PullResult> {
                 table: 'notas',
                 remoteRows: notaRows,
                 compareFields: ['valor', 'lancado_por', 'trimestre'],
+                pruneMissing: true, // full school snapshot — safe to prune after complete page drain
             })
             counts.notas = notaMerge.merged
             counts.notas_conflicts = notaMerge.conflicts
+            console.info(`[offline] pull notas: ${notaRows.length} linhas para escola ${escolaId}`)
 
-            // Componentes de avaliação via disciplinas da escola
+            // Componentes de avaliação via disciplinas da escola (chunked + paged)
+            await report('A descarregar componentes de avaliação…')
             const disciplinaIds = asRows(disciplinas).map((d) => String(d.id)).filter(Boolean)
             if (disciplinaIds.length > 0) {
-                const { data: componentes, error: compErr } = await supabase
-                    .from('componentes_avaliacao')
-                    .select('*')
-                    .in('disciplina_id', disciplinaIds)
+                const { data: componentes, error: compErr } = await fetchAllInChunks<Record<string, unknown>>(
+                    disciplinaIds,
+                    (chunk) =>
+                        supabase
+                            .from('componentes_avaliacao')
+                            .select('*')
+                            .in('disciplina_id', chunk)
+                            .order('id'),
+                    { chunkSize: 40, pageSize: 1000 },
+                )
                 if (!compErr) {
                     counts.componentes_avaliacao = await replaceTableSnapshot(
                         escolaId,
                         'componentes_avaliacao',
-                        toMirrorRows(asRows(componentes)),
+                        toMirrorRows(componentes),
                     )
+                } else {
+                    console.warn('[offline] pull componentes_avaliacao:', compErr.message)
                 }
             } else {
                 counts.componentes_avaliacao = await replaceTableSnapshot(
@@ -214,7 +331,56 @@ export async function pullSchoolCatalog(escolaId: string): Promise<PullResult> {
             }
         }
 
+        // Staff / secretaria (consulta offline)
+        await report('A descarregar funcionários…')
+        {
+            const [{ data: funcs, error: funcErr }, { data: secs, error: secErr }, { data: templates, error: tplErr }] =
+                await Promise.all([
+                    supabase
+                        .from('funcionarios_escola')
+                        .select('*')
+                        .eq('escola_id', escolaId)
+                        .order('nome_completo'),
+                    supabase
+                        .from('secretarios')
+                        .select('*')
+                        .eq('escola_id', escolaId)
+                        .order('nome_completo'),
+                    supabase
+                        .from('disciplinas_template')
+                        .select('*')
+                        .eq('escola_id', escolaId)
+                        .order('ordem', { ascending: true }),
+                ])
+            if (!funcErr) {
+                counts.funcionarios_escola = await replaceTableSnapshot(
+                    escolaId,
+                    'funcionarios_escola',
+                    toMirrorRows(asRows(funcs)),
+                )
+            } else {
+                console.warn('[offline] pull funcionarios_escola:', funcErr.message)
+            }
+            if (!secErr) {
+                counts.secretarios = await replaceTableSnapshot(
+                    escolaId,
+                    'secretarios',
+                    toMirrorRows(asRows(secs)),
+                )
+            } else {
+                console.warn('[offline] pull secretarios:', secErr.message)
+            }
+            if (!tplErr) {
+                counts.disciplinas_template = await replaceTableSnapshot(
+                    escolaId,
+                    'disciplinas_template',
+                    toMirrorRows(asRows(templates)),
+                )
+            }
+        }
+
         // Matrículas + propinas (consulta / sync desk payments when GPO off)
+        await report('A descarregar matrículas e propinas…')
         const [{ data: matriculas, error: matErr }, { data: propConfig, error: pcErr }, { data: pagamentos, error: pagErr }] =
             await Promise.all([
                 supabase.from('matriculas').select('*').eq('escola_id', escolaId),
@@ -261,17 +427,23 @@ export async function pullSchoolCatalog(escolaId: string): Promise<PullResult> {
             counts.pagamentos_propinas = remotePays.length + pendingLocal.length
         }
 
+        await options?.onProgress?.({
+            step: stepTotal,
+            total: stepTotal,
+            label: 'Descarregamento concluído',
+        })
+
         const stamp = new Date().toISOString()
         await setMeta(`${OFFLINE_META_KEYS.lastPullWatermark}:${escolaId}`, stamp)
         await setMeta(OFFLINE_META_KEYS.lastSyncAt, stamp)
 
         const conflictTotal = (counts.alunos_conflicts || 0) + (counts.notas_conflicts || 0)
-        const total = Object.values(counts).reduce((a, b) => a + b, 0)
+        const processedTotal = Object.values(counts).reduce((a, b) => a + b, 0)
         await addSyncLog({
             at: stamp,
             direction: 'pull',
             status: conflictTotal > 0 ? 'partial' : 'ok',
-            processed: total,
+            processed: processedTotal,
             failed: conflictTotal,
             message: `Catálogo local actualizado (${Object.entries(counts)
                 .map(([k, v]) => `${k}:${v}`)

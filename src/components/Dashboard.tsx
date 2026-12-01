@@ -13,6 +13,131 @@ import { Card, CardBody, CardHeader } from './ui/Card'
 import { translateError } from '../utils/translations'
 import { useAuth } from '../contexts/AuthContext'
 import { getApprovalThreshold, getQualitativeBands } from '../utils/angolaGradeScale'
+import { getConnectivitySnapshot, listEntities, refreshConnectivity } from '../offline'
+
+function isNetworkFetchError(err: unknown): boolean {
+    const msg =
+        err instanceof Error
+            ? err.message
+            : typeof err === 'object' && err && 'message' in err
+              ? String((err as { message?: unknown }).message || '')
+              : String(err || '')
+    return /failed to fetch|networkerror|err_internet_disconnected|network request failed|load failed/i.test(
+        msg,
+    )
+}
+
+type LocalTurma = {
+    id: string
+    nome?: string
+    nivel_ensino?: string | null
+    created_at?: string
+}
+
+type LocalAluno = { id: string; turma_id?: string }
+type LocalNota = { aluno_id?: string; componente_id?: string; valor?: number | null }
+type LocalComponente = { id: string; codigo_componente?: string }
+
+async function buildDashboardFromLocal(escolaId: string): Promise<{
+    stats: DashboardStats
+    recentClasses: RecentClass[]
+    empty: boolean
+}> {
+    const [turmas, alunos, notas, componentes] = await Promise.all([
+        listEntities<LocalTurma>(escolaId, 'turmas'),
+        listEntities<LocalAluno>(escolaId, 'alunos'),
+        listEntities<LocalNota>(escolaId, 'notas'),
+        listEntities<LocalComponente>(escolaId, 'componentes_avaliacao'),
+    ])
+
+    if (turmas.length === 0 && alunos.length === 0) {
+        return {
+            stats: { totalTurmas: 0, totalAlunos: 0, mediaGeral: 0, taxaAprovacao: 0 },
+            recentClasses: [],
+            empty: true,
+        }
+    }
+
+    const mfIds = new Set(
+        componentes
+            .filter((c) => ['MF', 'NF', 'MT', 'CF'].includes(String(c.codigo_componente || '')))
+            .map((c) => c.id),
+    )
+
+    const nivelByTurma = new Map(turmas.map((t) => [t.id, t.nivel_ensino || t.nome || null]))
+    const alunoTurma = new Map(alunos.map((a) => [a.id, a.turma_id || '']))
+
+    const notasFinais = notas.filter(
+        (n) =>
+            n.valor !== null &&
+            n.valor !== undefined &&
+            (!mfIds.size || (n.componente_id && mfIds.has(String(n.componente_id)))),
+    )
+
+    const notasPorAluno: Record<string, number[]> = {}
+    for (const nota of notasFinais) {
+        const alunoId = String(nota.aluno_id || '')
+        if (!alunoId) continue
+        if (!notasPorAluno[alunoId]) notasPorAluno[alunoId] = []
+        notasPorAluno[alunoId].push(Number(nota.valor))
+    }
+
+    const mediasAlunos: number[] = []
+    let alunosAprovados = 0
+    for (const [alunoId, vals] of Object.entries(notasPorAluno)) {
+        if (!vals.length) continue
+        const media = vals.reduce((s, n) => s + n, 0) / vals.length
+        mediasAlunos.push(media)
+        const nivel = nivelByTurma.get(alunoTurma.get(alunoId) || '') || null
+        if (media >= getApprovalThreshold(nivel)) alunosAprovados += 1
+    }
+
+    const mediaGeral =
+        mediasAlunos.length > 0
+            ? mediasAlunos.reduce((s, m) => s + m, 0) / mediasAlunos.length
+            : 0
+    const taxaAprovacao =
+        mediasAlunos.length > 0 ? (alunosAprovados / mediasAlunos.length) * 100 : 0
+
+    const alunosPorTurma = new Map<string, number>()
+    for (const a of alunos) {
+        const tid = String(a.turma_id || '')
+        if (!tid) continue
+        alunosPorTurma.set(tid, (alunosPorTurma.get(tid) || 0) + 1)
+    }
+
+    const recentClasses: RecentClass[] = [...turmas]
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+        .slice(0, 4)
+        .map((turma) => {
+            const ids = alunos.filter((a) => a.turma_id === turma.id).map((a) => a.id)
+            const vals: number[] = []
+            for (const id of ids) {
+                const alunoNotas = notasPorAluno[id]
+                if (alunoNotas?.length) {
+                    vals.push(alunoNotas.reduce((s, n) => s + n, 0) / alunoNotas.length)
+                }
+            }
+            return {
+                id: turma.id,
+                nome: turma.nome || 'Turma',
+                total_alunos: alunosPorTurma.get(turma.id) || 0,
+                media: vals.length ? vals.reduce((s, n) => s + n, 0) / vals.length : 0,
+                nivel_ensino: turma.nivel_ensino,
+            }
+        })
+
+    return {
+        stats: {
+            totalTurmas: turmas.length,
+            totalAlunos: alunos.length,
+            mediaGeral: Math.round(mediaGeral * 10) / 10,
+            taxaAprovacao: Math.round(taxaAprovacao),
+        },
+        recentClasses,
+        empty: false,
+    }
+}
 
 interface DashboardStats {
     totalTurmas: number
@@ -53,270 +178,260 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, searchQuery = 
         }
     }, [authLoading, user, escolaProfile, professorProfile, secretarioProfile])
 
+    const applyLocalDashboard = async (escolaId: string) => {
+        const local = await buildDashboardFromLocal(escolaId)
+        if (local.empty) {
+            setStats({ totalTurmas: 0, totalAlunos: 0, mediaGeral: 0, taxaAprovacao: 0 })
+            setRecentClasses([])
+            setError(
+                'Sem dados offline neste dispositivo. Com Internet, abra o painel de sincronização e clique em “Descarregar dados offline”.',
+            )
+            return false
+        }
+        setStats(local.stats)
+        setRecentClasses(local.recentClasses)
+        setError(null)
+        console.log('Dashboard: Loaded from IndexedDB', local.stats)
+        return true
+    }
+
     const loadDashboardData = async () => {
         try {
             setLoading(true)
             setError(null)
 
-            // Debug: Log full profile info
-            console.log('Dashboard: Full debug info:', {
-                isEscola,
-                isProfessor,
-                escolaProfile: escolaProfile ? {
-                    id: escolaProfile.id,
-                    nome: escolaProfile.nome,
-                    user_profile: escolaProfile.user_profile
-                } : null,
-                professorProfile: professorProfile ? {
-                    id: professorProfile.id,
-                    escola_id: professorProfile.escola_id,
-                    user_profile: professorProfile.user_profile
-                } : null,
-                user: user
-            })
-
-            // Determine escola_id based on profile type
             let escolaId: string | null = null
-
             if (isEscola && escolaProfile) {
-                // For escola profile, use escolaProfile.id (which is the escola's ID from escolas table)
                 escolaId = escolaProfile.id
-                console.log('Dashboard: Using escola profile, escola_id:', escolaId)
             } else if (isProfessor && professorProfile) {
                 escolaId = professorProfile.escola_id
-                console.log('Dashboard: Using professor profile, escola_id:', escolaId)
             } else if (isSecretario && secretarioProfile) {
                 escolaId = secretarioProfile.escola_id
-                console.log('Dashboard: Using secretario profile, escola_id:', escolaId)
             }
 
             if (!escolaId) {
-                console.log('Dashboard: No escola_id found')
                 setError('Perfil não encontrado. Por favor, faça logout e login novamente.')
                 setLoading(false)
                 return
             }
 
-            // RLS policies automatically filter by escola_id based on user_profiles
-            // We don't need to filter manually - just query and let RLS handle it
+            await refreshConnectivity()
+            const probe = getConnectivitySnapshot()
+            const canOnline = probe.browserOnline && probe.serverReachable
 
-            // Get total turmas (RLS will filter automatically)
-            console.log('Dashboard: Querying turmas (RLS will filter)...')
-            const { count: turmasCount, error: turmasError } = await supabase
-                .from('turmas')
-                .select('*', { count: 'exact', head: true })
-
-            console.log('Dashboard: Turmas query result:', {
-                count: turmasCount,
-                error: turmasError,
-                errorDetails: turmasError ? {
-                    message: turmasError.message,
-                    details: turmasError.details,
-                    hint: turmasError.hint,
-                    code: turmasError.code
-                } : null
-            })
-
-            if (turmasError) {
-                console.error('Dashboard: Error fetching turmas count:', turmasError)
-                // Handle empty error message (RLS issue)
-                if (!turmasError.message || turmasError.message === '') {
-                    throw new Error('Sem permissão para acessar dados. Verifique se seu perfil está configurado corretamente.')
-                }
-                throw turmasError
+            if (!canOnline) {
+                await applyLocalDashboard(escolaId)
+                return
             }
 
-            // Get turmas IDs first, then count alunos (RLS will filter)
-            const { data: turmasIds, error: turmasIdsError } = await supabase
-                .from('turmas')
-                .select('id')
-
-            if (turmasIdsError) {
-                console.error('Dashboard: Error fetching turmas ids:', turmasIdsError)
-                throw turmasIdsError
-            }
-
-            // Count alunos for those turmas
-            let alunosCount = 0
-            const turmaIdList = turmasIds?.map(t => t.id) || []
-            if (turmasIds && turmasIds.length > 0) {
-                const { count, error: alunosError } = await supabase
-                    .from('alunos')
+            try {
+                // Get total turmas (RLS will filter automatically)
+                const { count: turmasCount, error: turmasError } = await supabase
+                    .from('turmas')
                     .select('*', { count: 'exact', head: true })
-                    .in('turma_id', turmaIdList)
 
-                if (alunosError) {
-                    console.error('Dashboard: Error fetching alunos count:', alunosError)
-                    // Don't throw, just use 0
-                } else {
-                    alunosCount = count || 0
+                if (turmasError) {
+                    if (isNetworkFetchError(turmasError)) {
+                        await applyLocalDashboard(escolaId)
+                        return
+                    }
+                    if (!turmasError.message || turmasError.message === '') {
+                        throw new Error(
+                            'Sem permissão para acessar dados. Verifique se seu perfil está configurado corretamente.',
+                        )
+                    }
+                    throw turmasError
                 }
-            }
 
-            // Get recent classes with student count (RLS will filter)
-            const { data: turmasData, error: turmasDataError } = await supabase
-                .from('turmas')
-                .select(`
+                const { data: turmasIds, error: turmasIdsError } = await supabase
+                    .from('turmas')
+                    .select('id')
+
+                if (turmasIdsError) {
+                    if (isNetworkFetchError(turmasIdsError)) {
+                        await applyLocalDashboard(escolaId)
+                        return
+                    }
+                    throw turmasIdsError
+                }
+
+                let alunosCount = 0
+                const turmaIdList = turmasIds?.map((t) => t.id) || []
+                if (turmasIds && turmasIds.length > 0) {
+                    const { count, error: alunosError } = await supabase
+                        .from('alunos')
+                        .select('*', { count: 'exact', head: true })
+                        .in('turma_id', turmaIdList)
+
+                    if (!alunosError) {
+                        alunosCount = count || 0
+                    }
+                }
+
+                const { data: turmasData, error: turmasDataError } = await supabase
+                    .from('turmas')
+                    .select(
+                        `
                     id,
                     nome,
                     nivel_ensino,
                     alunos(count)
-                `)
-                .order('created_at', { ascending: false })
-                .limit(4)
+                `,
+                    )
+                    .order('created_at', { ascending: false })
+                    .limit(4)
 
-            if (turmasDataError) {
-                console.error('Dashboard: Error fetching turmas data:', turmasDataError)
-                throw turmasDataError
-            }
+                if (turmasDataError) {
+                    if (isNetworkFetchError(turmasDataError)) {
+                        await applyLocalDashboard(escolaId)
+                        return
+                    }
+                    throw turmasDataError
+                }
 
-            // Calculate mediaGeral and taxaAprovacao from notas
-            let mediaGeral = 0
-            let taxaAprovacao = 0
+                let mediaGeral = 0
+                let taxaAprovacao = 0
 
-            if (turmaIdList.length > 0) {
-                // Get all alunos for these turmas
-                const { data: alunosData, error: alunosDataError } = await supabase
-                    .from('alunos')
-                    .select('id, turma_id')
-                    .in('turma_id', turmaIdList)
+                if (turmaIdList.length > 0) {
+                    const { data: alunosData, error: alunosDataError } = await supabase
+                        .from('alunos')
+                        .select('id, turma_id')
+                        .in('turma_id', turmaIdList)
 
-                const { data: turmasNivel } = await supabase
-                    .from('turmas')
-                    .select('id, nivel_ensino, nome')
-                    .in('id', turmaIdList)
+                    const { data: turmasNivel } = await supabase
+                        .from('turmas')
+                        .select('id, nivel_ensino, nome')
+                        .in('id', turmaIdList)
 
-                const nivelByTurma = new Map(
-                    (turmasNivel || []).map(t => [t.id, t.nivel_ensino || t.nome || null])
-                )
-                const alunoTurma = new Map((alunosData || []).map(a => [a.id, a.turma_id]))
+                    const nivelByTurma = new Map(
+                        (turmasNivel || []).map((t) => [t.id, t.nivel_ensino || t.nome || null]),
+                    )
+                    const alunoTurma = new Map((alunosData || []).map((a) => [a.id, a.turma_id]))
 
-                if (!alunosDataError && alunosData && alunosData.length > 0) {
-                    const alunoIds = alunosData.map(a => a.id)
+                    if (!alunosDataError && alunosData && alunosData.length > 0) {
+                        const alunoIds = alunosData.map((a) => a.id)
 
-                    // Get componentes_avaliacao that represent final grades (MF = Média Final or NF = Nota Final)
-                    const { data: componentesMF, error: componentesMFError } = await supabase
-                        .from('componentes_avaliacao')
-                        .select('id, disciplina_id, codigo_componente')
-                        .in('codigo_componente', ['MF', 'NF', 'MT', 'CF'])
+                        const { data: componentesMF, error: componentesMFError } = await supabase
+                            .from('componentes_avaliacao')
+                            .select('id, disciplina_id, codigo_componente')
+                            .in('codigo_componente', ['MF', 'NF', 'MT', 'CF'])
 
-                    if (!componentesMFError && componentesMF && componentesMF.length > 0) {
-                        const componenteMFIds = componentesMF.map(c => c.id)
+                        if (!componentesMFError && componentesMF && componentesMF.length > 0) {
+                            const componenteMFIds = componentesMF.map((c) => c.id)
 
-                        // Get notas for final grade components
-                        const { data: notasData, error: notasError } = await supabase
-                            .from('notas')
-                            .select('aluno_id, componente_id, valor')
-                            .in('aluno_id', alunoIds)
-                            .in('componente_id', componenteMFIds)
+                            const { data: notasData, error: notasError } = await supabase
+                                .from('notas')
+                                .select('aluno_id, componente_id, valor')
+                                .in('aluno_id', alunoIds)
+                                .in('componente_id', componenteMFIds)
 
-                        if (!notasError && notasData && notasData.length > 0) {
-                            // Calculate average grade per student (across all disciplines)
-                            const notasPorAluno: Record<string, number[]> = {}
+                            if (!notasError && notasData && notasData.length > 0) {
+                                const notasPorAluno: Record<string, number[]> = {}
 
-                            notasData.forEach(nota => {
-                                if (nota.valor !== null && nota.valor !== undefined) {
-                                    if (!notasPorAluno[nota.aluno_id]) {
-                                        notasPorAluno[nota.aluno_id] = []
+                                notasData.forEach((nota) => {
+                                    if (nota.valor !== null && nota.valor !== undefined) {
+                                        if (!notasPorAluno[nota.aluno_id]) {
+                                            notasPorAluno[nota.aluno_id] = []
+                                        }
+                                        notasPorAluno[nota.aluno_id].push(nota.valor)
                                     }
-                                    notasPorAluno[nota.aluno_id].push(nota.valor)
-                                }
-                            })
+                                })
 
-                            // Calculate media for each student and overall statistics
-                            const mediasAlunos: number[] = []
-                            let alunosAprovados = 0
-                            let totalAlunosComNotas = 0
+                                const mediasAlunos: number[] = []
+                                let alunosAprovados = 0
+                                let totalAlunosComNotas = 0
 
-                            Object.entries(notasPorAluno).forEach(([alunoId, notas]) => {
-                                if (notas.length > 0) {
-                                    const mediaAluno = notas.reduce((sum, n) => sum + n, 0) / notas.length
-                                    mediasAlunos.push(mediaAluno)
-                                    totalAlunosComNotas++
+                                Object.entries(notasPorAluno).forEach(([alunoId, notas]) => {
+                                    if (notas.length > 0) {
+                                        const mediaAluno =
+                                            notas.reduce((sum, n) => sum + n, 0) / notas.length
+                                        mediasAlunos.push(mediaAluno)
+                                        totalAlunosComNotas++
 
-                                    const nivel = nivelByTurma.get(alunoTurma.get(alunoId) || '') || null
-                                    if (mediaAluno >= getApprovalThreshold(nivel)) {
-                                        alunosAprovados++
+                                        const nivel =
+                                            nivelByTurma.get(alunoTurma.get(alunoId) || '') || null
+                                        if (mediaAluno >= getApprovalThreshold(nivel)) {
+                                            alunosAprovados++
+                                        }
                                     }
-                                }
-                            })
+                                })
 
-                            // Calculate overall average
-                            if (mediasAlunos.length > 0) {
-                                mediaGeral = mediasAlunos.reduce((sum, m) => sum + m, 0) / mediasAlunos.length
-                                taxaAprovacao = (alunosAprovados / totalAlunosComNotas) * 100
+                                if (mediasAlunos.length > 0) {
+                                    mediaGeral =
+                                        mediasAlunos.reduce((sum, m) => sum + m, 0) /
+                                        mediasAlunos.length
+                                    taxaAprovacao =
+                                        (alunosAprovados / totalAlunosComNotas) * 100
+                                }
                             }
-
-                            console.log('Dashboard: Grade statistics calculated:', {
-                                mediasAlunos: mediasAlunos.length,
-                                mediaGeral,
-                                alunosAprovados,
-                                totalAlunosComNotas,
-                                taxaAprovacao
-                            })
                         }
                     }
                 }
-            }
 
-            // Calculate media for each recent class
-            const classesWithCount = await Promise.all(
-                (turmasData || []).map(async (turma) => {
-                    let mediaTurma = 0
+                const classesWithCount = await Promise.all(
+                    (turmasData || []).map(async (turma) => {
+                        let mediaTurma = 0
 
-                    // Get alunos for this turma
-                    const { data: alunosTurma } = await supabase
-                        .from('alunos')
-                        .select('id')
-                        .eq('turma_id', turma.id)
-
-                    if (alunosTurma && alunosTurma.length > 0) {
-                        const alunoIdsTurma = alunosTurma.map(a => a.id)
-
-                        // Get componentes MF
-                        const { data: componentesMF } = await supabase
-                            .from('componentes_avaliacao')
+                        const { data: alunosTurma } = await supabase
+                            .from('alunos')
                             .select('id')
-                            .in('codigo_componente', ['MF', 'NF', 'MT', 'CF'])
+                            .eq('turma_id', turma.id)
 
-                        if (componentesMF && componentesMF.length > 0) {
-                            const componenteMFIds = componentesMF.map(c => c.id)
+                        if (alunosTurma && alunosTurma.length > 0) {
+                            const alunoIdsTurma = alunosTurma.map((a) => a.id)
 
-                            // Get notas
-                            const { data: notasTurma } = await supabase
-                                .from('notas')
-                                .select('valor')
-                                .in('aluno_id', alunoIdsTurma)
-                                .in('componente_id', componenteMFIds)
+                            const { data: componentesMF } = await supabase
+                                .from('componentes_avaliacao')
+                                .select('id')
+                                .in('codigo_componente', ['MF', 'NF', 'MT', 'CF'])
 
-                            if (notasTurma && notasTurma.length > 0) {
-                                const notasValidas = notasTurma.filter(n => n.valor !== null && n.valor !== undefined)
-                                if (notasValidas.length > 0) {
-                                    mediaTurma = notasValidas.reduce((sum, n) => sum + n.valor, 0) / notasValidas.length
+                            if (componentesMF && componentesMF.length > 0) {
+                                const componenteMFIds = componentesMF.map((c) => c.id)
+
+                                const { data: notasTurma } = await supabase
+                                    .from('notas')
+                                    .select('valor')
+                                    .in('aluno_id', alunoIdsTurma)
+                                    .in('componente_id', componenteMFIds)
+
+                                if (notasTurma && notasTurma.length > 0) {
+                                    const notasValidas = notasTurma.filter(
+                                        (n) => n.valor !== null && n.valor !== undefined,
+                                    )
+                                    if (notasValidas.length > 0) {
+                                        mediaTurma =
+                                            notasValidas.reduce((sum, n) => sum + n.valor, 0) /
+                                            notasValidas.length
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    return {
-                        id: turma.id,
-                        nome: turma.nome,
-                        total_alunos: turma.alunos?.[0]?.count || 0,
-                        media: mediaTurma,
-                        nivel_ensino: turma.nivel_ensino,
-                    }
+                        return {
+                            id: turma.id,
+                            nome: turma.nome,
+                            total_alunos: turma.alunos?.[0]?.count || 0,
+                            media: mediaTurma,
+                            nivel_ensino: turma.nivel_ensino,
+                        }
+                    }),
+                )
+
+                setStats({
+                    totalTurmas: turmasCount || 0,
+                    totalAlunos: alunosCount,
+                    mediaGeral: Math.round(mediaGeral * 10) / 10,
+                    taxaAprovacao: Math.round(taxaAprovacao),
                 })
-            )
 
-            setStats({
-                totalTurmas: turmasCount || 0,
-                totalAlunos: alunosCount,
-                mediaGeral: Math.round(mediaGeral * 10) / 10, // Round to 1 decimal
-                taxaAprovacao: Math.round(taxaAprovacao), // Round to whole number
-            })
-
-            setRecentClasses(classesWithCount)
-            console.log('Dashboard: Data loaded successfully', { turmasCount, alunosCount, classesWithCount, mediaGeral, taxaAprovacao })
+                setRecentClasses(classesWithCount)
+            } catch (onlineErr) {
+                if (isNetworkFetchError(onlineErr)) {
+                    await applyLocalDashboard(escolaId)
+                    return
+                }
+                throw onlineErr
+            }
         } catch (err) {
             console.error('Dashboard: Caught error:', err)
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar dados'

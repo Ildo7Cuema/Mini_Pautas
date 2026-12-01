@@ -5,11 +5,14 @@
  */
 
 import { supabase } from '../lib/supabaseClient'
-import { getConnectivitySnapshot } from './connectivity'
+import { getConnectivitySnapshot, isNetworkError, refreshConnectivity } from './connectivity'
 import { enqueueOperation } from './outbox'
 import { getEntity, putEntities } from './entityStore'
-import { getSyncState, syncNow } from './syncEngine'
+import { offlineDb } from './db'
+import { refreshSyncState, syncNow } from './syncEngine'
 import { assertManualFinanceAllowed } from './financePolicy'
+import { isOfflineCrudTable, type OfflineCrudTable } from './offlinePolicy'
+import { notaMirrorId } from './conflicts'
 import type { MetodoPagamentoPropina, PagamentoPropina, RegistarPagamentoRequest } from '../types'
 
 export type MutationResult = {
@@ -21,9 +24,13 @@ export type MutationResult = {
 async function requireSessionUserId(): Promise<string> {
     const { data: { session } } = await supabase.auth.getSession()
     if (session?.user?.id) return session.user.id
-    const { data: { user } } = await supabase.auth.getUser()
-    if (user?.id) return user.id
-    throw new Error('Utilizador não autenticado')
+    try {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (user?.id) return user.id
+    } catch {
+        // getUser may fail offline — session above is preferred
+    }
+    throw new Error('Utilizador não autenticado (sessão necessária para guardar offline)')
 }
 
 function canReachServer(): boolean {
@@ -42,7 +49,29 @@ export type NotaUpsertRow = {
 }
 
 /**
+ * Prefer existing mirror id (server UUID from pull) so offline edits update the same row.
+ */
+async function resolveNotaMirrorIds(
+    escolaId: string,
+    rows: NotaUpsertRow[],
+): Promise<Array<{ row: NotaUpsertRow; id: string }>> {
+    const locals = await offlineDb.entities.where('[escolaId+table]').equals([escolaId, 'notas']).toArray()
+    return rows.map((row) => {
+        const match = locals.find((local) => {
+            const d = local.data || {}
+            return (
+                String(d.aluno_id || '') === String(row.aluno_id) &&
+                String(d.componente_id || '') === String(row.componente_id) &&
+                Number(d.trimestre) === Number(row.trimestre)
+            )
+        })
+        return { row, id: match?.id || notaMirrorId(row) }
+    })
+}
+
+/**
  * Save grades: online upsert, or queue offline with local mirror.
+ * Network failures while "online" fall back to the outbox (never lose the lançamento).
  */
 export async function saveNotasMutation(input: {
     escolaId: string
@@ -52,24 +81,32 @@ export async function saveNotasMutation(input: {
     if (!escolaId) throw new Error('escolaId em falta')
     if (!rows.length) throw new Error('Nenhuma nota para guardar')
 
+    await refreshConnectivity()
+
+    const resolved = await resolveNotaMirrorIds(escolaId, rows)
+    const mirrorRows = resolved.map(({ row, id }) => ({
+        id,
+        data: row as unknown as Record<string, unknown>,
+        updatedAt: row.data_lancamento,
+    }))
+
     if (canReachServer()) {
-        const { error } = await supabase.from('notas').upsert(rows, {
-            onConflict: 'aluno_id,componente_id,trimestre',
-            ignoreDuplicates: false,
-        })
-        if (error) throw error
-
-        await putEntities(
-            escolaId,
-            'notas',
-            rows.map((r) => ({
-                id: `${r.aluno_id}_${r.componente_id}_${r.trimestre}`,
-                data: r as unknown as Record<string, unknown>,
-                updatedAt: r.data_lancamento,
-            })),
-        )
-
-        return { offline: false, message: `${rows.length} nota(s) guardada(s) no servidor` }
+        try {
+            const { error } = await supabase.from('notas').upsert(rows, {
+                onConflict: 'aluno_id,componente_id,trimestre',
+                ignoreDuplicates: false,
+            })
+            if (error) {
+                if (!isNetworkError(error)) throw error
+                // fall through to offline queue
+            } else {
+                await putEntities(escolaId, 'notas', mirrorRows)
+                return { offline: false, message: `${rows.length} nota(s) guardada(s) no servidor` }
+            }
+        } catch (err) {
+            if (!isNetworkError(err)) throw err
+            // fall through to offline queue
+        }
     }
 
     const userId = await requireSessionUserId()
@@ -84,15 +121,15 @@ export async function saveNotasMutation(input: {
     await putEntities(
         escolaId,
         'notas',
-        rows.map((r) => ({
-            id: `${r.aluno_id}_${r.componente_id}_${r.trimestre}`,
-            data: { ...r, _pending_sync: true },
-            updatedAt: r.data_lancamento,
+        resolved.map(({ row, id }) => ({
+            id,
+            data: { ...row, _pending_sync: true },
+            updatedAt: row.data_lancamento,
+            syncStatus: 'pending' as const,
         })),
     )
 
-    // Best-effort: if connectivity returns while UI is open, sync starts via monitor
-    void getSyncState()
+    await refreshSyncState()
 
     return {
         offline: true,
@@ -316,5 +353,137 @@ export async function registarPagamentoMutation(
         pagamento,
         message:
             'Pagamento guardado neste dispositivo. O recibo definitivo (AGT) será emitido na sincronização.',
+    }
+}
+
+function newClientId(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID()
+    }
+    return `ent_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+}
+
+/**
+ * Generic school-domain CRUD: online write + mirror, or local mirror + outbox.
+ * Supported tables: see OFFLINE_CRUD_TABLES in offlinePolicy.
+ */
+export async function mutateEntity(input: {
+    escolaId: string
+    table: OfflineCrudTable | string
+    operation: 'insert' | 'update' | 'delete'
+    /** Required for update/delete; for insert generated if omitted */
+    entityId?: string
+    /** Full row for insert, or fields for update */
+    data?: Record<string, unknown>
+    /** Prefer calling this when online for table-specific validation */
+    onlineWrite?: () => Promise<{ id?: string } | void>
+}): Promise<MutationResult & { entityId: string }> {
+    const { escolaId, table, operation, data } = input
+    if (!escolaId) throw new Error('escolaId em falta')
+    if (!isOfflineCrudTable(table)) {
+        throw new Error(`Tabela não suportada offline: ${table}`)
+    }
+
+    await refreshConnectivity()
+    const entityId = input.entityId || (operation === 'insert' ? newClientId() : '')
+    if (!entityId) throw new Error('entityId em falta')
+
+    if (canReachServer()) {
+        try {
+            if (input.onlineWrite) {
+                const result = await input.onlineWrite()
+                const id = (result && 'id' in result && result.id) || entityId
+                if (operation === 'delete') {
+                    await offlineDb.entities.delete(`${table}:${id}`)
+                } else if (data) {
+                    const existing =
+                        (await getEntity<Record<string, unknown>>(table, String(id))) || {}
+                    await putEntities(escolaId, table, [
+                        {
+                            id: String(id),
+                            data: { ...existing, ...data, id: String(id) },
+                        },
+                    ])
+                }
+                return {
+                    offline: false,
+                    entityId: String(id),
+                    message: 'Alteração guardada no servidor',
+                }
+            }
+
+            if (operation === 'insert') {
+                const row = { ...data, id: entityId }
+                const { error } = await supabase.from(table).insert(row)
+                if (error) throw error
+                await putEntities(escolaId, table, [{ id: entityId, data: row as Record<string, unknown> }])
+            } else if (operation === 'update') {
+                const { error } = await supabase.from(table).update(data || {}).eq('id', entityId)
+                if (error) throw error
+                const existing = (await getEntity<Record<string, unknown>>(table, entityId)) || {}
+                await putEntities(escolaId, table, [
+                    { id: entityId, data: { ...existing, ...(data || {}), id: entityId } },
+                ])
+            } else {
+                const { error } = await supabase.from(table).delete().eq('id', entityId)
+                if (error) throw error
+                await offlineDb.entities.delete(`${table}:${entityId}`)
+            }
+            return { offline: false, entityId, message: 'Alteração guardada no servidor' }
+        } catch (err) {
+            if (!isNetworkError(err)) throw err
+            // fall through to offline queue
+        }
+    }
+
+    const userId = await requireSessionUserId()
+    const op = await enqueueOperation({
+        userId,
+        escolaId,
+        entity: table,
+        operation,
+        entityId,
+        payload:
+            operation === 'insert'
+                ? { row: { ...(data || {}), id: entityId } }
+                : operation === 'update'
+                  ? { patch: data || {} }
+                  : { soft: true },
+    })
+
+    if (operation === 'delete') {
+        const existing = (await getEntity<Record<string, unknown>>(table, entityId)) || { id: entityId }
+        // Soft-hide locally until sync confirms hard delete / soft flag
+        await putEntities(escolaId, table, [
+            {
+                id: entityId,
+                data: { ...existing, id: entityId, ativo: false, _pending_sync: true, _deleted: true },
+                syncStatus: 'pending',
+            },
+        ])
+    } else {
+        const existing = (await getEntity<Record<string, unknown>>(table, entityId)) || {}
+        await putEntities(escolaId, table, [
+            {
+                id: entityId,
+                data: {
+                    ...existing,
+                    ...(data || {}),
+                    id: entityId,
+                    _pending_sync: true,
+                },
+                syncStatus: 'pending',
+            },
+        ])
+    }
+
+    await refreshSyncState()
+
+    return {
+        offline: true,
+        operationId: op.id,
+        entityId,
+        message:
+            'Alteração guardada neste dispositivo. Será sincronizada automaticamente quando houver Internet.',
     }
 }

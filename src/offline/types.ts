@@ -85,6 +85,20 @@ export interface OfflineAuthSnapshotRecord {
     snapshot: Record<string, unknown>
 }
 
+/** Live progress for download / sync UI (panel progress bar). */
+export interface SyncProgress {
+    /** What the user triggered / what is running */
+    phase: 'download' | 'sync' | 'idle'
+    /** Human-readable step, e.g. "A descarregar turmas…" */
+    label: string
+    /** 0-based completed steps (or ops) */
+    current: number
+    /** Total steps / ops for this run */
+    total: number
+    /** 0–100 */
+    percent: number
+}
+
 export interface SyncEngineState {
     status: ConnectivityStatus
     pendingCount: number
@@ -96,10 +110,12 @@ export interface SyncEngineState {
     isSyncing: boolean
     browserOnline: boolean
     serverReachable: boolean
+    progress: SyncProgress | null
 }
 
 export const OFFLINE_META_KEYS = {
     lastSyncAt: 'lastSyncAt',
     lastPullWatermark: 'lastPullWatermark',
     syncError: 'lastSyncError',
+    lastEscolaId: 'lastEscolaId',
 } as const

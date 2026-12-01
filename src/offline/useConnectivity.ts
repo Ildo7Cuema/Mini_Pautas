@@ -1,19 +1,45 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
     getConnectivitySnapshot,
+    refreshConnectivity,
     startConnectivityMonitor,
     subscribeConnectivity,
     type ProbeResult,
 } from './connectivity'
-import { getSyncState, subscribeSyncState, syncNow } from './syncEngine'
+import {
+    ensureOfflineCatalog,
+    getLocalCatalogStats,
+    getSyncState,
+    subscribeSyncState,
+    syncNow,
+} from './syncEngine'
 import { listRecentSyncLog } from './outbox'
-import type { SyncEngineState, SyncLogEntry } from './types'
+import { setMeta } from './db'
+import { OFFLINE_META_KEYS, type SyncEngineState, type SyncLogEntry } from './types'
 
 export function useConnectivity(options?: { escolaId?: string | null }) {
     const escolaId = options?.escolaId || undefined
     const [probe, setProbe] = useState<ProbeResult>(() => getConnectivitySnapshot())
     const [syncState, setSyncState] = useState<SyncEngineState | null>(null)
     const [history, setHistory] = useState<SyncLogEntry[]>([])
+    const [catalogStats, setCatalogStats] = useState({
+        alunos: 0,
+        professores: 0,
+        turmas: 0,
+        disciplinas: 0,
+        notas: 0,
+        total: 0,
+    })
+    const lastPulledEscola = useRef<string | null>(null)
+    const pullInFlight = useRef(false)
+
+    const refreshCatalogStats = async (id?: string | null) => {
+        if (!id) {
+            setCatalogStats({ alunos: 0, professores: 0, turmas: 0, disciplinas: 0, notas: 0, total: 0 })
+            return
+        }
+        setCatalogStats(await getLocalCatalogStats(id))
+    }
 
     useEffect(() => {
         const stopMonitor = startConnectivityMonitor()
@@ -21,6 +47,7 @@ export function useConnectivity(options?: { escolaId?: string | null }) {
         const unsubSync = subscribeSyncState(setSyncState)
         void getSyncState().then(setSyncState)
         void listRecentSyncLog(15).then(setHistory)
+        void refreshConnectivity()
 
         return () => {
             stopMonitor()
@@ -29,26 +56,86 @@ export function useConnectivity(options?: { escolaId?: string | null }) {
         }
     }, [])
 
-    // Auto push+pull when server becomes reachable (and whenever escolaId becomes known)
+    // Remember escola for sync engine fallback (when a drain starts without options.escolaId)
     useEffect(() => {
-        if (probe.browserOnline && probe.serverReachable) {
-            void syncNow({ reason: 'auto', escolaId }).then(async (state) => {
-                setSyncState(state)
-                setHistory(await listRecentSyncLog(15))
-            })
-        } else {
-            void getSyncState().then(setSyncState)
+        if (!escolaId) return
+        void setMeta(OFFLINE_META_KEYS.lastEscolaId, escolaId)
+        void refreshCatalogStats(escolaId)
+    }, [escolaId])
+
+    // Single coordinated pull+sync when online + escola known
+    useEffect(() => {
+        if (!escolaId) return
+        if (!(probe.browserOnline && probe.serverReachable)) return
+        if (pullInFlight.current) return
+
+        const needsCatalog = lastPulledEscola.current !== escolaId
+        pullInFlight.current = true
+
+        const run = async () => {
+            try {
+                if (needsCatalog) {
+                    const state = await ensureOfflineCatalog(escolaId)
+                    setSyncState(state)
+                    setHistory(await listRecentSyncLog(15))
+                    await refreshCatalogStats(escolaId)
+                    const stats = await getLocalCatalogStats(escolaId)
+                    if (!state.lastError || stats.total > 0) {
+                        lastPulledEscola.current = escolaId
+                    }
+                } else {
+                    const state = await syncNow({ reason: 'auto', escolaId })
+                    setSyncState(state)
+                    setHistory(await listRecentSyncLog(15))
+                    await refreshCatalogStats(escolaId)
+                }
+            } finally {
+                pullInFlight.current = false
+            }
         }
-    }, [probe.browserOnline, probe.serverReachable, escolaId])
+
+        void run()
+    }, [escolaId, probe.browserOnline, probe.serverReachable])
 
     const refreshHistory = async () => {
         setHistory(await listRecentSyncLog(15))
+        await refreshCatalogStats(escolaId)
     }
 
     const manualSync = async () => {
-        const state = await syncNow({ reason: 'manual', escolaId })
-        setSyncState(state)
+        await refreshConnectivity()
+        await (escolaId
+            ? syncNow({ reason: 'manual', escolaId })
+            : syncNow({ reason: 'manual' }))
+        // Always re-read after engine finally clears progress/isSyncing
+        const state = await getSyncState()
+        setSyncState({ ...state, isSyncing: false, progress: null })
         await refreshHistory()
+        return state
+    }
+
+    const downloadCatalog = async () => {
+        if (!escolaId) {
+            const state = await getSyncState()
+            const next = {
+                ...state,
+                status: 'ERROR' as const,
+                lastError: 'Faça login numa escola para descarregar dados offline',
+                isSyncing: false,
+                progress: null,
+            }
+            setSyncState(next)
+            return next
+        }
+        lastPulledEscola.current = null
+        await ensureOfflineCatalog(escolaId)
+        const state = await getSyncState()
+        setSyncState({ ...state, isSyncing: false, progress: null })
+        await refreshHistory()
+        const stats = await getLocalCatalogStats(escolaId)
+        if (!state.lastError || stats.total > 0) {
+            lastPulledEscola.current = escolaId
+        }
         return state
     }
 
@@ -56,7 +143,9 @@ export function useConnectivity(options?: { escolaId?: string | null }) {
         probe,
         syncState,
         history,
+        catalogStats,
         manualSync,
+        downloadCatalog,
         refreshHistory,
         escolaId: escolaId || null,
         isOffline: !probe.browserOnline || !probe.serverReachable,

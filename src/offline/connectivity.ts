@@ -25,7 +25,7 @@ let lastResult: ProbeResult = {
 const listeners = new Set<Listener>()
 let started = false
 let probeTimer: ReturnType<typeof setInterval> | null = null
-let probing = false
+let probePromise: Promise<ProbeResult> | null = null
 
 function notify() {
     for (const listener of listeners) {
@@ -49,35 +49,72 @@ export function subscribeConnectivity(listener: Listener): () => void {
     }
 }
 
+function isNetworkFailureMessage(message: string | undefined): boolean {
+    if (!message) return false
+    return /failed to fetch|networkerror|load failed|aborted|timeout|network request failed|err_internet_disconnected|networkerror when attempting to fetch/i.test(
+        message,
+    )
+}
+
+/** True when an error (Error, Postgrest error, string) looks like a network failure. */
+export function isNetworkError(err: unknown): boolean {
+    if (!err) return false
+    if (typeof err === 'string') return isNetworkFailureMessage(err)
+    if (err instanceof Error) return isNetworkFailureMessage(err.message)
+    if (typeof err === 'object' && err !== null && 'message' in err) {
+        return isNetworkFailureMessage(String((err as { message?: unknown }).message || ''))
+    }
+    return false
+}
+
 /**
- * Lightweight reachability check against Supabase Auth health endpoint.
- * Does not require a logged-in user and never caches the response.
+ * Real reachability check against Supabase.
+ * Prefer REST via supabase-js (CORS-safe). Fallback to Auth health URL.
  */
 export async function probeSupabaseReachability(): Promise<boolean> {
     const baseUrl = import.meta.env.VITE_SUPABASE_URL
-    if (!baseUrl) return false
+    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+    if (!baseUrl || !anonKey) return false
 
+    // 1) supabase-js query — works with project CORS; RLS errors still prove reachability
+    try {
+        const { error } = await supabase.from('escolas').select('id').limit(1)
+        if (error && isNetworkFailureMessage(error.message)) {
+            // fall through to raw fetch
+        } else {
+            return true
+        }
+    } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        if (!isNetworkFailureMessage(msg)) {
+            // Unexpected non-network error from client still means we talked to something
+            return true
+        }
+    }
+
+    // 2) Raw REST HEAD/GET fallback
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
-
     try {
-        const res = await fetch(`${baseUrl}/auth/v1/health`, {
-            method: 'GET',
+        const res = await fetch(`${baseUrl}/rest/v1/`, {
+            method: 'HEAD',
             signal: controller.signal,
             cache: 'no-store',
             headers: {
-                apikey: import.meta.env.VITE_SUPABASE_ANON_KEY || '',
+                apikey: anonKey,
+                Authorization: `Bearer ${anonKey}`,
             },
         })
-        // 2xx or even 401/404 still prove the host is reachable
         return res.status > 0
     } catch {
-        // Fallback: try a tiny authenticated-safe call if session exists
         try {
-            const { error } = await supabase.auth.getSession()
-            // getSession may succeed from local storage while offline — do not treat as reachability
-            void error
-            return false
+            const res = await fetch(`${baseUrl}/auth/v1/health`, {
+                method: 'GET',
+                signal: controller.signal,
+                cache: 'no-store',
+                headers: { apikey: anonKey },
+            })
+            return res.status > 0
         } catch {
             return false
         }
@@ -87,9 +124,9 @@ export async function probeSupabaseReachability(): Promise<boolean> {
 }
 
 export async function refreshConnectivity(): Promise<ProbeResult> {
-    if (probing) return lastResult
-    probing = true
-    try {
+    if (probePromise) return probePromise
+
+    probePromise = (async () => {
         const browserOnline = typeof navigator !== 'undefined' ? navigator.onLine : true
         let serverReachable = false
         if (browserOnline) {
@@ -102,9 +139,11 @@ export async function refreshConnectivity(): Promise<ProbeResult> {
         }
         notify()
         return lastResult
-    } finally {
-        probing = false
-    }
+    })().finally(() => {
+        probePromise = null
+    })
+
+    return probePromise
 }
 
 function onBrowserOnline() {

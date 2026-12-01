@@ -105,12 +105,19 @@ export async function mergeCriticalTable(input: {
     table: 'notas' | 'alunos'
     remoteRows: Array<{ id: string; data: Record<string, unknown>; updatedAt?: string }>
     compareFields: string[]
+    /**
+     * When false, only upsert remote rows — never delete local rows missing from remote.
+     * Use false for partial mirrors (single turma / trimestre) so we don't wipe the catalog.
+     */
+    pruneMissing?: boolean
 }): Promise<{ merged: number; conflicts: number }> {
-    const { escolaId, table, remoteRows, compareFields } = input
+    const { escolaId, table, remoteRows, compareFields, pruneMissing = true } = input
     let merged = 0
     let conflicts = 0
     const remoteIds = new Set(remoteRows.map((r) => r.id))
 
+    // Bulk upsert in batches for performance on large nota catalogs
+    const nonPending: typeof remoteRows = []
     for (const remote of remoteRows) {
         const localRec = await offlineDb.entities.get(entityKey(table, remote.id))
         const localData = localRec?.data
@@ -121,20 +128,17 @@ export async function mergeCriticalTable(input: {
             Boolean(localData && localData._pending_sync)
 
         if (!localData || !pending) {
-            await putEntities(escolaId, table, [remote])
+            nonPending.push(remote)
             merged += 1
             continue
         }
 
         if (!valuesConflict(localData, remote.data, compareFields)) {
-            // Same values — accept server copy, clear pending
-            await putEntities(escolaId, table, [
-                {
-                    id: remote.id,
-                    data: { ...remote.data },
-                    updatedAt: remote.updatedAt,
-                },
-            ])
+            nonPending.push({
+                id: remote.id,
+                data: { ...remote.data },
+                updatedAt: remote.updatedAt,
+            })
             merged += 1
             continue
         }
@@ -153,14 +157,21 @@ export async function mergeCriticalTable(input: {
         conflicts += 1
     }
 
-    // Drop stale local rows that are not pending/conflict and no longer on server
-    const locals = await offlineDb.entities.where('[escolaId+table]').equals([escolaId, table]).toArray()
-    for (const local of locals) {
-        if (remoteIds.has(local.id)) continue
-        if (local.syncStatus === 'pending' || local.syncStatus === 'conflict' || local.data?._pending_sync) {
-            continue
+    const BATCH = 500
+    for (let i = 0; i < nonPending.length; i += BATCH) {
+        await putEntities(escolaId, table, nonPending.slice(i, i + BATCH))
+    }
+
+    // Drop stale local rows only after a complete remote snapshot
+    if (pruneMissing) {
+        const locals = await offlineDb.entities.where('[escolaId+table]').equals([escolaId, table]).toArray()
+        for (const local of locals) {
+            if (remoteIds.has(local.id)) continue
+            if (local.syncStatus === 'pending' || local.syncStatus === 'conflict' || local.data?._pending_sync) {
+                continue
+            }
+            await offlineDb.entities.delete(local.key)
         }
-        await offlineDb.entities.delete(local.key)
     }
 
     return { merged, conflicts }

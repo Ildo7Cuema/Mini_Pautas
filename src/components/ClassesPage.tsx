@@ -19,6 +19,9 @@ import { useAuth } from '../contexts/AuthContext'
 import type { DisciplinaTemplate } from '../types'
 import { HeaderConfig, loadHeaderConfig } from '../utils/headerConfigUtils'
 import { generateTurmasListasPDF } from '../utils/turmaListasPdf'
+import { listEntities, mutateEntity, readThroughList } from '../offline'
+import type { ReadSource } from '../offline/readThrough'
+import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
 
 interface Turma {
     id: string
@@ -41,7 +44,9 @@ interface ClassesPageProps {
 
 export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuery = '' }) => {
     const { isProfessor, isEscola, escolaProfile, professorProfile, secretarioProfile } = useAuth()
+    const { isOffline, blockWrite } = useOfflineWriteGuard()
     const [turmas, setTurmas] = useState<Turma[]>([])
+    const [dataSource, setDataSource] = useState<ReadSource | null>(null)
     const [loading, setLoading] = useState(true)
     const [showModal, setShowModal] = useState(false)
     const [showConfirmDelete, setShowConfirmDelete] = useState(false)
@@ -139,15 +144,21 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
         if (!escolaProfile?.id) return
         try {
             setLoadingProfessores(true)
-            const { data, error } = await supabase
-                .from('professores')
-                .select('id, nome_completo, especialidade')
-                .eq('escola_id', escolaProfile.id)
-                .eq('ativo', true)
-                .order('nome_completo')
-
-            if (error) throw error
-            setProfessores(data || [])
+            const { data } = await readThroughList<ProfessorOption>({
+                escolaId: escolaProfile.id,
+                table: 'professores',
+                fetchOnline: async () => {
+                    const { data, error } = await supabase
+                        .from('professores')
+                        .select('id, nome_completo, especialidade')
+                        .eq('escola_id', escolaProfile.id)
+                        .eq('ativo', true)
+                        .order('nome_completo')
+                    if (error) throw error
+                    return (data || []) as ProfessorOption[]
+                },
+            })
+            setProfessores(data.filter((p) => p.id))
         } catch (err) {
             console.error('Erro ao carregar professores:', err)
         } finally {
@@ -160,15 +171,21 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
 
         try {
             setLoadingTemplates(true)
-            const { data, error } = await supabase
-                .from('disciplinas_template')
-                .select('*')
-                .eq('escola_id', escolaProfile.id)
-                .eq('classe', classe)
-                .order('ordem', { ascending: true })
-
-            if (error) throw error
-            setAvailableTemplates(data || [])
+            const { data } = await readThroughList<DisciplinaTemplate & { id: string; classe?: string }>({
+                escolaId: escolaProfile.id,
+                table: 'disciplinas_template',
+                fetchOnline: async () => {
+                    const { data, error } = await supabase
+                        .from('disciplinas_template')
+                        .select('*')
+                        .eq('escola_id', escolaProfile.id)
+                        .eq('classe', classe)
+                        .order('ordem', { ascending: true })
+                    if (error) throw error
+                    return (data || []) as Array<DisciplinaTemplate & { id: string; classe?: string }>
+                },
+            })
+            setAvailableTemplates(data.filter((t) => !t.classe || t.classe === classe))
         } catch (err) {
             console.error('Erro ao carregar templates:', err)
             setAvailableTemplates([])
@@ -180,31 +197,66 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
     const loadTurmas = async () => {
         try {
             setLoading(true)
-            setError(null) // Clear any previous errors
-            const { data, error } = await supabase
-                .from('turmas')
-                .select(`
+            setError(null)
+            const escolaId =
+                escolaProfile?.id || professorProfile?.escola_id || secretarioProfile?.escola_id || ''
+            if (!escolaId) {
+                setTurmas([])
+                return
+            }
+
+            const { data, source } = await readThroughList<
+                Turma & { alunos?: Array<{ count: number }>; created_at?: string }
+            >({
+                escolaId,
+                table: 'turmas',
+                fetchOnline: async () => {
+                    const { data, error } = await supabase
+                        .from('turmas')
+                        .select(
+                            `
           id,
           nome,
           ano_lectivo,
           trimestre,
-          alunos(count)
-        `)
-                .order('created_at', { ascending: false })
+          alunos(count),
+          created_at
+        `,
+                        )
+                        .order('created_at', { ascending: false })
+                    if (error) throw error
+                    return (data || []) as Array<Turma & { alunos?: Array<{ count: number }>; created_at?: string }>
+                },
+            })
+            setDataSource(source)
 
-            if (error) throw error
+            let turmasWithCount = data.map((turma) => ({
+                id: turma.id,
+                nome: turma.nome,
+                ano_lectivo: turma.ano_lectivo,
+                trimestre: turma.trimestre,
+                total_alunos: turma.alunos?.[0]?.count || turma.total_alunos || 0,
+            }))
 
-            const turmasWithCount = data?.map(turma => ({
-                ...turma,
-                total_alunos: turma.alunos?.[0]?.count || 0
-            })) || []
+            if (source === 'local') {
+                const alunos = await listEntities<{ turma_id?: string }>(escolaId, 'alunos')
+                const counts = new Map<string, number>()
+                for (const a of alunos) {
+                    const tid = String(a.turma_id || '')
+                    if (!tid) continue
+                    counts.set(tid, (counts.get(tid) || 0) + 1)
+                }
+                turmasWithCount = turmasWithCount.map((t) => ({
+                    ...t,
+                    total_alunos: counts.get(t.id) || 0,
+                }))
+            }
 
             setTurmas(turmasWithCount)
-            // Successfully loaded - clear any previous errors
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar turmas'
             setError(translateError(errorMessage))
-            setTurmas([]) // Clear turmas on error
+            setTurmas([])
         } finally {
             setLoading(false)
         }
@@ -218,6 +270,46 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
         console.log('🔄 Iniciando criação de turma...', formData)
 
         try {
+            const escolaIdForMut =
+                escolaProfile?.id || professorProfile?.escola_id || secretarioProfile?.escola_id || ''
+
+            // Offline-first path for create/update (sync queue)
+            if (isOffline && escolaIdForMut) {
+                if (editMode && selectedTurmaId) {
+                    const result = await mutateEntity({
+                        escolaId: escolaIdForMut,
+                        table: 'turmas',
+                        operation: 'update',
+                        entityId: selectedTurmaId,
+                        data: {
+                            nome: formData.nome,
+                            ano_lectivo: formData.ano_lectivo,
+                            trimestre: formData.trimestre,
+                            nivel_ensino: formData.nivel_ensino,
+                        },
+                    })
+                    setSuccess(result.message)
+                } else {
+                    const result = await mutateEntity({
+                        escolaId: escolaIdForMut,
+                        table: 'turmas',
+                        operation: 'insert',
+                        data: {
+                            escola_id: escolaIdForMut,
+                            nome: formData.nome,
+                            ano_lectivo: formData.ano_lectivo,
+                            trimestre: formData.trimestre,
+                            nivel_ensino: formData.nivel_ensino,
+                            codigo_turma: formData.nome?.slice(0, 12) || 'TURMA',
+                        },
+                    })
+                    setSuccess(result.message)
+                }
+                setShowModal(false)
+                loadTurmas()
+                return
+            }
+
             if (editMode && selectedTurmaId) {
                 // Update existing turma
                 const { error: updateError } = await supabase
@@ -554,13 +646,26 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                     <Button
                         variant="primary"
                         icon={<Icons.UserPlus />}
-                        onClick={handleNewTurma}
+                        onClick={() => {
+                            const blocked = blockWrite('criar turmas')
+                            if (blocked) {
+                                setError(blocked)
+                                return
+                            }
+                            handleNewTurma()
+                        }}
                         className="w-full sm:w-auto btn-premium shadow-lg shadow-primary-500/20"
                     >
                         Nova Turma
                     </Button>
                 </div>
             </div>
+
+            <OfflineDataNotice
+                source={dataSource}
+                entityLabel="turmas"
+                emptyLocal={Boolean(dataSource === 'local' && turmas.length === 0)}
+            />
 
             {/* Messages */}
             {success && (

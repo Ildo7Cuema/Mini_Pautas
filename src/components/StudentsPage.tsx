@@ -19,7 +19,9 @@ import { FormModal } from './ui/FormModal'
 import { HeaderConfig, loadHeaderConfig, getOrgaoEducacao } from '../utils/headerConfigUtils'
 import { applyStandardPdfFooters } from '../utils/pdfFooter'
 import { useAuth } from '../contexts/AuthContext'
-import { readThroughList, updateAlunoMutation } from '../offline'
+import { mutateEntity, readThroughList, updateAlunoMutation } from '../offline'
+import type { ReadSource } from '../offline/readThrough'
+import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
@@ -119,10 +121,12 @@ interface StudentsPageProps {
 
 export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) => {
     const { escolaProfile, professorProfile, secretarioProfile } = useAuth()
+    const { isOffline, blockWrite, blockOnlineOnly } = useOfflineWriteGuard()
     const escolaId =
         escolaProfile?.id || professorProfile?.escola_id || secretarioProfile?.escola_id || ''
     const [alunos, setAlunos] = useState<Aluno[]>([])
     const [turmas, setTurmas] = useState<Turma[]>([])
+    const [dataSource, setDataSource] = useState<ReadSource | null>(null)
     const [loading, setLoading] = useState(true)
     const [showModal, setShowModal] = useState(false)
     const [showEditModal, setShowEditModal] = useState(false)
@@ -258,7 +262,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
             }
 
             // Always mirror the full school list; filter by turma only in the UI
-            const { data } = await readThroughList<Aluno>({
+            const { data, source } = await readThroughList<Aluno>({
                 escolaId,
                 table: 'alunos',
                 fetchOnline: async () => {
@@ -278,6 +282,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                 },
             })
 
+            setDataSource(source)
             setAlunos(
                 selectedTurma === 'all'
                     ? data
@@ -400,16 +405,28 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                 tipo_exame: formData.tipo_exame || null,
             }
 
-            // Insert the student record
-            const { error: insertError } = await supabase
-                .from('alunos')
-                .insert(dataToSubmit)
+            if (!escolaId) throw new Error('Escola não identificada')
 
-            if (insertError) throw insertError
+            const result = await mutateEntity({
+                escolaId,
+                table: 'alunos',
+                operation: 'insert',
+                data: dataToSubmit as Record<string, unknown>,
+                onlineWrite: async () => {
+                    const { data, error: insertError } = await supabase
+                        .from('alunos')
+                        .insert(dataToSubmit)
+                        .select('id')
+                        .single()
+                    if (insertError) throw insertError
+                    return { id: data?.id }
+                },
+            })
 
-            // Build success message
-            let successMsg = 'Aluno adicionado com sucesso!'
-            if (email_aluno || formData.email_encarregado) {
+            let successMsg = result.offline
+                ? 'Aluno guardado neste dispositivo. Será sincronizado quando houver Internet.'
+                : 'Aluno adicionado com sucesso!'
+            if (!result.offline && (email_aluno || formData.email_encarregado)) {
                 successMsg += ' Use os botões de convite para gerar links de acesso.'
             }
 
@@ -426,6 +443,12 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
 
     // Generate and copy student invite link
     const handleCopyStudentInvite = (aluno: Aluno) => {
+        const inviteBlocked = blockOnlineOnly('invite')
+        if (inviteBlocked) {
+            setError(inviteBlocked)
+            setTimeout(() => setError(null), 4000)
+            return
+        }
         // Note: Using email_encarregado as a fallback since email_aluno is not stored in DB
         // In a future update, we could add email_aluno to the alunos table
         if (!aluno.email_encarregado) {
@@ -448,6 +471,12 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
 
     // Generate and copy guardian invite link
     const handleCopyGuardianInvite = (aluno: Aluno) => {
+        const inviteBlocked = blockOnlineOnly('invite')
+        if (inviteBlocked) {
+            setError(inviteBlocked)
+            setTimeout(() => setError(null), 4000)
+            return
+        }
         if (!aluno.email_encarregado) {
             setError('Encarregado não possui email cadastrado. Edite o aluno na aba "Encarregado".')
             setTimeout(() => setError(null), 4000)
@@ -474,14 +503,23 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
         if (!alunoToDelete) return
 
         try {
-            const { error } = await supabase
-                .from('alunos')
-                .delete()
-                .eq('id', alunoToDelete)
+            if (!escolaId) throw new Error('Escola não identificada')
+            const result = await mutateEntity({
+                escolaId,
+                table: 'alunos',
+                operation: 'delete',
+                entityId: alunoToDelete,
+                onlineWrite: async () => {
+                    const { error } = await supabase.from('alunos').delete().eq('id', alunoToDelete)
+                    if (error) throw error
+                },
+            })
 
-            if (error) throw error
-
-            setSuccess('Aluno excluído com sucesso!')
+            setSuccess(
+                result.offline
+                    ? 'Aluno marcado para remoção neste dispositivo. Sincroniza quando houver Internet.'
+                    : 'Aluno excluído com sucesso!',
+            )
             setShowConfirmDelete(false)
             setAlunoToDelete(null)
             loadAlunos()
@@ -1412,12 +1450,20 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                 <Button
                     variant="primary"
                     icon={<Icons.UserPlus />}
-                    onClick={() => setShowModal(true)}
+                    onClick={() => {
+                        setShowModal(true)
+                    }}
                     className="w-full sm:w-auto"
                 >
                     Novo Aluno
                 </Button>
             </div>
+
+            <OfflineDataNotice
+                source={dataSource}
+                entityLabel="alunos"
+                emptyLocal={Boolean(dataSource === 'local' && alunos.length === 0)}
+            />
 
             {/* Messages */}
             {error && (

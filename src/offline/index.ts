@@ -7,7 +7,14 @@ export {
     computeBackoffMs,
     listRecentSyncLog,
 } from './outbox'
-export { syncNow, getSyncState, subscribeSyncState } from './syncEngine'
+export {
+    syncNow,
+    ensureOfflineCatalog,
+    getLocalCatalogStats,
+    getSyncState,
+    refreshSyncState,
+    subscribeSyncState,
+} from './syncEngine'
 export {
     writeOfflineAuthSnapshot,
     readOfflineAuthSnapshot,
@@ -21,12 +28,22 @@ export {
     probeSupabaseReachability,
     getConnectivitySnapshot,
     subscribeConnectivity,
+    isNetworkError,
 } from './connectivity'
 export { deriveConnectivityStatus } from './status'
 export { OfflineProvider, useOffline, useOfflineOptional } from './OfflineProvider'
 export { useConnectivity } from './useConnectivity'
 export { pullSchoolCatalog, getLastPullAt } from './pullSync'
 export { readThroughList } from './readThrough'
+export {
+    loadTurmaReportBundle,
+    loadReportNotasLocal,
+    loadReportAlunosLocal,
+    loadReportComponentesLocal,
+    ensureTurmaNotasMirrored,
+    reportsCanOnline,
+} from './reportReads'
+export { fetchAllPaged, fetchAllInChunks } from './supabasePaged'
 export {
     listEntities,
     putEntities,
@@ -40,7 +57,17 @@ export {
     updateAlunoMutation,
     confirmarMatriculaMutation,
     registarPagamentoMutation,
+    mutateEntity,
 } from './mutations'
+export {
+    assertOnlineOnly,
+    blockIfOfflineOnlineOnly,
+    blockFinanceWriteIfNeeded,
+    getOnlineOnlyMessage,
+    isOfflineCrudTable,
+    OFFLINE_CRUD_TABLES,
+} from './offlinePolicy'
+export type { OnlineOnlyKind, OfflineCrudTable } from './offlinePolicy'
 export type { MutationResult, NotaUpsertRow } from './mutations'
 export {
     listUnresolvedConflicts,

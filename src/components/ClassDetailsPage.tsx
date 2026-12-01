@@ -16,6 +16,9 @@ import { translateError } from '../utils/translations'
 import { StudentFormModal, StudentFormData, initialStudentFormData } from './StudentFormModal'
 import { DisciplinesManagement } from './DisciplinesManagement'
 import { useAuth } from '../contexts/AuthContext'
+import { getEntity, listEntities, readThroughList } from '../offline'
+import type { ReadSource } from '../offline/readThrough'
+import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { HeaderConfig, loadHeaderConfig, getOrgaoEducacao } from '../utils/headerConfigUtils'
@@ -69,6 +72,8 @@ interface Aluno {
 }
 
 export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onNavigate }) => {
+    const { blockWrite } = useOfflineWriteGuard()
+    const [dataSource, setDataSource] = useState<ReadSource | null>(null)
     const { isProfessor, isEscola, escolaProfile, professorProfile, secretarioProfile } = useAuth()
     const [turma, setTurma] = useState<TurmaDetails | null>(null)
     const [loading, setLoading] = useState(true)
@@ -128,9 +133,21 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
     const loadTurmaDetails = async () => {
         try {
             setLoading(true)
-            const { data, error } = await supabase
-                .from('turmas')
-                .select(`
+            if (!escolaId) {
+                setError('Escola não identificada')
+                return
+            }
+
+            const { data, source } = await readThroughList<
+                TurmaDetails & { alunos?: Array<{ count: number }> }
+            >({
+                escolaId,
+                table: 'turmas',
+                fetchOnline: async () => {
+                    const { data, error } = await supabase
+                        .from('turmas')
+                        .select(
+                            `
                     id,
                     nome,
                     ano_lectivo,
@@ -139,15 +156,39 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                     codigo_turma,
                     capacidade_maxima,
                     alunos(count)
-                `)
-                .eq('id', turmaId)
-                .single()
+                `,
+                        )
+                        .eq('id', turmaId)
+                        .single()
+                    if (error) throw error
+                    return data ? [data as TurmaDetails & { alunos?: Array<{ count: number }> }] : []
+                },
+            })
+            setDataSource(source)
 
-            if (error) throw error
+            let row: (TurmaDetails & { alunos?: Array<{ count: number }> }) | null =
+                data.find((t) => t.id === turmaId) || data[0] || null
+            if (!row && source === 'local') {
+                const local = await getEntity<TurmaDetails>('turmas', turmaId)
+                row = local ? { ...local } : null
+            }
+            if (!row) throw new Error('Turma não encontrada')
+
+            let total = row.alunos?.[0]?.count || row.total_alunos || 0
+            if (source === 'local') {
+                const alunos = await listEntities<{ turma_id?: string }>(escolaId, 'alunos')
+                total = alunos.filter((a) => a.turma_id === turmaId).length
+            }
 
             setTurma({
-                ...data,
-                total_alunos: data.alunos?.[0]?.count || 0
+                id: row.id,
+                nome: row.nome,
+                ano_lectivo: row.ano_lectivo,
+                trimestre: row.trimestre,
+                nivel_ensino: row.nivel_ensino,
+                codigo_turma: row.codigo_turma,
+                capacidade_maxima: row.capacidade_maxima,
+                total_alunos: total,
             })
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Erro ao carregar detalhes da turma')
@@ -320,9 +361,16 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
     const loadStudents = async () => {
         try {
             setLoadingStudents(true)
-            const { data, error } = await supabase
-                .from('alunos')
-                .select(`
+            if (!escolaId) return
+
+            const { data, source } = await readThroughList<Aluno>({
+                escolaId,
+                table: 'alunos',
+                fetchOnline: async () => {
+                    const { data, error } = await supabase
+                        .from('alunos')
+                        .select(
+                            `
                     id, nome_completo, numero_processo, turma_id,
                     data_nascimento, genero, nacionalidade, naturalidade,
                     tipo_documento, numero_documento,
@@ -331,12 +379,20 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                     provincia, municipio, bairro, rua, endereco,
                     ano_ingresso, escola_anterior, classe_anterior, observacoes_academicas,
                     frequencia_anual, tipo_exame
-                `)
-                .eq('turma_id', turmaId)
-                .order('nome_completo')
-
-            if (error) throw error
-            setStudents(data || [])
+                `,
+                        )
+                        .eq('turma_id', turmaId)
+                        .order('nome_completo')
+                    if (error) throw error
+                    return (data || []) as Aluno[]
+                },
+            })
+            setDataSource((prev) => prev || source)
+            setStudents(
+                source === 'local'
+                    ? data.filter((a) => a.turma_id === turmaId)
+                    : data,
+            )
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar alunos'
             setError(translateError(errorMessage))
@@ -346,6 +402,11 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
     }
 
     const handleAddStudent = async (data: StudentFormData) => {
+        const blocked = blockWrite('adicionar alunos')
+        if (blocked) {
+            setError(blocked)
+            return
+        }
         setError(null)
         setSuccess(null)
 
@@ -686,6 +747,12 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                     </div>
                 </div>
             </div>
+
+            <OfflineDataNotice
+                source={dataSource}
+                entityLabel="dados da turma"
+                emptyLocal={Boolean(dataSource === 'local' && !turma)}
+            />
 
             {/* Messages */}
             {error && (

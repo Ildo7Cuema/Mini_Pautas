@@ -14,18 +14,63 @@ import {
     markProcessing,
     markSynced,
 } from './outbox'
-import { OFFLINE_META_KEYS, type OutboxOperation, type SyncEngineState } from './types'
-import { getConnectivitySnapshot } from './connectivity'
+import {
+    OFFLINE_META_KEYS,
+    type OutboxOperation,
+    type SyncEngineState,
+    type SyncProgress,
+} from './types'
+import { getConnectivitySnapshot, refreshConnectivity } from './connectivity'
 import { deriveConnectivityStatus } from './status'
 import { pullSchoolCatalog } from './pullSync'
 import { countUnresolvedConflicts } from './conflicts'
+import { countEntities } from './entityStore'
 
 const BATCH_SIZE = 10
 const MAX_ATTEMPTS = 8
 
 let syncing = false
 let lastError: string | null = null
+let currentProgress: SyncProgress | null = null
+/** If sync was skipped because busy, retry once with these options */
+let queuedSync: { escolaId?: string; reason?: 'auto' | 'manual' } | null = null
 const stateListeners = new Set<(state: SyncEngineState) => void>()
+
+function makeProgress(
+    phase: SyncProgress['phase'],
+    label: string,
+    current: number,
+    total: number,
+): SyncProgress {
+    const safeTotal = Math.max(1, total)
+    const safeCurrent = Math.max(0, Math.min(current, safeTotal))
+    return {
+        phase,
+        label,
+        current: safeCurrent,
+        total: safeTotal,
+        percent: Math.round((safeCurrent / safeTotal) * 100),
+    }
+}
+
+async function setProgress(
+    phase: SyncProgress['phase'],
+    label: string,
+    current: number,
+    total: number,
+) {
+    currentProgress = makeProgress(phase, label, current, total)
+    await emitState({
+        status: 'SYNCING',
+        isSyncing: true,
+        progress: currentProgress,
+        lastError: null,
+    })
+}
+
+async function clearProgress() {
+    currentProgress = null
+}
 
 async function buildState(overrides?: Partial<SyncEngineState>): Promise<SyncEngineState> {
     const counts = await countByStatus()
@@ -54,12 +99,18 @@ async function buildState(overrides?: Partial<SyncEngineState>): Promise<SyncEng
         isSyncing,
         browserOnline: probe.browserOnline,
         serverReachable: probe.serverReachable,
+        progress: currentProgress,
         ...overrides,
     }
 }
 
 export async function getSyncState(): Promise<SyncEngineState> {
     return buildState()
+}
+
+/** Notify UI listeners after outbox changes (e.g. new pending notas). */
+export async function refreshSyncState(): Promise<SyncEngineState> {
+    return emitState()
 }
 
 export function subscribeSyncState(listener: (state: SyncEngineState) => void): () => void {
@@ -121,13 +172,115 @@ function canProcess(op: OutboxOperation, syncedIds: Set<string>, pendingIds: Set
 }
 
 /**
+ * Force download of school catalog for offline use (pull only).
+ */
+export async function ensureOfflineCatalog(escolaId: string): Promise<SyncEngineState> {
+    if (!escolaId) {
+        lastError = 'Instituição não identificada para descarregar dados offline'
+        return emitState({ status: 'ERROR', lastError })
+    }
+
+    await refreshConnectivity()
+    const probe = getConnectivitySnapshot()
+    if (!probe.browserOnline || !probe.serverReachable) {
+        lastError = 'Sem ligação ao servidor — não foi possível descarregar dados offline'
+        return emitState({ status: 'OFFLINE', lastError })
+    }
+
+    if (syncing) {
+        queuedSync = { escolaId, reason: 'manual' }
+        return emitState({ status: 'SYNCING' })
+    }
+
+    syncing = true
+    lastError = null
+    await setProgress('download', 'A iniciar descarregamento…', 0, 9)
+
+    try {
+        const pull = await pullSchoolCatalog(escolaId, {
+            onProgress: async ({ step, total, label }) => {
+                await setProgress('download', label, step, total)
+            },
+        })
+        const stamp = new Date().toISOString()
+        if (!pull.ok) {
+            lastError = pull.error || 'Falha ao descarregar catálogo offline'
+            await setMeta(OFFLINE_META_KEYS.syncError, lastError)
+        } else {
+            await setMeta(OFFLINE_META_KEYS.lastSyncAt, stamp)
+            await setMeta(OFFLINE_META_KEYS.syncError, null)
+            lastError = null
+            await setProgress('download', 'Dados offline actualizados', 9, 9)
+        }
+    } catch (err) {
+        lastError = err instanceof Error ? err.message : 'Erro ao descarregar dados offline'
+        await addSyncLog({
+            at: new Date().toISOString(),
+            direction: 'pull',
+            status: 'error',
+            processed: 0,
+            failed: 1,
+            message: lastError,
+        })
+    } finally {
+        syncing = false
+        const queued = queuedSync
+        queuedSync = null
+        await clearProgress()
+        if (queued?.escolaId) {
+            void syncNow(queued)
+        }
+    }
+
+    // Return post-finally state so UI does not stick on "A descarregar 100%"
+    if (lastError) {
+        return emitState({ status: 'ERROR', lastError, progress: null, isSyncing: false })
+    }
+    return emitState({ status: 'SYNCED', lastError: null, progress: null, isSyncing: false })
+}
+
+export async function getLocalCatalogStats(escolaId: string): Promise<{
+    alunos: number
+    professores: number
+    turmas: number
+    disciplinas: number
+    notas: number
+    total: number
+}> {
+    if (!escolaId) {
+        return { alunos: 0, professores: 0, turmas: 0, disciplinas: 0, notas: 0, total: 0 }
+    }
+    const [alunos, professores, turmas, disciplinas, notas] = await Promise.all([
+        countEntities(escolaId, 'alunos'),
+        countEntities(escolaId, 'professores'),
+        countEntities(escolaId, 'turmas'),
+        countEntities(escolaId, 'disciplinas'),
+        countEntities(escolaId, 'notas'),
+    ])
+    return {
+        alunos,
+        professores,
+        turmas,
+        disciplinas,
+        notas,
+        total: alunos + professores + turmas + disciplinas + notas,
+    }
+}
+
+/**
  * Drain pending/error outbox operations when the server is reachable.
  */
 export async function syncNow(options?: { escolaId?: string; reason?: 'auto' | 'manual' }): Promise<SyncEngineState> {
     if (syncing) {
+        // Ensure we don't lose a catalog pull when escolaId arrives mid-sync
+        if (options?.escolaId) {
+            queuedSync = { escolaId: options.escolaId, reason: options.reason || 'auto' }
+        }
         return emitState({ status: 'SYNCING' })
     }
 
+    // Always re-probe before deciding we are offline
+    await refreshConnectivity()
     const probe = getConnectivitySnapshot()
     if (!probe.browserOnline || !probe.serverReachable) {
         lastError = null
@@ -136,7 +289,7 @@ export async function syncNow(options?: { escolaId?: string; reason?: 'auto' | '
 
     syncing = true
     lastError = null
-    await emitState({ status: 'SYNCING', isSyncing: true })
+    await setProgress('sync', 'A iniciar sincronização…', 0, 1)
 
     let processed = 0
     let failed = 0
@@ -147,11 +300,28 @@ export async function syncNow(options?: { escolaId?: string; reason?: 'auto' | '
         const syncedIds = new Set<string>()
 
         const batch = pending.slice(0, BATCH_SIZE)
+        const pushTotal = Math.max(batch.length, 1)
+        await setProgress(
+            'sync',
+            batch.length
+                ? `A enviar alterações pendentes (0/${batch.length})…`
+                : 'Sem alterações pendentes — a actualizar catálogo…',
+            0,
+            pushTotal + 9,
+        )
 
+        let pushDone = 0
         for (const op of batch) {
             if (op.attempts >= MAX_ATTEMPTS) {
                 await markError(op.id, op.lastError || 'Número máximo de tentativas excedido')
                 failed += 1
+                pushDone += 1
+                await setProgress(
+                    'sync',
+                    `A enviar alterações pendentes (${pushDone}/${batch.length})…`,
+                    pushDone,
+                    pushTotal + 9,
+                )
                 continue
             }
 
@@ -177,17 +347,35 @@ export async function syncNow(options?: { escolaId?: string; reason?: 'auto' | '
                 failed += 1
                 lastError = result.error || 'Falha de sincronização'
             }
+            pushDone += 1
+            await setProgress(
+                'sync',
+                `A enviar alterações pendentes (${pushDone}/${batch.length})…`,
+                pushDone,
+                pushTotal + 9,
+            )
         }
 
-        // Phase 2: after push, refresh local catalog when escola is known
-        if (options?.escolaId) {
-            const pull = await pullSchoolCatalog(options.escolaId)
+        // Always pull catalog when escola is known (critical for offline readiness)
+        const escolaForPull =
+            options?.escolaId || (await getMeta<string>(OFFLINE_META_KEYS.lastEscolaId)) || undefined
+        if (escolaForPull) {
+            if (!options?.escolaId) {
+                console.info('[offline] syncNow a usar lastEscolaId em meta para pull do catálogo')
+            }
+            const pull = await pullSchoolCatalog(escolaForPull, {
+                onProgress: async ({ step, total, label }) => {
+                    await setProgress('sync', label, pushTotal + step, pushTotal + total)
+                },
+            })
             if (!pull.ok && pull.error) {
                 lastError = lastError || pull.error
                 failed += 1
             } else {
                 processed += Object.values(pull.counts).reduce((a, b) => a + b, 0)
             }
+        } else {
+            console.warn('[offline] syncNow sem escolaId — catálogo offline não foi descarregado')
         }
 
         const stamp = new Date().toISOString()
@@ -207,7 +395,7 @@ export async function syncNow(options?: { escolaId?: string; reason?: 'auto' | '
             message: lastError || undefined,
         })
 
-        return emitState()
+        await setProgress('sync', 'Sincronização concluída', pushTotal + 9, pushTotal + 9)
     } catch (err) {
         lastError = err instanceof Error ? err.message : 'Erro inesperado na sincronização'
         await addSyncLog({
@@ -218,9 +406,19 @@ export async function syncNow(options?: { escolaId?: string; reason?: 'auto' | '
             failed: failed + 1,
             message: lastError,
         })
-        return emitState({ status: 'ERROR', lastError })
     } finally {
         syncing = false
-        await emitState()
+        const queued = queuedSync
+        queuedSync = null
+        await clearProgress()
+        if (queued?.escolaId) {
+            void syncNow(queued)
+        }
     }
+
+    // Return post-finally state so buttons leave "Aguarde / 100%"
+    if (lastError) {
+        return emitState({ status: 'ERROR', lastError, progress: null, isSyncing: false })
+    }
+    return emitState({ progress: null, isSyncing: false })
 }

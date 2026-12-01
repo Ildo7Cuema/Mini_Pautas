@@ -10,7 +10,16 @@ interface OfflineContextValue {
     history: SyncLogEntry[]
     isOffline: boolean
     escolaId: string | null
+    catalogStats: {
+        alunos: number
+        professores: number
+        turmas: number
+        disciplinas: number
+        notas: number
+        total: number
+    }
     manualSync: () => Promise<SyncEngineState>
+    downloadCatalog: () => Promise<SyncEngineState>
     refreshHistory: () => Promise<void>
 }
 
@@ -20,6 +29,12 @@ function resolveEscolaId(auth: ReturnType<typeof useAuth>): string | null {
     if (auth.escolaProfile?.id) return auth.escolaProfile.id
     if (auth.professorProfile?.escola_id) return auth.professorProfile.escola_id
     if (auth.secretarioProfile?.escola_id) return auth.secretarioProfile.escola_id
+    if (auth.user?.escola?.id) return auth.user.escola.id
+    if (auth.user?.professor?.escola_id) return auth.user.professor.escola_id
+    if (auth.user?.secretario?.escola_id) return auth.user.secretario.escola_id
+    if (auth.user?.profile?.escola_id) return auth.user.profile.escola_id
+    if (auth.user?.aluno?.escola?.id) return auth.user.aluno.escola.id
+    if (auth.user?.encarregado?.escola?.id) return auth.user.encarregado.escola.id
     return null
 }
 

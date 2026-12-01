@@ -19,6 +19,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { Professor } from '../types'
 import { TempoServicoReformaInfo } from './TempoServicoReformaInfo'
 import { readThroughList } from '../offline'
+import type { ReadSource } from '../offline/readThrough'
+import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
 
 
 interface TeachersPageProps {
@@ -28,8 +30,10 @@ interface TeachersPageProps {
 export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavigate, searchQuery = '' }) => {
 
     const { escolaProfile, secretarioProfile } = useAuth()
+    const { isOffline, blockWrite } = useOfflineWriteGuard()
     const escolaId = escolaProfile?.id || secretarioProfile?.escola_id || ''
     const [professores, setProfessores] = useState<Professor[]>([])
+    const [dataSource, setDataSource] = useState<ReadSource | null>(null)
     const [loading, setLoading] = useState(true)
     const [showModal, setShowModal] = useState(false)
     const [showConfirmDelete, setShowConfirmDelete] = useState(false)
@@ -113,7 +117,7 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
             setLoading(true)
             setError(null)
 
-            const { data } = await readThroughList<Professor>({
+            const { data, source } = await readThroughList<Professor>({
                 escolaId,
                 table: 'professores',
                 fetchOnline: async () => {
@@ -127,6 +131,7 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                 },
             })
 
+            setDataSource(source)
             setProfessores(data)
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar professores'
@@ -419,15 +424,27 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                 </div>
                 <button
                     onClick={() => {
+                        const blocked = blockWrite('adicionar professores')
+                        if (blocked) {
+                            setError(blocked)
+                            return
+                        }
                         resetForm()
                         setShowModal(true)
                     }}
-                    className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-medium rounded-xl transition-all duration-200 shadow-md shadow-blue-500/25 min-h-touch touch-feedback w-full sm:w-auto"
+                    title={isOffline ? 'Disponível apenas com Internet' : undefined}
+                    className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-xl transition-all duration-200 shadow-md shadow-blue-500/25 min-h-touch touch-feedback w-full sm:w-auto"
                 >
                     <Icons.UserPlus className="w-5 h-5" />
                     <span>Novo Professor</span>
                 </button>
             </div>
+
+            <OfflineDataNotice
+                source={dataSource}
+                entityLabel="professores"
+                emptyLocal={Boolean(dataSource === 'local' && professores.length === 0)}
+            />
 
             {/* Messages */}
             {success && (

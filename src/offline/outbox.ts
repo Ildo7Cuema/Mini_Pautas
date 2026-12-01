@@ -30,10 +30,21 @@ export interface EnqueueInput {
 }
 
 export async function enqueueOperation(input: EnqueueInput): Promise<OutboxOperation> {
+    // Security: never accept anonymous or unscoped offline mutations
+    if (!input.userId || !input.escolaId) {
+        throw new Error('Operação offline rejeitada: utilizador ou escola em falta')
+    }
+    if (!input.entity || !input.operation) {
+        throw new Error('Operação offline rejeitada: entidade ou tipo inválido')
+    }
+
     const id = input.id || createId()
     const existing = await offlineDb.outbox.get(id)
     if (existing) {
-        // Idempotent enqueue — return existing row
+        // Idempotent enqueue — return existing row only if same tenant/user
+        if (existing.userId !== input.userId || existing.escolaId !== input.escolaId) {
+            throw new Error('Operação offline rejeitada: conflito de identidade')
+        }
         return existing
     }
 

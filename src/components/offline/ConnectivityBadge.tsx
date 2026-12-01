@@ -60,6 +60,11 @@ export function ConnectivityBadge() {
     const pending = offline.syncState.pendingCount
     const conflicts = offline.syncState.conflictCount ?? 0
     const badgeCount = pending + conflicts
+    const progressPercent = offline.syncState.progress?.percent
+    const syncingLabel =
+        offline.syncState.isSyncing && typeof progressPercent === 'number'
+            ? `${ui.label} ${progressPercent}%`
+            : ui.label
 
     return (
         <div className="relative">
@@ -67,12 +72,15 @@ export function ConnectivityBadge() {
                 type="button"
                 onClick={() => setPanelOpen((v) => !v)}
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all duration-200 hover:shadow-sm active:scale-95 ${ui.className}`}
-                title="Estado de ligação e sincronização"
-                aria-label={`Estado: ${ui.label}${pending ? `, ${pending} pendente(s)` : ''}${conflicts ? `, ${conflicts} conflito(s)` : ''}`}
+                title={
+                    offline.syncState.progress?.label ||
+                    'Trabalho offline: descarregar dados, sincronizar e ver o guia para escolas e professores'
+                }
+                aria-label={`Estado: ${syncingLabel}${pending ? `, ${pending} pendente(s)` : ''}${conflicts ? `, ${conflicts} conflito(s)` : ''}`}
             >
                 <span className={`w-2 h-2 rounded-full ${ui.dot}`} />
-                <span className="hidden sm:inline">{ui.label}</span>
-                {badgeCount > 0 && (
+                <span className="hidden sm:inline">{syncingLabel}</span>
+                {badgeCount > 0 && !offline.syncState.isSyncing && (
                     <span className="min-w-[1.25rem] h-5 px-1 rounded-md bg-white/70 text-[10px] font-bold flex items-center justify-center">
                         {badgeCount}
                     </span>
@@ -88,15 +96,30 @@ export function OfflineBanner() {
     const offline = useOfflineOptional()
     if (!offline?.isOffline) return null
 
+    const hasCatalog = (offline.catalogStats?.total ?? 0) > 0
+    const pending = offline.syncState?.pendingCount ?? 0
+
     return (
         <div
             role="status"
             className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
         >
-            <p className="font-semibold">Está a trabalhar em modo offline.</p>
+            <p className="font-semibold">Modo offline — escola e professores podem continuar</p>
             <p className="mt-0.5 text-amber-800/90">
-                Os seus dados estão guardados neste dispositivo e serão sincronizados automaticamente
-                quando a ligação à Internet estiver disponível.
+                {hasCatalog
+                    ? 'Sem Internet: consulte dados, lance notas, faça CRUD e exporte documentos neste dispositivo. As alterações ficam pendentes e sincronizam quando a rede voltar.'
+                    : 'Ainda não há dados offline neste aparelho. Com Internet, toque no indicador Online/Offline (canto superior) e use “Descarregar dados offline”.'}
+            </p>
+            {hasCatalog && (
+                <p className="mt-1 text-[11px] text-amber-800/80">
+                    Neste dispositivo: {offline.catalogStats.alunos} alunos · {offline.catalogStats.turmas}{' '}
+                    turmas · {offline.catalogStats.professores} professores · {offline.catalogStats.notas}{' '}
+                    notas
+                    {pending > 0 ? ` · ${pending} alteração(ões) à espera de sync` : ''}
+                </p>
+            )}
+            <p className="mt-1.5 text-[11px] text-amber-900/75">
+                Excepções (só com Internet): pagamentos GPO, convites e acções de segurança.
             </p>
         </div>
     )

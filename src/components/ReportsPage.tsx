@@ -30,6 +30,29 @@ import { ConfiguracaoCorCabecalhoMapaModal } from './ConfiguracaoCorCabecalhoMap
 import { PautaGeralPage } from './PautaGeralPage'
 import { ConselhoNotasPage } from './ConselhoNotasPage'
 import { useAuth } from '../contexts/AuthContext'
+import { OfflineDataNotice } from './offline/OfflineDataNotice'
+import {
+    getConnectivitySnapshot,
+    isNetworkError,
+    listEntities,
+    readThroughList,
+    refreshConnectivity,
+    useOfflineOptional,
+} from '../offline'
+import type { ReadSource } from '../offline/readThrough'
+import {
+    loadReportAlunosLocal,
+    loadReportComponentesLocal,
+    loadReportDisciplinaLocal,
+    loadReportEscolaLocal,
+    loadReportNotasLocal,
+    loadReportTurmaLocal,
+    loadTurmaReportBundle,
+    reportsCanOnline,
+} from '../offline/reportReads'
+import { putEntities } from '../offline'
+import { notaMirrorId } from '../offline/conflicts'
+import { fetchAllPaged } from '../offline/supabasePaged'
 import { TermoFrequenciaPreview } from './TermoFrequenciaPreview'
 import { BoletimNotasPreview, BoletimNotasData } from './BoletimNotasPreview'
 import { generateTermoFrequenciaPDF, generateBatchTermosFrequenciaZip, generateMapaAproveitamentoPDF, generateBoletimNotasPDF, generateBatchBoletinsZip, generateQuadroHonraPDF } from '../utils/pdfGenerator'
@@ -176,6 +199,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
 }) => {
     const { isProfessor, professorProfile, escolaProfile, secretarioProfile, isDirecaoMunicipal, direcaoMunicipalProfile } = useAuth()
     const [turmas, setTurmas] = useState<Turma[]>([])
+    const [turmasSource, setTurmasSource] = useState<ReadSource | null>(null)
     const [disciplinas, setDisciplinas] = useState<Disciplina[]>([])
     const [selectedTurma, setSelectedTurma] = useState<string>('')
     const [selectedTurmaData, setSelectedTurmaData] = useState<Turma | null>(null)
@@ -263,25 +287,57 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
     // Define functions before useEffects
     const loadAlunos = useCallback(async () => {
         try {
-            const { data, error } = await supabase
-                .from('alunos')
-                .select('id, numero_processo, nome_completo')
-                .eq('turma_id', selectedTurma)
-                .eq('ativo', true)
-                .order('nome_completo')
+            if (!selectedTurma) {
+                setAlunos([])
+                return
+            }
+            const escolaId = reportsEscolaId || selectedEscola || ''
+            const canOnline = await reportsCanOnline()
 
-            if (error) throw error
-            setAlunos(data || [])
+            if (!canOnline && escolaId) {
+                const local = await loadReportAlunosLocal(escolaId, selectedTurma)
+                setAlunos(local.map((a) => ({
+                    id: a.id,
+                    numero_processo: a.numero_processo,
+                    nome_completo: a.nome_completo,
+                })))
+                setTurmasSource('local')
+                if (local.length > 0 && !selectedAluno) setSelectedAluno(local[0].id)
+                return
+            }
 
-            // Auto-select first student
-            if (data && data.length > 0 && !selectedAluno) {
-                setSelectedAluno(data[0].id)
+            try {
+                const { data, error } = await supabase
+                    .from('alunos')
+                    .select('id, numero_processo, nome_completo')
+                    .eq('turma_id', selectedTurma)
+                    .eq('ativo', true)
+                    .order('nome_completo')
+
+                if (error) throw error
+                setAlunos(data || [])
+                if (data && data.length > 0 && !selectedAluno) {
+                    setSelectedAluno(data[0].id)
+                }
+            } catch (err) {
+                if (escolaId && isNetworkError(err)) {
+                    const local = await loadReportAlunosLocal(escolaId, selectedTurma)
+                    setAlunos(local.map((a) => ({
+                        id: a.id,
+                        numero_processo: a.numero_processo,
+                        nome_completo: a.nome_completo,
+                    })))
+                    setTurmasSource('local')
+                    if (local.length > 0 && !selectedAluno) setSelectedAluno(local[0].id)
+                    return
+                }
+                throw err
             }
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar alunos'
             setError(translateError(errorMessage))
         }
-    }, [selectedTurma, selectedAluno])
+    }, [selectedTurma, selectedAluno, reportsEscolaId, selectedEscola])
 
     const loadTermoFrequenciaData = useCallback(async () => {
         // Early return if no student selected
@@ -295,10 +351,23 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
 
             console.log('Loading termo data for student:', selectedAluno, 'turma:', selectedTurma)
 
-            // Load student details with all expanded fields
-            const { data: alunoData, error: alunoError } = await supabase
-                .from('alunos')
-                .select(`
+            const escolaId = reportsEscolaId || selectedEscola || ''
+            if (!escolaId) throw new Error('Escola não identificada')
+
+            const bundle = await loadTurmaReportBundle({
+                escolaId,
+                turmaId: selectedTurma,
+                alunoId: selectedAluno,
+                trimestre: 'all',
+            })
+            if (bundle.source === 'local') setTurmasSource('local')
+
+            const alunoFromBundle = bundle.alunos.find((a) => a.id === selectedAluno)
+            let alunoData: any = alunoFromBundle
+            if (!alunoData && bundle.source === 'online') {
+                const { data, error: alunoError } = await supabase
+                    .from('alunos')
+                    .select(`
                     id, numero_processo, nome_completo, data_nascimento, genero,
                     nacionalidade, naturalidade, tipo_documento, numero_documento,
                     nome_pai, nome_mae, nome_encarregado, parentesco_encarregado,
@@ -307,67 +376,28 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                     ano_ingresso, escola_anterior, classe_anterior, observacoes_academicas,
                     frequencia_anual, tipo_exame, observacao_transicao, motivo_retencao, matricula_condicional
                 `)
-                .eq('id', selectedAluno)
-                .single()
-
-            if (alunoError) {
-                console.error('Error loading student:', alunoError)
-                throw alunoError
+                    .eq('id', selectedAluno)
+                    .single()
+                if (alunoError) throw alunoError
+                alunoData = data
+            }
+            if (!alunoData) {
+                throw new Error('Aluno não encontrado nos dados offline. Descarregue o catálogo online.')
             }
 
-            // Load turma details
-            const { data: turmaData, error: turmaError } = await supabase
-                .from('turmas')
-                .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
-                .eq('id', selectedTurma)
-                .single()
-
-            if (turmaError) {
-                console.error('Error loading turma:', turmaError)
-                throw turmaError
-            }
-
-            // Load all disciplines for this turma
-            const { data: disciplinasData, error: disciplinasError } = await supabase
-                .from('disciplinas')
-                .select('id, nome, codigo_disciplina')
-                .eq('turma_id', selectedTurma)
-                .order('ordem')
-
-            if (disciplinasError) {
-                console.error('Error loading disciplines:', disciplinasError)
-                throw disciplinasError
-            }
-
-            if (!disciplinasData || disciplinasData.length === 0) {
+            const turmaData = bundle.turma
+            const disciplinasData = bundle.disciplinas
+            if (!disciplinasData.length) {
                 setError('Nenhuma disciplina encontrada para esta turma')
                 setTermoFrequenciaData(null)
                 return
             }
-
-            // Load all components for all disciplines (including calculated ones that are registered)
-            const { data: componentesData, error: componentesError } = await supabase
-                .from('componentes_avaliacao')
-                .select('id, codigo_componente, nome, peso_percentual, trimestre, disciplina_id, is_calculated, formula_expression, depends_on_components, tipo_calculo')
-                .eq('turma_id', selectedTurma)
-                .in('disciplina_id', disciplinasData.map(d => d.id))
-
-            if (componentesError) {
-                console.error('Error loading components:', componentesError)
-                throw componentesError
-            }
-
-            // Load all grades for this student across all trimesters
-            const { data: notasData, error: notasError } = await supabase
-                .from('notas')
-                .select('componente_id, valor, trimestre')
-                .eq('aluno_id', selectedAluno)
-                .eq('turma_id', selectedTurma)
-
-            if (notasError) {
-                console.error('Error loading grades:', notasError)
-                throw notasError
-            }
+            const componentesData = bundle.componentes
+            const notasData = bundle.notas.map((n) => ({
+                componente_id: n.componente_id,
+                valor: n.valor,
+                trimestre: n.trimestre,
+            }))
 
             console.log('Loaded data:', { aluno: alunoData, turma: turmaData, disciplinas: disciplinasData?.length, componentes: componentesData?.length, notas: notasData?.length })
 
@@ -581,12 +611,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                 alunoData.frequencia_anual
             )
 
-            // Load escola info (optional)
-            const { data: escolaData } = await supabase
-                .from('escolas')
-                .select('nome, provincia, municipio')
-                .limit(1)
-                .single()
+            const escolaData = bundle.escola
 
             setTermoFrequenciaData({
                 aluno: {
@@ -642,55 +667,39 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
         } finally {
             setLoadingTermo(false)
         }
-    }, [selectedAluno, selectedTurma, selectedComponents])
+    }, [selectedAluno, selectedTurma, selectedComponents, reportsEscolaId, selectedEscola])
 
     const buildBoletimForAluno = useCallback(async (
         alunoId: string,
         turmaId: string,
         trimestreSel: 1 | 2 | 3
     ): Promise<BoletimNotasData> => {
-        const { data: alunoData, error: alunoError } = await supabase
-            .from('alunos')
-            .select(`
-                id, numero_processo, nome_completo, data_nascimento, genero,
-                nome_encarregado, telefone_encarregado
-            `)
-            .eq('id', alunoId)
-            .single()
-        if (alunoError) throw alunoError
+        const escolaId = reportsEscolaId || selectedEscola || ''
+        if (!escolaId) throw new Error('Escola não identificada')
 
-        const { data: turmaData, error: turmaError } = await supabase
-            .from('turmas')
-            .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino, escola_id')
-            .eq('id', turmaId)
-            .single()
-        if (turmaError) throw turmaError
+        const bundle = await loadTurmaReportBundle({
+            escolaId,
+            turmaId,
+            alunoId,
+            trimestre: trimestreSel,
+        })
+        if (bundle.source === 'local') setTurmasSource('local')
 
-        const { data: disciplinasData, error: disciplinasError } = await supabase
-            .from('disciplinas')
-            .select('id, nome, codigo_disciplina')
-            .eq('turma_id', turmaId)
-            .order('ordem')
-        if (disciplinasError) throw disciplinasError
-        if (!disciplinasData || disciplinasData.length === 0) {
+        const alunoData = bundle.alunos.find((a) => a.id === alunoId) || bundle.alunos[0]
+        if (!alunoData) throw new Error('Aluno não encontrado nos dados offline')
+        const turmaData = bundle.turma
+        const disciplinasData = bundle.disciplinas
+        if (!disciplinasData.length) {
             throw new Error('Nenhuma disciplina encontrada para esta turma')
         }
-
-        const { data: componentesData, error: componentesError } = await supabase
-            .from('componentes_avaliacao')
-            .select('id, codigo_componente, nome, peso_percentual, trimestre, disciplina_id, is_calculated, formula_expression, depends_on_components, tipo_calculo')
-            .eq('turma_id', turmaId)
-            .eq('trimestre', trimestreSel)
-            .in('disciplina_id', disciplinasData.map(d => d.id))
-        if (componentesError) throw componentesError
-
-        const { data: notasData, error: notasError } = await supabase
-            .from('notas')
-            .select('componente_id, valor, trimestre')
-            .eq('aluno_id', alunoId)
-            .eq('turma_id', turmaId)
-            .eq('trimestre', trimestreSel)
-        if (notasError) throw notasError
+        const componentesData = bundle.componentes.filter(
+            (c) => Number(c.trimestre) === Number(trimestreSel) || (c.is_calculated && c.tipo_calculo === 'anual'),
+        )
+        const notasData = bundle.notas.map((n) => ({
+            componente_id: n.componente_id,
+            valor: n.valor,
+            trimestre: n.trimestre,
+        }))
 
         const limiar = getApprovalThreshold(turmaData.nivel_ensino)
         const isPrimary = limiar === 5
@@ -786,28 +795,22 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             ? notasValidas.reduce((sum, n) => sum + n, 0) / notasValidas.length
             : 0
 
-        let escolaInfo: BoletimNotasData['escola']
-        const escolaId = turmaData.escola_id
-            || escolaProfile?.id
-            || secretarioProfile?.escola_id
-            || professorProfile?.escola_id
-        if (escolaId) {
-            const { data: escolaData } = await supabase
-                .from('escolas')
-                .select('nome, provincia, municipio')
-                .eq('id', escolaId)
-                .single()
-            if (escolaData) escolaInfo = escolaData
-        }
+        const escolaInfo: BoletimNotasData['escola'] = bundle.escola
+            ? {
+                nome: bundle.escola.nome,
+                provincia: bundle.escola.provincia,
+                municipio: bundle.escola.municipio,
+            }
+            : undefined
 
         return {
             aluno: {
                 numero_processo: alunoData.numero_processo,
                 nome_completo: alunoData.nome_completo,
-                data_nascimento: alunoData.data_nascimento,
-                genero: alunoData.genero,
-                nome_encarregado: alunoData.nome_encarregado,
-                telefone_encarregado: alunoData.telefone_encarregado,
+                data_nascimento: alunoData.data_nascimento || undefined,
+                genero: alunoData.genero || undefined,
+                nome_encarregado: alunoData.nome_encarregado || undefined,
+                telefone_encarregado: alunoData.telefone_encarregado || undefined,
             },
             turma: {
                 nome: turmaData.nome,
@@ -827,7 +830,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             },
             escola: escolaInfo,
         }
-    }, [escolaProfile, secretarioProfile, professorProfile])
+    }, [reportsEscolaId, selectedEscola])
 
     const loadBoletimNotasData = useCallback(async () => {
         if (!selectedAluno || !selectedTurma) return
@@ -928,15 +931,68 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
 
 
 
+    const loadTurmasFromLocal = async (escolaId: string): Promise<Turma[]> => {
+        const local = await listEntities<Turma & { escola_id?: string }>(escolaId, 'turmas')
+        return local
+            .map((t) => ({
+                id: t.id,
+                nome: t.nome,
+                ano_lectivo: t.ano_lectivo,
+                codigo_turma: t.codigo_turma,
+                nivel_ensino: t.nivel_ensino,
+            }))
+            .sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt'))
+    }
+
     const loadTurmas = async () => {
         try {
+            setError(null)
+            await refreshConnectivity()
+            const probe = getConnectivitySnapshot()
+            const canOnline = probe.browserOnline && probe.serverReachable
+
             if (isProfessor && professorProfile) {
-                console.log('📊 ReportsPage: Loading turmas for professor:', professorProfile.id)
+                const escolaId = professorProfile.escola_id
+
+                if (!canOnline && escolaId) {
+                    const [localTp, localTurmas, localDisc] = await Promise.all([
+                        listEntities<{ turma_id?: string; professor_id?: string }>(escolaId, 'turma_professores'),
+                        listEntities<Turma>(escolaId, 'turmas'),
+                        listEntities<Disciplina & { professor_id?: string; turma_id?: string }>(escolaId, 'disciplinas'),
+                    ])
+                    const turmaIds = new Set<string>()
+                    localTp
+                        .filter((tp) => String(tp.professor_id || '') === String(professorProfile.id))
+                        .forEach((tp) => {
+                            if (tp.turma_id) turmaIds.add(String(tp.turma_id))
+                        })
+                    if (turmaIds.size === 0) {
+                        localDisc
+                            .filter((d) => String(d.professor_id || '') === String(professorProfile.id))
+                            .forEach((d) => {
+                                if (d.turma_id) turmaIds.add(String(d.turma_id))
+                            })
+                    }
+                    const turmasData = localTurmas
+                        .filter((t) => turmaIds.has(String(t.id)))
+                        .map((t) => ({
+                            id: t.id,
+                            nome: t.nome,
+                            ano_lectivo: t.ano_lectivo,
+                            codigo_turma: t.codigo_turma,
+                            nivel_ensino: t.nivel_ensino,
+                        }))
+                    setTurmas(turmasData)
+                    setTurmasSource('local')
+                    return
+                }
 
                 // Try NEW MODEL first: Get turmas via turma_professores
-                const { data: turmaProfsData, error: turmaProfsError } = await supabase
-                    .from('turma_professores')
-                    .select(`
+                try {
+                    const { data: turmaProfsData, error: turmaProfsError } = await supabase
+                        .from('turma_professores')
+                        .select(
+                            `
                         turma_id,
                         turmas!inner (
                             id,
@@ -945,40 +1001,32 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                             codigo_turma,
                             nivel_ensino
                         )
-                    `)
-                    .eq('professor_id', professorProfile.id)
+                    `,
+                        )
+                        .eq('professor_id', professorProfile.id)
 
-                console.log('📊 ReportsPage: Turma_professores query result:', {
-                    count: turmaProfsData?.length || 0,
-                    error: turmaProfsError
-                })
+                    let turmasData: Turma[] = []
 
-                let turmasData: any[] = []
-
-                if (!turmaProfsError && turmaProfsData && turmaProfsData.length > 0) {
-                    // NEW MODEL: Extract unique turmas from turma_professores
-                    console.log('✅ ReportsPage: Using NEW model (turma_professores)')
-                    const turmasMap = new Map()
-                    turmaProfsData.forEach(tp => {
-                        const turma = tp.turmas as any
-                        if (!turmasMap.has(turma.id)) {
-                            turmasMap.set(turma.id, {
-                                id: turma.id,
-                                nome: turma.nome,
-                                ano_lectivo: turma.ano_lectivo,
-                                codigo_turma: turma.codigo_turma,
-                                nivel_ensino: turma.nivel_ensino
-                            })
-                        }
-                    })
-                    turmasData = Array.from(turmasMap.values())
-                } else {
-                    // OLD MODEL fallback: Get turmas via disciplinas
-                    console.log('⚠️ ReportsPage: Falling back to OLD model (disciplinas.professor_id)')
-
-                    const { data, error } = await supabase
-                        .from('disciplinas')
-                        .select(`
+                    if (!turmaProfsError && turmaProfsData && turmaProfsData.length > 0) {
+                        const turmasMap = new Map<string, Turma>()
+                        turmaProfsData.forEach((tp) => {
+                            const turma = tp.turmas as unknown as Turma
+                            if (turma?.id && !turmasMap.has(turma.id)) {
+                                turmasMap.set(turma.id, {
+                                    id: turma.id,
+                                    nome: turma.nome,
+                                    ano_lectivo: turma.ano_lectivo,
+                                    codigo_turma: turma.codigo_turma,
+                                    nivel_ensino: turma.nivel_ensino,
+                                })
+                            }
+                        })
+                        turmasData = Array.from(turmasMap.values())
+                    } else {
+                        const { data, error } = await supabase
+                            .from('disciplinas')
+                            .select(
+                                `
                             turma_id,
                             turmas!inner (
                                 id,
@@ -987,85 +1035,111 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                                 codigo_turma,
                                 nivel_ensino
                             )
-                        `)
-                        .eq('professor_id', professorProfile.id)
+                        `,
+                            )
+                            .eq('professor_id', professorProfile.id)
 
-                    if (error) throw error
+                        if (error) throw error
 
-                    // Extract unique turmas
-                    const turmasMap = new Map()
-                    data?.forEach(disc => {
-                        const turma = disc.turmas as any
-                        if (!turmasMap.has(turma.id)) {
-                            turmasMap.set(turma.id, {
-                                id: turma.id,
-                                nome: turma.nome,
-                                ano_lectivo: turma.ano_lectivo,
-                                codigo_turma: turma.codigo_turma,
-                                nivel_ensino: turma.nivel_ensino
-                            })
-                        }
-                    })
+                        const turmasMap = new Map<string, Turma>()
+                        data?.forEach((disc) => {
+                            const turma = disc.turmas as unknown as Turma
+                            if (turma?.id && !turmasMap.has(turma.id)) {
+                                turmasMap.set(turma.id, {
+                                    id: turma.id,
+                                    nome: turma.nome,
+                                    ano_lectivo: turma.ano_lectivo,
+                                    codigo_turma: turma.codigo_turma,
+                                    nivel_ensino: turma.nivel_ensino,
+                                })
+                            }
+                        })
+                        turmasData = Array.from(turmasMap.values())
+                    }
 
-                    turmasData = Array.from(turmasMap.values())
-
-                    console.log('📊 ReportsPage: Old model query result:', {
-                        count: turmasData.length
-                    })
+                    setTurmas(turmasData)
+                    setTurmasSource('online')
+                } catch (err) {
+                    if (escolaId && (isNetworkError(err) || !canOnline)) {
+                        const local = await loadTurmasFromLocal(escolaId)
+                        setTurmas(local)
+                        setTurmasSource('local')
+                        return
+                    }
+                    throw err
+                }
+            } else if (escolaProfile || secretarioProfile) {
+                const escolaId = escolaProfile?.id || secretarioProfile?.escola_id
+                if (!escolaId) {
+                    setTurmas([])
+                    return
                 }
 
-                setTurmas(turmasData)
-                console.log('✅ ReportsPage: Loaded', turmasData.length, 'turmas')
-            } else if (escolaProfile || secretarioProfile) {
-                // For escola or secretario: load all turmas for this escola
-                console.log('📊 ReportsPage: Loading turmas for escola/secretario')
-
-                const escolaId = escolaProfile?.id || secretarioProfile?.escola_id
-
-                const { data, error } = await supabase
-                    .from('turmas')
-                    .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
-                    .eq('escola_id', escolaId)
-                    .order('nome')
-
-                if (error) throw error
-                setTurmas(data || [])
-                console.log('✅ ReportsPage: Loaded', data?.length || 0, 'turmas for escola')
+                const { data, source } = await readThroughList<Turma>({
+                    escolaId,
+                    table: 'turmas',
+                    fetchOnline: async () => {
+                        const { data, error } = await supabase
+                            .from('turmas')
+                            .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
+                            .eq('escola_id', escolaId)
+                            .order('nome')
+                        if (error) throw error
+                        return (data || []) as Turma[]
+                    },
+                })
+                setTurmas(data)
+                setTurmasSource(source)
             } else if (isDirecaoMunicipal && direcaoMunicipalProfile) {
-                // For Direção Municipal: load escolas from municipio, then turmas from selected escola
-                console.log('📊 ReportsPage: Loading data for Direção Municipal:', direcaoMunicipalProfile.municipio)
-
-                // First, load escolas from this municipio
-                const { data: escolasData, error: escolasError } = await supabase
-                    .from('escolas')
-                    .select('id, nome, codigo_escola')
-                    .eq('municipio', direcaoMunicipalProfile.municipio)
-                    .eq('ativo', true)
-                    .order('nome')
-
-                if (escolasError) throw escolasError
-                setEscolas(escolasData || [])
-                console.log('✅ ReportsPage: Loaded', escolasData?.length || 0, 'escolas for municipio')
-
-                // If an escola is selected, load its turmas
-                if (selectedEscola) {
-                    const { data: turmasData, error: turmasError } = await supabase
-                        .from('turmas')
-                        .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
-                        .eq('escola_id', selectedEscola)
+                // DM: escolas list still requires network; turmas of selected escola can use local mirror
+                if (canOnline) {
+                    const { data: escolasData, error: escolasError } = await supabase
+                        .from('escolas')
+                        .select('id, nome, codigo_escola')
+                        .eq('municipio', direcaoMunicipalProfile.municipio)
+                        .eq('ativo', true)
                         .order('nome')
 
-                    if (turmasError) throw turmasError
-                    setTurmas(turmasData || [])
-                    console.log('✅ ReportsPage: Loaded', turmasData?.length || 0, 'turmas for selected escola')
+                    if (escolasError) throw escolasError
+                    setEscolas(escolasData || [])
+                }
+
+                if (selectedEscola) {
+                    const { data, source } = await readThroughList<Turma>({
+                        escolaId: selectedEscola,
+                        table: 'turmas',
+                        fetchOnline: async () => {
+                            const { data: turmasData, error: turmasError } = await supabase
+                                .from('turmas')
+                                .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
+                                .eq('escola_id', selectedEscola)
+                                .order('nome')
+                            if (turmasError) throw turmasError
+                            return (turmasData || []) as Turma[]
+                        },
+                    })
+                    setTurmas(data)
+                    setTurmasSource(source)
                 } else {
-                    // No escola selected yet - clear turmas
                     setTurmas([])
                 }
             } else {
                 console.error('❌ ReportsPage: No profile found')
             }
         } catch (err) {
+            const escolaId =
+                escolaProfile?.id || professorProfile?.escola_id || secretarioProfile?.escola_id || selectedEscola || ''
+            if (escolaId && (isNetworkError(err) || !navigator.onLine)) {
+                try {
+                    const local = await loadTurmasFromLocal(escolaId)
+                    setTurmas(local)
+                    setTurmasSource('local')
+                    setError(null)
+                    return
+                } catch {
+                    // fall through
+                }
+            }
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar turmas'
             console.error('❌ ReportsPage: Error loading turmas:', err)
             setError(translateError(errorMessage))
@@ -1074,6 +1148,34 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
 
     const loadTurmaDetails = async () => {
         try {
+            const escolaId =
+                escolaProfile?.id ||
+                professorProfile?.escola_id ||
+                secretarioProfile?.escola_id ||
+                selectedEscola ||
+                ''
+            if (!selectedTurma) return
+
+            if (escolaId) {
+                const { data, source } = await readThroughList<Turma>({
+                    escolaId,
+                    table: 'turmas',
+                    fetchOnline: async () => {
+                        const { data, error } = await supabase
+                            .from('turmas')
+                            .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
+                            .eq('id', selectedTurma)
+                            .maybeSingle()
+                        if (error) throw error
+                        return data ? [data as Turma] : []
+                    },
+                })
+                const row = data.find((t) => t.id === selectedTurma) || data[0] || null
+                setSelectedTurmaData(row)
+                if (source === 'local') setTurmasSource('local')
+                return
+            }
+
             const { data, error } = await supabase
                 .from('turmas')
                 .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
@@ -1084,20 +1186,111 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             setSelectedTurmaData(data)
         } catch (err) {
             console.error('Error loading turma details:', err)
+            const cached = turmas.find((t) => t.id === selectedTurma) || null
+            if (cached) setSelectedTurmaData(cached)
         }
+    }
+
+    const loadDisciplinasFromLocal = async (
+        escolaId: string,
+        turmaId: string,
+        professorId?: string,
+    ): Promise<Disciplina[]> => {
+        const [localDisc, localTp] = await Promise.all([
+            listEntities<Disciplina & { turma_id?: string; professor_id?: string; ordem?: number }>(
+                escolaId,
+                'disciplinas',
+            ),
+            professorId
+                ? listEntities<{
+                      turma_id?: string
+                      professor_id?: string
+                      disciplina_id?: string
+                  }>(escolaId, 'turma_professores')
+                : Promise.resolve([]),
+        ])
+
+        if (professorId) {
+            const linkedIds = new Set(
+                localTp
+                    .filter(
+                        (tp) =>
+                            String(tp.professor_id || '') === String(professorId) &&
+                            String(tp.turma_id || '') === String(turmaId),
+                    )
+                    .map((tp) => String(tp.disciplina_id || ''))
+                    .filter(Boolean),
+            )
+            if (linkedIds.size > 0) {
+                return localDisc
+                    .filter((d) => linkedIds.has(String(d.id)))
+                    .map((d) => ({
+                        id: d.id,
+                        nome: d.nome,
+                        codigo_disciplina: d.codigo_disciplina,
+                        ordem: d.ordem,
+                    }))
+                    .sort((a, b) => Number(a.ordem || 0) - Number(b.ordem || 0))
+            }
+            return localDisc
+                .filter(
+                    (d) =>
+                        String(d.turma_id || '') === String(turmaId) &&
+                        String(d.professor_id || '') === String(professorId),
+                )
+                .map((d) => ({
+                    id: d.id,
+                    nome: d.nome,
+                    codigo_disciplina: d.codigo_disciplina,
+                    ordem: d.ordem,
+                }))
+                .sort((a, b) => Number(a.ordem || 0) - Number(b.ordem || 0))
+        }
+
+        return localDisc
+            .filter((d) => String(d.turma_id || '') === String(turmaId))
+            .map((d) => ({
+                id: d.id,
+                nome: d.nome,
+                codigo_disciplina: d.codigo_disciplina,
+                ordem: d.ordem,
+            }))
+            .sort((a, b) => Number(a.ordem || 0) - Number(b.ordem || 0))
     }
 
     const loadDisciplinas = async () => {
         try {
-            let disciplinasData: any[] = []
+            let disciplinasData: Disciplina[] = []
+            const escolaId =
+                escolaProfile?.id ||
+                professorProfile?.escola_id ||
+                secretarioProfile?.escola_id ||
+                selectedEscola ||
+                ''
 
-            if (isProfessor && professorProfile) {
-                console.log('📊 ReportsPage: Loading disciplinas for professor:', professorProfile.id, 'turma:', selectedTurma)
+            await refreshConnectivity()
+            const probe = getConnectivitySnapshot()
+            const canOnline = probe.browserOnline && probe.serverReachable
 
-                // Try NEW MODEL first: Get disciplinas via turma_professores
-                const { data: turmaProfsData, error: turmaProfsError } = await supabase
-                    .from('turma_professores')
-                    .select(`
+            if (!selectedTurma) {
+                setDisciplinas([])
+                return
+            }
+
+            if (!canOnline && escolaId) {
+                disciplinasData = await loadDisciplinasFromLocal(
+                    escolaId,
+                    selectedTurma,
+                    isProfessor ? professorProfile?.id : undefined,
+                )
+                setDisciplinas(disciplinasData)
+                setTurmasSource('local')
+            } else if (isProfessor && professorProfile) {
+                try {
+                    const { data: turmaProfsData, error: turmaProfsError } = await supabase
+                        .from('turma_professores')
+                        .select(
+                            `
                         disciplina_id,
                         disciplinas!inner (
                             id,
@@ -1105,59 +1298,98 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                             codigo_disciplina,
                             ordem
                         )
-                    `)
-                    .eq('professor_id', professorProfile.id)
-                    .eq('turma_id', selectedTurma)
-
-                console.log('📊 ReportsPage: Turma_professores disciplinas query result:', {
-                    count: turmaProfsData?.length || 0,
-                    error: turmaProfsError
-                })
-
-                if (!turmaProfsError && turmaProfsData && turmaProfsData.length > 0) {
-                    // NEW MODEL: Extract disciplinas from turma_professores
-                    console.log('✅ ReportsPage: Using NEW model (turma_professores)')
-                    disciplinasData = turmaProfsData.map(tp => tp.disciplinas)
-                } else {
-                    // OLD MODEL fallback: Query disciplinas directly
-                    console.log('⚠️ ReportsPage: Falling back to OLD model (disciplinas.professor_id)')
-
-                    const { data, error } = await supabase
-                        .from('disciplinas')
-                        .select('id, nome, codigo_disciplina, ordem')
-                        .eq('turma_id', selectedTurma)
+                    `,
+                        )
                         .eq('professor_id', professorProfile.id)
-                        .order('ordem')
+                        .eq('turma_id', selectedTurma)
 
-                    if (error) throw error
-                    disciplinasData = data || []
+                    if (!turmaProfsError && turmaProfsData && turmaProfsData.length > 0) {
+                        disciplinasData = turmaProfsData.map(
+                            (tp) => tp.disciplinas as unknown as Disciplina,
+                        )
+                    } else {
+                        const { data, error } = await supabase
+                            .from('disciplinas')
+                            .select('id, nome, codigo_disciplina, ordem')
+                            .eq('turma_id', selectedTurma)
+                            .eq('professor_id', professorProfile.id)
+                            .order('ordem')
 
-                    console.log('📊 ReportsPage: Old model disciplinas query result:', {
-                        count: disciplinasData.length
-                    })
+                        if (error) throw error
+                        disciplinasData = (data || []) as Disciplina[]
+                    }
+
+                    setDisciplinas(disciplinasData)
+                } catch (err) {
+                    if (escolaId && isNetworkError(err)) {
+                        disciplinasData = await loadDisciplinasFromLocal(
+                            escolaId,
+                            selectedTurma,
+                            professorProfile.id,
+                        )
+                        setDisciplinas(disciplinasData)
+                        setTurmasSource('local')
+                    } else {
+                        throw err
+                    }
                 }
-
+            } else if (escolaId) {
+                const { data, source } = await readThroughList<
+                    Disciplina & { turma_id?: string; id: string }
+                >({
+                    escolaId,
+                    table: 'disciplinas',
+                    fetchOnline: async () => {
+                        const { data, error } = await supabase
+                            .from('disciplinas')
+                            .select('id, nome, codigo_disciplina, ordem, turma_id')
+                            .eq('turma_id', selectedTurma)
+                            .order('ordem')
+                        if (error) throw error
+                        return (data || []) as Array<Disciplina & { turma_id?: string; id: string }>
+                    },
+                })
+                disciplinasData = (source === 'local'
+                    ? data.filter((d) => String(d.turma_id || '') === String(selectedTurma))
+                    : data
+                ).map((d) => ({
+                    id: d.id,
+                    nome: d.nome,
+                    codigo_disciplina: d.codigo_disciplina,
+                    ordem: d.ordem,
+                }))
                 setDisciplinas(disciplinasData)
-                console.log('✅ ReportsPage: Loaded', disciplinasData.length, 'disciplinas')
-            } else {
-                // For escola: load all disciplinas for the turma
-                let query = supabase
-                    .from('disciplinas')
-                    .select('id, nome, codigo_disciplina, ordem')
-                    .eq('turma_id', selectedTurma)
-
-                const { data, error } = await query.order('ordem')
-
-                if (error) throw error
-                disciplinasData = data || []
-                setDisciplinas(disciplinasData)
+                if (source === 'local') setTurmasSource('local')
             }
 
-            // Auto-select first discipline
-            if (disciplinasData && disciplinasData.length > 0 && !selectedDisciplina) {
+            if (disciplinasData.length > 0 && !selectedDisciplina) {
                 setSelectedDisciplina(disciplinasData[0].id)
             }
         } catch (err) {
+            const escolaId =
+                escolaProfile?.id ||
+                professorProfile?.escola_id ||
+                secretarioProfile?.escola_id ||
+                selectedEscola ||
+                ''
+            if (escolaId && selectedTurma && (isNetworkError(err) || !navigator.onLine)) {
+                try {
+                    const local = await loadDisciplinasFromLocal(
+                        escolaId,
+                        selectedTurma,
+                        isProfessor ? professorProfile?.id : undefined,
+                    )
+                    setDisciplinas(local)
+                    setTurmasSource('local')
+                    setError(null)
+                    if (local.length > 0 && !selectedDisciplina) {
+                        setSelectedDisciplina(local[0].id)
+                    }
+                    return
+                } catch {
+                    // fall through
+                }
+            }
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar disciplinas'
             console.error('❌ ReportsPage: Error loading disciplinas:', err)
             setError(translateError(errorMessage))
@@ -1169,14 +1401,36 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             setLoadingData(true)
             setError(null)
 
-            // Load turma details
-            const { data: turmaData, error: turmaError } = await supabase
-                .from('turmas')
-                .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
-                .eq('id', selectedTurma)
-                .single()
+            const escolaId = reportsEscolaId || selectedEscola || ''
+            let useLocal = !(await reportsCanOnline())
+            if (useLocal && !escolaId) {
+                setError('Sem dados offline. Ligue-se à internet e descarregue o catálogo da escola.')
+                setMiniPautaData(null)
+                return
+            }
 
-            if (turmaError) throw turmaError
+            const loadTurma = async () => {
+                if (!useLocal) {
+                    try {
+                        const { data, error } = await supabase
+                            .from('turmas')
+                            .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
+                            .eq('id', selectedTurma)
+                            .single()
+                        if (error) throw error
+                        return data as Turma
+                    } catch (err) {
+                        if (!escolaId || !isNetworkError(err)) throw err
+                        useLocal = true
+                    }
+                }
+                const local = await loadReportTurmaLocal(escolaId, selectedTurma)
+                if (!local) throw new Error('Turma não encontrada nos dados offline')
+                setTurmasSource('local')
+                return local as Turma
+            }
+
+            const turmaData = await loadTurma()
 
             // Extract classe from turma name (e.g., "10ª Classe A" -> "10ª Classe")
             const extractClasse = (turmaName: string): string | undefined => {
@@ -1193,14 +1447,26 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             // Load disciplina details (skip if all disciplines mode)
             let disciplinaData: any = null
             if (!isAllDisciplines) {
-                const { data, error: disciplinaError } = await supabase
-                    .from('disciplinas')
-                    .select('id, nome, codigo_disciplina')
-                    .eq('id', selectedDisciplina)
-                    .single()
-
-                if (disciplinaError) throw disciplinaError
-                disciplinaData = data
+                if (!useLocal) {
+                    try {
+                        const { data, error: disciplinaError } = await supabase
+                            .from('disciplinas')
+                            .select('id, nome, codigo_disciplina')
+                            .eq('id', selectedDisciplina)
+                            .single()
+                        if (disciplinaError) throw disciplinaError
+                        disciplinaData = data
+                    } catch (err) {
+                        if (!escolaId || !isNetworkError(err)) throw err
+                        useLocal = true
+                    }
+                }
+                if (!disciplinaData) {
+                    const local = await loadReportDisciplinaLocal(escolaId, selectedDisciplina)
+                    if (!local) throw new Error('Disciplina não encontrada nos dados offline')
+                    disciplinaData = local
+                    setTurmasSource('local')
+                }
             } else {
                 // For "all disciplines" mode, create a placeholder
                 disciplinaData = {
@@ -1211,14 +1477,25 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             }
 
             // Load componentes based on mode
-            let componentesData: any[]
+            let componentesData: any[] = []
 
-            if (isAllDisciplines && isPrimary) {
-                // PRIMARY EDUCATION - ALL DISCIPLINES MODE
-                // Load components from ALL disciplines for the selected trimestre
-                const { data, error: componentesError } = await supabase
-                    .from('componentes_avaliacao')
-                    .select(`
+            const loadComponentesLocal = async () => {
+                setTurmasSource('local')
+                return loadReportComponentesLocal(escolaId, {
+                    turmaId: selectedTurma,
+                    disciplinaId: selectedDisciplina,
+                    trimestre,
+                    allDisciplines: Boolean(isAllDisciplines && isPrimary),
+                })
+            }
+
+            if (useLocal) {
+                componentesData = await loadComponentesLocal()
+            } else if (isAllDisciplines && isPrimary) {
+                try {
+                    const { data, error: componentesError } = await supabase
+                        .from('componentes_avaliacao')
+                        .select(`
                         id, 
                         codigo_componente,
                         disciplina_id,
@@ -1231,30 +1508,28 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                         depends_on_components,
                         disciplinas!inner(nome, ordem)
                     `)
-                    .eq('turma_id', selectedTurma)
-                    .eq('trimestre', trimestre)
-                    .order('disciplinas(ordem)')
-                    .order('ordem')
+                        .eq('turma_id', selectedTurma)
+                        .eq('trimestre', trimestre)
+                        .order('disciplinas(ordem)')
+                        .order('ordem')
 
-                if (componentesError) throw componentesError
+                    if (componentesError) throw componentesError
 
-                console.log('🔍 Dados RAW do Supabase:', data?.slice(0, 2).map(c => ({
-                    codigo: c.codigo_componente,
-                    disciplinas_obj: c.disciplinas
-                })))
-
-                // Map the nested disciplina name and ordem to flat properties
-                componentesData = (data || []).map((comp: any) => ({
-                    ...comp,
-                    disciplina_nome: comp.disciplinas?.nome,
-                    disciplina_ordem: comp.disciplinas?.ordem
-                }))
-                console.log('📊 ReportsPage (All Disciplines): Componentes carregados:', componentesData.map(c => ({ nome: c.disciplina_nome, ordem: c.disciplina_ordem, codigo: c.codigo_componente })))
+                    componentesData = (data || []).map((comp: any) => ({
+                        ...comp,
+                        disciplina_nome: comp.disciplinas?.nome,
+                        disciplina_ordem: comp.disciplinas?.ordem
+                    }))
+                } catch (err) {
+                    if (!escolaId || !isNetworkError(err)) throw err
+                    useLocal = true
+                    componentesData = await loadComponentesLocal()
+                }
             } else if (trimestre === 'all') {
-                // Load ALL components from all trimesters (including calculated components for display in reports)
-                const { data, error: componentesError } = await supabase
-                    .from('componentes_avaliacao')
-                    .select(`
+                try {
+                    const { data, error: componentesError } = await supabase
+                        .from('componentes_avaliacao')
+                        .select(`
                         id, 
                         codigo_componente, 
                         nome, 
@@ -1267,24 +1542,27 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                         tipo_calculo,
                         disciplinas!inner(nome, ordem)
                     `)
-                    .eq('disciplina_id', selectedDisciplina)
-                    .eq('turma_id', selectedTurma)
-                    .order('trimestre')
-                    .order('ordem')
+                        .eq('disciplina_id', selectedDisciplina)
+                        .eq('turma_id', selectedTurma)
+                        .order('trimestre')
+                        .order('ordem')
 
-                if (componentesError) throw componentesError
-                // Map the nested disciplina name and ordem to flat properties
-                componentesData = (data || []).map((comp: any) => ({
-                    ...comp,
-                    disciplina_nome: comp.disciplinas?.nome,
-                    disciplina_ordem: comp.disciplinas?.ordem
-                }))
-                console.log('📊 ReportsPage (trimestre=all): Componentes carregados:', componentesData.map(c => ({ nome: c.disciplina_nome, ordem: c.disciplina_ordem, codigo: c.codigo_componente })))
+                    if (componentesError) throw componentesError
+                    componentesData = (data || []).map((comp: any) => ({
+                        ...comp,
+                        disciplina_nome: comp.disciplinas?.nome,
+                        disciplina_ordem: comp.disciplinas?.ordem
+                    }))
+                } catch (err) {
+                    if (!escolaId || !isNetworkError(err)) throw err
+                    useLocal = true
+                    componentesData = await loadComponentesLocal()
+                }
             } else {
-                // Load components for specific trimestre (including calculated components for display in reports)
-                const { data, error: componentesError } = await supabase
-                    .from('componentes_avaliacao')
-                    .select(`
+                try {
+                    const { data, error: componentesError } = await supabase
+                        .from('componentes_avaliacao')
+                        .select(`
                         id, 
                         codigo_componente, 
                         nome, 
@@ -1297,42 +1575,168 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                         tipo_calculo,
                         disciplinas!inner(nome, ordem)
                     `)
-                    .eq('disciplina_id', selectedDisciplina)
-                    .eq('turma_id', selectedTurma)
-                    .eq('trimestre', trimestre)
-                    .order('ordem')
+                        .eq('disciplina_id', selectedDisciplina)
+                        .eq('turma_id', selectedTurma)
+                        .eq('trimestre', trimestre)
+                        .order('ordem')
 
-                if (componentesError) throw componentesError
-                // Map the nested disciplina name and ordem to flat properties
-                componentesData = (data || []).map((comp: any) => ({
-                    ...comp,
-                    disciplina_nome: comp.disciplinas?.nome,
-                    disciplina_ordem: comp.disciplinas?.ordem
-                }))
-                console.log('📊 ReportsPage (trimestre específico): Componentes carregados:', componentesData.map(c => ({ nome: c.disciplina_nome, ordem: c.disciplina_ordem, codigo: c.codigo_componente })))
+                    if (componentesError) throw componentesError
+                    componentesData = (data || []).map((comp: any) => ({
+                        ...comp,
+                        disciplina_nome: comp.disciplinas?.nome,
+                        disciplina_ordem: comp.disciplinas?.ordem
+                    }))
+                } catch (err) {
+                    if (!escolaId || !isNetworkError(err)) throw err
+                    useLocal = true
+                    componentesData = await loadComponentesLocal()
+                }
             }
 
             if (!componentesData || componentesData.length === 0) {
-                setError('Nenhum componente de avaliação configurado para esta disciplina')
+                setError(
+                    useLocal
+                        ? 'Nenhum componente offline para esta disciplina. Descarregue o catálogo online.'
+                        : 'Nenhum componente de avaliação configurado para esta disciplina',
+                )
                 setMiniPautaData(null)
                 return
             }
 
-
             // Load alunos
-            const { data: alunosData, error: alunosError } = await supabase
-                .from('alunos')
-                .select('id, numero_processo, nome_completo, genero')
-                .eq('turma_id', selectedTurma)
-                .eq('ativo', true)
-                .order('nome_completo')
+            let alunosData: Array<{
+                id: string
+                numero_processo: string
+                nome_completo: string
+                genero?: string | null
+            }> = []
 
-            if (alunosError) throw alunosError
+            if (useLocal) {
+                alunosData = await loadReportAlunosLocal(escolaId, selectedTurma)
+                setTurmasSource('local')
+            } else {
+                try {
+                    const { data, error: alunosError } = await supabase
+                        .from('alunos')
+                        .select('id, numero_processo, nome_completo, genero')
+                        .eq('turma_id', selectedTurma)
+                        .eq('ativo', true)
+                        .order('nome_completo')
+                    if (alunosError) throw alunosError
+                    alunosData = data || []
+                } catch (err) {
+                    if (!escolaId || !isNetworkError(err)) throw err
+                    useLocal = true
+                    alunosData = await loadReportAlunosLocal(escolaId, selectedTurma)
+                    setTurmasSource('local')
+                }
+            }
 
             if (!alunosData || alunosData.length === 0) {
-                setError('Nenhum aluno encontrado nesta turma')
+                setError(
+                    useLocal
+                        ? 'Nenhum aluno offline nesta turma. Descarregue o catálogo online.'
+                        : 'Nenhum aluno encontrado nesta turma',
+                )
                 setMiniPautaData(null)
                 return
+            }
+
+            const loadEscolaInfo = async () => {
+                if (useLocal && escolaId) {
+                    return loadReportEscolaLocal(escolaId)
+                }
+                try {
+                    if (escolaId) {
+                        const { data } = await supabase
+                            .from('escolas')
+                            .select('nome, provincia, municipio')
+                            .eq('id', escolaId)
+                            .maybeSingle()
+                        if (data) return data
+                    }
+                    const { data: escolaData } = await supabase
+                        .from('escolas')
+                        .select('nome, provincia, municipio')
+                        .limit(1)
+                        .maybeSingle()
+                    return escolaData || undefined
+                } catch {
+                    return escolaId ? loadReportEscolaLocal(escolaId) : undefined
+                }
+            }
+
+            const loadNotas = async (opts: {
+                trimestre?: number | number[] | 'all'
+                componenteIds: string[]
+                includeTrimestreCol?: boolean
+            }) => {
+                if (useLocal) {
+                    return loadReportNotasLocal(escolaId, {
+                        turmaId: selectedTurma,
+                        componenteIds: opts.componenteIds,
+                        trimestre: opts.trimestre ?? 'all',
+                    })
+                }
+                try {
+                    // Full turma mirror (paged) — prepares complete offline catalog
+                    const { data: allTurmaRows, error: allErr } = await fetchAllPaged<{
+                        id?: string
+                        aluno_id: string
+                        componente_id: string
+                        valor: number
+                        trimestre?: number
+                        turma_id?: string
+                        updated_at?: string
+                        data_lancamento?: string
+                    }>(
+                        () =>
+                            supabase
+                                .from('notas')
+                                .select(
+                                    'id, aluno_id, componente_id, valor, trimestre, turma_id, updated_at, data_lancamento',
+                                )
+                                .eq('turma_id', selectedTurma)
+                                .order('id'),
+                        { pageSize: 1000 },
+                    )
+                    if (allErr) throw allErr
+
+                    if (escolaId && allTurmaRows.length) {
+                        await putEntities(
+                            escolaId,
+                            'notas',
+                            allTurmaRows.map((r) => ({
+                                id: notaMirrorId(r),
+                                data: { ...r, turma_id: r.turma_id || selectedTurma },
+                                updatedAt: r.updated_at || r.data_lancamento || undefined,
+                            })),
+                        )
+                    }
+
+                    const idSet = new Set(opts.componenteIds.map(String))
+                    const trimestres =
+                        opts.trimestre === 'all' || opts.trimestre == null
+                            ? null
+                            : Array.isArray(opts.trimestre)
+                              ? new Set(opts.trimestre.map(Number))
+                              : new Set([Number(opts.trimestre)])
+
+                    return allTurmaRows.filter((r) => {
+                        if (!idSet.has(String(r.componente_id))) return false
+                        if (trimestres && !trimestres.has(Number(r.trimestre))) return false
+                        return true
+                    })
+                } catch (err) {
+                    if (!escolaId || !isNetworkError(err)) throw err
+                    useLocal = true
+                    setTurmasSource('local')
+                    return loadReportNotasLocal(escolaId, {
+                        turmaId: selectedTurma,
+                        componenteIds: opts.componenteIds,
+                        trimestre: opts.trimestre ?? 'all',
+                    })
+                }
             }
 
             // Cálculos vêm exclusivamente de tipo_calculo + formula_expression
@@ -1341,14 +1745,10 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             // Handle ALL DISCIPLINES mode (Primary Education)
             if (isAllDisciplines && isPrimary) {
                 // Load notas for all components in the selected trimestre
-                const { data: notasData, error: notasError } = await supabase
-                    .from('notas')
-                    .select('aluno_id, componente_id, valor')
-                    .eq('turma_id', selectedTurma)
-                    .eq('trimestre', trimestre)
-                    .in('componente_id', componentesData.map(c => c.id))
-
-                if (notasError) throw notasError
+                const notasData = await loadNotas({
+                    trimestre: Number(trimestre) || 1,
+                    componenteIds: componentesData.map((c) => c.id),
+                })
 
                 // Process data: organize by student with all disciplines
                 const alunosComNotas = alunosData.map(aluno => {
@@ -1416,12 +1816,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                 }).filter(n => n > 0)
                 const estatisticas = calculateStatistics(notasFinais, turmaData.nivel_ensino)
 
-                // Load escola info (optional)
-                const { data: escolaData } = await supabase
-                    .from('escolas')
-                    .select('nome, provincia, municipio')
-                    .limit(1)
-                    .single()
+                const escolaData = await loadEscolaInfo()
 
                 setMiniPautaData({
                     turma: turmaData,
@@ -1437,14 +1832,11 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
 
             } else if (trimestre === 'all') {
                 // Load notas from all trimestres
-                const { data: allNotasData, error: notasError } = await supabase
-                    .from('notas')
-                    .select('aluno_id, componente_id, valor, trimestre')
-                    .eq('turma_id', selectedTurma)
-                    .in('componente_id', componentesData.map(c => c.id))
-                    .in('trimestre', [1, 2, 3])
-
-                if (notasError) throw notasError
+                const allNotasData = await loadNotas({
+                    trimestre: [1, 2, 3],
+                    componenteIds: componentesData.map((c) => c.id),
+                    includeTrimestreCol: true,
+                })
 
                 // Process data: organize by trimestre with component grades
                 const alunosComNotas = alunosData.map(aluno => {
@@ -1557,12 +1949,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                 }).filter(n => n > 0)
                 const estatisticas = calculateStatistics(notasFinais, turmaData.nivel_ensino)
 
-                // Load escola info (optional)
-                const { data: escolaData } = await supabase
-                    .from('escolas')
-                    .select('nome, provincia, municipio')
-                    .limit(1)
-                    .single()
+                const escolaData = await loadEscolaInfo()
 
                 setMiniPautaData({
                     turma: turmaData,
@@ -1607,9 +1994,31 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                             .filter(Boolean)
                     )]
 
-                    let depQuery = supabase
-                        .from('componentes_avaliacao')
-                        .select(`
+                    if (useLocal) {
+                        const localComps = await loadReportComponentesLocal(escolaId, {
+                            turmaId: selectedTurma,
+                            trimestre: 'all',
+                            allDisciplines: true,
+                        })
+                        allDependencyComponents = localComps.filter((c: any) => {
+                            if (allDependencyIds.size > 0) return allDependencyIds.has(c.id)
+                            if (disciplinaIds.length > 0 && !disciplinaIds.includes(c.disciplina_id)) {
+                                return false
+                            }
+                            return !(c.is_calculated && c.tipo_calculo === 'anual')
+                        })
+                        if (allDependencyComponents.length > 0) {
+                            allDependencyNotas = await loadReportNotasLocal(escolaId, {
+                                turmaId: selectedTurma,
+                                componenteIds: allDependencyComponents.map((c: any) => c.id),
+                                trimestre: 'all',
+                            })
+                        }
+                    } else {
+                        try {
+                            let depQuery = supabase
+                                .from('componentes_avaliacao')
+                                .select(`
                                 id, 
                                 codigo_componente, 
                                 nome, 
@@ -1621,47 +2030,62 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                                 depends_on_components,
                                 tipo_calculo
                             `)
-                        .eq('turma_id', selectedTurma)
-
-                    if (allDependencyIds.size > 0) {
-                        depQuery = depQuery.in('id', Array.from(allDependencyIds))
-                    } else if (disciplinaIds.length > 0) {
-                        depQuery = depQuery.in('disciplina_id', disciplinaIds)
-                    }
-
-                    const { data: depComponentsData, error: depError } = await depQuery
-
-                    if (!depError && depComponentsData?.length) {
-                        // Prefer non-annual deps (MT/MAC/NPT); keep annual ones only if explicitly linked
-                        allDependencyComponents = depComponentsData.filter((c: any) =>
-                            allDependencyIds.size > 0
-                                ? allDependencyIds.has(c.id)
-                                : !(c.is_calculated && c.tipo_calculo === 'anual')
-                        )
-
-                        if (allDependencyComponents.length > 0) {
-                            const { data: depNotasData, error: depNotasError } = await supabase
-                                .from('notas')
-                                .select('aluno_id, componente_id, valor, trimestre')
                                 .eq('turma_id', selectedTurma)
-                                .in('componente_id', allDependencyComponents.map((c: any) => c.id))
 
-                            if (!depNotasError && depNotasData) {
-                                allDependencyNotas = depNotasData
+                            if (allDependencyIds.size > 0) {
+                                depQuery = depQuery.in('id', Array.from(allDependencyIds))
+                            } else if (disciplinaIds.length > 0) {
+                                depQuery = depQuery.in('disciplina_id', disciplinaIds)
+                            }
+
+                            const { data: depComponentsData, error: depError } = await depQuery
+
+                            if (!depError && depComponentsData?.length) {
+                                allDependencyComponents = depComponentsData.filter((c: any) =>
+                                    allDependencyIds.size > 0
+                                        ? allDependencyIds.has(c.id)
+                                        : !(c.is_calculated && c.tipo_calculo === 'anual')
+                                )
+
+                                if (allDependencyComponents.length > 0) {
+                                    allDependencyNotas = await loadNotas({
+                                        trimestre: 'all',
+                                        componenteIds: allDependencyComponents.map((c: any) => c.id),
+                                        includeTrimestreCol: true,
+                                    })
+                                }
+                            }
+                        } catch (err) {
+                            if (!escolaId || !isNetworkError(err)) throw err
+                            useLocal = true
+                            const localComps = await loadReportComponentesLocal(escolaId, {
+                                turmaId: selectedTurma,
+                                trimestre: 'all',
+                                allDisciplines: true,
+                            })
+                            allDependencyComponents = localComps.filter((c: any) => {
+                                if (allDependencyIds.size > 0) return allDependencyIds.has(c.id)
+                                if (disciplinaIds.length > 0 && !disciplinaIds.includes(c.disciplina_id)) {
+                                    return false
+                                }
+                                return !(c.is_calculated && c.tipo_calculo === 'anual')
+                            })
+                            if (allDependencyComponents.length > 0) {
+                                allDependencyNotas = await loadReportNotasLocal(escolaId, {
+                                    turmaId: selectedTurma,
+                                    componenteIds: allDependencyComponents.map((c: any) => c.id),
+                                    trimestre: 'all',
+                                })
                             }
                         }
                     }
                 }
 
                 // Load grades for the current trimester's components
-                const { data: notasData, error: notasError } = await supabase
-                    .from('notas')
-                    .select('aluno_id, componente_id, valor')
-                    .eq('turma_id', selectedTurma)
-                    .eq('trimestre', trimestre)
-                    .in('componente_id', componentesData.map(c => c.id))
-
-                if (notasError) throw notasError
+                const notasData = await loadNotas({
+                    trimestre: Number(trimestre) || 1,
+                    componenteIds: componentesData.map((c) => c.id),
+                })
 
                 // Process data
                 const alunosComNotas = alunosData.map(aluno => {
@@ -1760,12 +2184,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                 // MT is no longer calculated automatically
                 // It should be configured as a calculated component if needed
 
-                // Load escola info (optional)
-                const { data: escolaData } = await supabase
-                    .from('escolas')
-                    .select('nome, provincia, municipio')
-                    .limit(1)
-                    .single()
+                const escolaData = await loadEscolaInfo()
 
                 setMiniPautaData({
                     turma: turmaData,
@@ -1780,8 +2199,11 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                 })
             }
 
+            if (useLocal) setTurmasSource('local')
+
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar dados'
+            console.error('❌ ReportsPage: Error loading mini-pauta:', err)
             setError(translateError(errorMessage))
             setMiniPautaData(null)
         } finally {
@@ -2252,76 +2674,51 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             setMapaLoading(true)
             setError(null)
 
-            // Load escola data
-            let escola_id: string | undefined
-            if (escolaProfile) escola_id = escolaProfile.id
-            else if (professorProfile) escola_id = professorProfile.escola_id
-            else if (secretarioProfile) escola_id = secretarioProfile.escola_id
-
-            const { data: escolaData } = escola_id
-                ? await supabase.from('escolas').select('nome, provincia, municipio, codigo_escola').eq('id', escola_id).single()
-                : { data: null }
-
-            // Load turmas info (classe is not a DB column — derived from nome)
-            const { data: turmasData, error: turmasError } = await supabase
-                .from('turmas')
-                .select('id, nome, codigo_turma, ano_lectivo, nivel_ensino')
-                .in('id', turmaIds)
-
-            if (turmasError) throw turmasError
-            if (!turmasData || turmasData.length === 0) throw new Error('Turmas não encontradas')
+            const escola_id = reportsEscolaId || selectedEscola || ''
+            if (!escola_id) throw new Error('Escola não identificada')
 
             const extractClasseFromNome = (turmaName: string): string => {
                 const match = turmaName.match(/(\d+[ªº]\s*Classe)/i)
                 return match ? match[1] : turmaName
             }
 
-            const anoLectivo = turmasData[0].ano_lectivo
-
             const turmasProcessadas: MapaAproveitamentoTurmaData[] = []
+            let anoLectivo = new Date().getFullYear()
+            let escolaData: { nome: string; provincia?: string; municipio?: string; codigo_escola?: string } | null = null
+            let anyLocal = false
 
-            for (const turma of turmasData) {
-                // Load disciplinas for this turma
-                const { data: discData, error: discError } = await supabase
-                    .from('disciplinas')
-                    .select('id, nome, codigo_disciplina')
-                    .eq('turma_id', turma.id)
-                    .order('ordem')
+            for (const turmaId of turmaIds) {
+                const bundle = await loadTurmaReportBundle({
+                    escolaId: escola_id,
+                    turmaId,
+                    trimestre: mapaTrimestre === 'anual' ? 'all' : mapaTrimestre,
+                })
+                if (bundle.source === 'local') anyLocal = true
 
-                if (discError) throw discError
-                if (!discData || discData.length === 0) continue
-
-                // Load all active students with gender
-                const { data: alunosData, error: alunosError } = await supabase
-                    .from('alunos')
-                    .select('id, genero, ativo, frequencia_anual, tipo_exame, observacao_transicao')
-                    .eq('turma_id', turma.id)
-
-                if (alunosError) throw alunosError
-
-                const todosAlunos = alunosData || []
-
-                // Load all componentes for this turma
-                const { data: compData, error: compError } = await supabase
-                    .from('componentes_avaliacao')
-                    .select('id, codigo_componente, nome, peso_percentual, trimestre, disciplina_id, is_calculated, formula_expression, depends_on_components, tipo_calculo')
-                    .eq('turma_id', turma.id)
-                    .in('disciplina_id', discData.map(d => d.id))
-
-                if (compError) throw compError
-
-                // Load notas — filter by trimestre or all
-                let notasQuery = supabase
-                    .from('notas')
-                    .select('aluno_id, componente_id, valor, trimestre')
-                    .eq('turma_id', turma.id)
-
-                if (mapaTrimestre !== 'anual') {
-                    notasQuery = notasQuery.eq('trimestre', mapaTrimestre)
+                const turma = bundle.turma
+                anoLectivo = turma.ano_lectivo || anoLectivo
+                if (!escolaData && bundle.escola) {
+                    escolaData = {
+                        nome: bundle.escola.nome,
+                        provincia: bundle.escola.provincia,
+                        municipio: bundle.escola.municipio,
+                        codigo_escola: bundle.escola.codigo_escola,
+                    }
                 }
 
-                const { data: notasData, error: notasError } = await notasQuery
-                if (notasError) throw notasError
+                const discData = bundle.disciplinas
+                if (!discData.length) continue
+
+                const todosAlunos = bundle.alunos.map((a) => ({
+                    id: a.id,
+                    genero: a.genero,
+                    ativo: a.ativo !== false,
+                    frequencia_anual: a.frequencia_anual ?? null,
+                    tipo_exame: a.tipo_exame ?? null,
+                    observacao_transicao: a.observacao_transicao ?? null,
+                }))
+                const compData = bundle.componentes
+                const notasData = bundle.notas
 
                 // Process each disciplina
                 const disciplinasProcessadas = discData.map(disc => {
@@ -2450,6 +2847,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                 })
             }
 
+            if (anyLocal) setTurmasSource('local')
             setMapaData({
                 escola: escolaData || { nome: 'Escola', provincia: '', municipio: '' },
                 ano_lectivo: anoLectivo,
@@ -2458,7 +2856,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             })
         } catch (err) {
             const msg = err instanceof Error ? err.message : 'Erro ao carregar mapa de aproveitamento'
-            setError(msg)
+            console.error('❌ ReportsPage: mapa offline/online:', err)
+            setError(translateError(msg))
         } finally {
             setMapaLoading(false)
         }
@@ -2521,67 +2920,38 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             setQuadroHonraLoading(true)
             setError(null)
 
-            let escola_id: string | undefined
-            if (escolaProfile) escola_id = escolaProfile.id
-            else if (professorProfile) escola_id = professorProfile.escola_id
-            else if (secretarioProfile) escola_id = secretarioProfile.escola_id
+            const escola_id = reportsEscolaId || selectedEscola || ''
+            if (!escola_id) throw new Error('Escola não identificada')
 
-            const { data: escolaData } = escola_id
-                ? await supabase.from('escolas').select('nome, provincia, municipio, codigo_escola').eq('id', escola_id).single()
-                : { data: null }
+            const bundle = await loadTurmaReportBundle({
+                escolaId: escola_id,
+                turmaId: selectedTurma,
+                trimestre: quadroHonraTrimestre === 'anual' ? 'all' : quadroHonraTrimestre,
+                disciplinaId:
+                    quadroHonraMode === 'disciplina' && quadroHonraDisciplina !== 'all'
+                        ? quadroHonraDisciplina
+                        : undefined,
+            })
+            if (bundle.source === 'local') setTurmasSource('local')
 
-            const { data: turmaData, error: turmaError } = await supabase
-                .from('turmas')
-                .select('id, nome, codigo_turma, ano_lectivo, nivel_ensino')
-                .eq('id', selectedTurma)
-                .single()
-
-            if (turmaError) throw turmaError
-            if (!turmaData) throw new Error('Turma não encontrada')
-
-            let discQuery = supabase
-                .from('disciplinas')
-                .select('id, nome, codigo_disciplina')
-                .eq('turma_id', selectedTurma)
-                .order('ordem')
-
+            const turmaData = bundle.turma
+            let discData = bundle.disciplinas
             if (quadroHonraMode === 'disciplina' && quadroHonraDisciplina !== 'all') {
-                discQuery = discQuery.eq('id', quadroHonraDisciplina)
+                discData = discData.filter((d) => d.id === quadroHonraDisciplina)
             }
+            if (discData.length === 0) throw new Error('Nenhuma disciplina encontrada')
 
-            const { data: discData, error: discError } = await discQuery
-            if (discError) throw discError
-            if (!discData || discData.length === 0) throw new Error('Nenhuma disciplina encontrada')
-
-            const { data: alunosData, error: alunosError } = await supabase
-                .from('alunos')
-                .select('id, numero_processo, nome_completo, genero, foto_url')
-                .eq('turma_id', selectedTurma)
-                .eq('ativo', true)
-                .order('nome_completo')
-
-            if (alunosError) throw alunosError
-            const alunosActivos = alunosData || []
-
-            const { data: compData, error: compError } = await supabase
-                .from('componentes_avaliacao')
-                .select('id, codigo_componente, nome, peso_percentual, trimestre, disciplina_id, is_calculated')
-                .eq('turma_id', selectedTurma)
-                .in('disciplina_id', discData.map((d) => d.id))
-
-            if (compError) throw compError
-
-            let notasQuery = supabase
-                .from('notas')
-                .select('aluno_id, componente_id, valor, trimestre')
-                .eq('turma_id', selectedTurma)
-
-            if (quadroHonraTrimestre !== 'anual') {
-                notasQuery = notasQuery.eq('trimestre', quadroHonraTrimestre)
-            }
-
-            const { data: notasData, error: notasError } = await notasQuery
-            if (notasError) throw notasError
+            const alunosActivos = bundle.alunos.map((a) => ({
+                id: a.id,
+                numero_processo: a.numero_processo,
+                nome_completo: a.nome_completo,
+                genero: a.genero,
+                foto_url: undefined as string | undefined,
+            }))
+            const discIds = new Set(discData.map((d) => d.id))
+            const compData = bundle.componentes.filter((c) => discIds.has(String(c.disciplina_id || '')))
+            const notasData = bundle.notas
+            const escolaData = bundle.escola
 
             const nivel = turmaData.nivel_ensino || ''
             const disciplinasProcessadas = discData.map((disc) => {
@@ -2663,7 +3033,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
             })
         } catch (err) {
             const msg = err instanceof Error ? err.message : 'Erro ao carregar Quadro de Honra'
-            setError(msg)
+            console.error('❌ ReportsPage: quadro honra:', err)
+            setError(translateError(msg))
             setQuadroHonraData(null)
         } finally {
             setQuadroHonraLoading(false)
@@ -2693,8 +3064,17 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
     }
 
 
+    const offline = useOfflineOptional()
+
     return (
         <div className="space-y-4 md:space-y-6 pb-24 md:pb-6">
+            <OfflineDataNotice
+                source={turmasSource === 'local' || offline?.isOffline ? 'local' : turmasSource}
+                entityLabel="turmas para relatórios"
+                emptyLocal={Boolean(
+                    (turmasSource === 'local' || offline?.isOffline) && turmas.length === 0,
+                )}
+            />
             {/* Header with Tabs */}
             <div>
                 <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">

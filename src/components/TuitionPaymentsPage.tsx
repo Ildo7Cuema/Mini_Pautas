@@ -48,6 +48,9 @@ import type {
     MesReferencia,
     MetodoPagamentoPropina
 } from '../types'
+import { getConnectivitySnapshot, listEntities, refreshConnectivity } from '../offline'
+import type { ReadSource } from '../offline/readThrough'
+import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
 
 interface TuitionPaymentsPageProps {
     searchQuery?: string
@@ -61,7 +64,55 @@ interface TurmaBasic {
     ano_lectivo: string
 }
 
+type AlunoComPagamentos = Aluno & { pagamentos: PagamentoMesStatus[] }
+
+/** Build 12-month payment status from local IndexedDB rows (no RPC). */
+function buildAlunosComPagamentosLocal(
+    alunosLocal: Aluno[],
+    paysLocal: PagamentoPropina[],
+    valorMensalidade: number,
+    ano: number,
+): AlunoComPagamentos[] {
+    const valorTotal = Number(valorMensalidade) || 0
+    return alunosLocal.map((aluno) => {
+        const pagamentos: PagamentoMesStatus[] = Array.from({ length: 12 }, (_, idx) => {
+            const mes = idx + 1
+            const detalhes = paysLocal.filter(
+                (p) =>
+                    String(p.aluno_id) === String(aluno.id) &&
+                    Number(p.ano_referencia) === Number(ano) &&
+                    Number(p.mes_referencia) === mes &&
+                    p.estado !== 'anulado',
+            )
+            const valor_pago = detalhes.reduce((sum, p) => sum + Number(p.valor || 0), 0)
+            const status: PagamentoMesStatus['status'] =
+                valorTotal > 0 && valor_pago >= valorTotal
+                    ? 'pago'
+                    : valor_pago > 0
+                      ? 'parcial'
+                      : 'pendente'
+            return {
+                mes,
+                status,
+                valor_pago,
+                valor_total: valorTotal,
+                detalhes_pagamentos: detalhes.map((p) => ({
+                    id: p.id,
+                    data: p.data_pagamento,
+                    valor: Number(p.valor || 0),
+                    recibo: p.numero_recibo,
+                    estado: p.estado,
+                    hash_control: p.hash_control,
+                })),
+            }
+        })
+        return { ...aluno, pagamentos }
+    })
+}
+
 export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ searchQuery = '' }) => {
+    const { isOffline } = useOfflineWriteGuard()
+    const [dataSource, setDataSource] = useState<ReadSource | null>(null)
     const { escolaProfile, secretarioProfile } = useAuth()
     const escolaId = escolaProfile?.id || secretarioProfile?.escola_id || ''
 
@@ -88,7 +139,7 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
         total_em_falta: 0,
         percentagem_recebido: 0
     })
-    const [alunos, setAlunos] = useState<Array<Aluno & { pagamentos: PagamentoMesStatus[] }>>([])
+    const [alunos, setAlunos] = useState<AlunoComPagamentos[]>([])
     const [pagamentos, setPagamentos] = useState<PagamentoPropina[]>([])
 
     // Modal state
@@ -441,6 +492,53 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
         setLoading(true)
         try {
             console.log('Loading Data for Year:', currentYear)
+            await refreshConnectivity()
+            const probe = getConnectivitySnapshot()
+            const canOnline = probe.browserOnline && probe.serverReachable
+
+            if (!canOnline) {
+                setDataSource('local')
+                const [turmasLocal, configsLocal, paysLocal, alunosLocal] = await Promise.all([
+                    listEntities<{
+                        id: string
+                        nome: string
+                        codigo_turma?: string
+                        ano_lectivo?: string
+                    }>(escolaId, 'turmas'),
+                    listEntities<PropinasConfig>(escolaId, 'propinas_config'),
+                    listEntities<PagamentoPropina>(escolaId, 'pagamentos_propinas'),
+                    listEntities<Aluno>(escolaId, 'alunos'),
+                ])
+                const turmasYear = turmasLocal.filter((t) =>
+                    String(t.ano_lectivo || '').includes(String(currentYear)),
+                )
+                setTurmas(turmasYear as typeof turmas)
+                const cfg = configsLocal[0] || null
+                setConfig(cfg)
+                if (cfg) {
+                    setConfigForm({
+                        valor_mensalidade: cfg.valor_mensalidade,
+                        meses_lectivos: normalizeMesesLectivos(cfg.meses_lectivos),
+                        descricao: cfg.descricao || '',
+                    })
+                    setPaymentForm((prev) => ({ ...prev, valor: cfg.valor_mensalidade }))
+                }
+                const paysYear = paysLocal.filter(
+                    (p) => Number(p.ano_referencia) === Number(currentYear),
+                )
+                setPagamentos(paysYear.slice(0, 50))
+                setAlunos(
+                    buildAlunosComPagamentosLocal(
+                        alunosLocal,
+                        paysYear,
+                        cfg?.valor_mensalidade || 0,
+                        currentYear,
+                    ),
+                )
+                return
+            }
+
+            setDataSource('online')
 
             // Load turmas
             console.log('Fetching turmas...')
@@ -516,7 +614,39 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
 
         } catch (err) {
             console.error('Error loading data:', err)
-            setError('Erro ao carregar dados')
+            // Network failure → local mirror
+            try {
+                setDataSource('local')
+                const turmasLocal = await listEntities<{
+                    id: string
+                    nome: string
+                    codigo_turma?: string
+                    ano_lectivo?: string
+                }>(escolaId, 'turmas')
+                setTurmas(
+                    turmasLocal.filter((t) =>
+                        String(t.ano_lectivo || '').includes(String(currentYear)),
+                    ) as typeof turmas,
+                )
+                const paysLocal = await listEntities<PagamentoPropina>(escolaId, 'pagamentos_propinas')
+                const paysYear = paysLocal.filter(
+                    (p) => Number(p.ano_referencia) === Number(currentYear),
+                )
+                setPagamentos(paysYear.slice(0, 50))
+                const alunosLocal = await listEntities<Aluno>(escolaId, 'alunos')
+                const configsLocal = await listEntities<PropinasConfig>(escolaId, 'propinas_config')
+                setAlunos(
+                    buildAlunosComPagamentosLocal(
+                        alunosLocal,
+                        paysYear,
+                        configsLocal[0]?.valor_mensalidade || config?.valor_mensalidade || 0,
+                        currentYear,
+                    ),
+                )
+                setError(null)
+            } catch {
+                setError('Erro ao carregar dados')
+            }
         } finally {
             setLoading(false)
         }
@@ -526,6 +656,29 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
         setLoadingStudents(true)
         setError(null)
         try {
+            if (isOffline) {
+                const [alunosLocal, paysLocal, configsLocal] = await Promise.all([
+                    listEntities<Aluno>(escolaId, 'alunos'),
+                    listEntities<PagamentoPropina>(escolaId, 'pagamentos_propinas'),
+                    listEntities<PropinasConfig>(escolaId, 'propinas_config'),
+                ])
+                const filtered = selectedTurma
+                    ? alunosLocal.filter((a) => (a as { turma_id?: string }).turma_id === selectedTurma)
+                    : alunosLocal
+                const paysYear = paysLocal.filter(
+                    (p) => Number(p.ano_referencia) === Number(currentYear),
+                )
+                setAlunos(
+                    buildAlunosComPagamentosLocal(
+                        filtered,
+                        paysYear,
+                        configsLocal[0]?.valor_mensalidade || config?.valor_mensalidade || 0,
+                        currentYear,
+                    ),
+                )
+                setDataSource('local')
+                return
+            }
             const alunosData = await fetchAlunosComStatusPagamento(
                 escolaId,
                 selectedTurma || undefined,
@@ -1033,6 +1186,11 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
 
     return (
         <div className="space-y-6 pb-24 md:pb-0">
+            <OfflineDataNotice
+                source={dataSource}
+                entityLabel="propinas"
+                emptyLocal={Boolean(dataSource === 'local' && turmas.length === 0 && pagamentos.length === 0)}
+            />
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                 <div>
@@ -1295,7 +1453,7 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                             {/* Mobile: Card View */}
                             <div className="md:hidden space-y-3">
                                 {filteredAlunos.slice(0, 10).map(aluno => {
-                                    const pagamentosVisiveis = aluno.pagamentos.filter(p => isMesLectivo(p.mes))
+                                    const pagamentosVisiveis = (aluno.pagamentos || []).filter(p => isMesLectivo(p.mes))
                                     const pendentes = pagamentosVisiveis.filter(p => p.status !== 'pago' && isMesCobravel(p.mes)).length
 
                                     return (
@@ -1355,7 +1513,7 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                                     </thead>
                                     <tbody>
                                         {filteredAlunos.slice(0, 15).map(aluno => {
-                                            const pagamentosVisiveis = aluno.pagamentos.filter(p => isMesLectivo(p.mes))
+                                            const pagamentosVisiveis = (aluno.pagamentos || []).filter(p => isMesLectivo(p.mes))
                                             return (
                                             <tr key={aluno.id}>
                                                 <td className="px-4 py-3">
@@ -1430,7 +1588,7 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                     {activeTab === 'students' && (
                         <div className="space-y-3 stagger-children">
                             {filteredAlunos.map(aluno => {
-                                const pagamentosVisiveis = aluno.pagamentos.filter(p => isMesLectivo(p.mes))
+                                const pagamentosVisiveis = (aluno.pagamentos || []).filter(p => isMesLectivo(p.mes))
                                 const totalPendente = pagamentosVisiveis.filter(p => p.status !== 'pago' && isMesCobravel(p.mes)).length
 
                                 return (

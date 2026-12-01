@@ -17,6 +17,9 @@ import { ConfirmModal } from './ui/ConfirmModal'
 import { FormModal } from './ui/FormModal'
 import { useAuth } from '../contexts/AuthContext'
 import { buildStaffInviteLink } from '../utils/staffAccess'
+import { readThroughList } from '../offline'
+import type { ReadSource } from '../offline/readThrough'
+import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
 
 interface Secretario {
     id: string
@@ -36,7 +39,9 @@ interface SecretariesPageProps {
 
 export const SecretariesPage: React.FC<SecretariesPageProps> = ({ onNavigate: _onNavigate, searchQuery = '' }) => {
     const { escolaProfile } = useAuth()
+    const { isOffline, blockWrite } = useOfflineWriteGuard()
     const [secretarios, setSecretarios] = useState<Secretario[]>([])
+    const [dataSource, setDataSource] = useState<ReadSource | null>(null)
     const [loading, setLoading] = useState(true)
     const [showModal, setShowModal] = useState(false)
     const [showConfirmDelete, setShowConfirmDelete] = useState(false)
@@ -80,14 +85,21 @@ export const SecretariesPage: React.FC<SecretariesPageProps> = ({ onNavigate: _o
             setLoading(true)
             setError(null)
 
-            const { data, error } = await supabase
-                .from('secretarios')
-                .select('*')
-                .eq('escola_id', escolaProfile.id)
-                .order('nome_completo', { ascending: true })
+            const { data, source } = await readThroughList<Secretario>({
+                escolaId: escolaProfile.id,
+                table: 'secretarios',
+                fetchOnline: async () => {
+                    const { data, error } = await supabase
+                        .from('secretarios')
+                        .select('*')
+                        .eq('escola_id', escolaProfile.id)
+                        .order('nome_completo', { ascending: true })
+                    if (error) throw error
+                    return data || []
+                },
+            })
 
-            if (error) throw error
-
+            setDataSource(source)
             setSecretarios(data || [])
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar secretários'
@@ -103,6 +115,11 @@ export const SecretariesPage: React.FC<SecretariesPageProps> = ({ onNavigate: _o
 
         setError(null)
         setSuccess(null)
+        const blocked = blockWrite(editMode ? 'editar secretários' : 'adicionar secretários')
+        if (blocked) {
+            setError(blocked)
+            return
+        }
         setSubmitting(true)
 
         try {
@@ -265,15 +282,27 @@ export const SecretariesPage: React.FC<SecretariesPageProps> = ({ onNavigate: _o
                 </div>
                 <button
                     onClick={() => {
+                        const blocked = blockWrite('adicionar secretários')
+                        if (blocked) {
+                            setError(blocked)
+                            return
+                        }
                         resetForm()
                         setShowModal(true)
                     }}
-                    className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-medium rounded-xl transition-all duration-200 shadow-md shadow-emerald-500/25 min-h-touch touch-feedback w-full sm:w-auto"
+                    title={isOffline ? 'Disponível apenas com Internet' : undefined}
+                    className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-xl transition-all duration-200 shadow-md shadow-emerald-500/25 min-h-touch touch-feedback w-full sm:w-auto"
                 >
                     <Icons.UserPlus className="w-5 h-5" />
                     <span>Novo Secretário</span>
                 </button>
             </div>
+
+            <OfflineDataNotice
+                source={dataSource}
+                entityLabel="secretários"
+                emptyLocal={Boolean(dataSource === 'local' && secretarios.length === 0)}
+            />
 
             {/* Messages */}
             {success && (

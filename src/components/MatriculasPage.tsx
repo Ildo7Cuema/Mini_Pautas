@@ -35,12 +35,15 @@ import {
 import { Turma, EstadoCicloMatriculas } from '../types'
 import { ConfirmarMatriculaModal } from './ConfirmarMatriculaModal'
 import { ExameExtraordinarioModal } from './ExameExtraordinarioModal'
+import { listEntities, readThroughList } from '../offline'
+import type { ReadSource } from '../offline/readThrough'
+import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
 
 interface TurmaOption {
     id: string
     nome: string
     ano_lectivo: string
-    nivel_ensino: string
+    nivel_ensino?: string
 }
 
 type FilterStatus = 'todos' | 'Transita' | 'Não Transita' | 'Condicional' | 'pendente' | 'confirmada' | 'AguardandoNotas'
@@ -48,6 +51,8 @@ type ViewMode = 'ciclo' | 'lista'
 
 export const MatriculasPage: React.FC = () => {
     const { escolaProfile, professorProfile, secretarioProfile } = useAuth()
+    const { isOffline, blockWrite } = useOfflineWriteGuard()
+    const [dataSource, setDataSource] = useState<ReadSource | null>(null)
 
     const [anosDisponiveis, setAnosDisponiveis] = useState<string[]>([])
     const [anoOrigem, setAnoOrigem] = useState<string>('')
@@ -117,30 +122,52 @@ export const MatriculasPage: React.FC = () => {
             if (!escolaId) return
             setError(null)
 
-            const { data, error: turmasError } = await supabase
-                .from('turmas')
-                .select('id, nome, ano_lectivo, nivel_ensino')
-                .eq('escola_id', escolaId)
-                .order('ano_lectivo', { ascending: false })
-                .order('nome')
+            const { data, source } = await readThroughList<{
+                id: string
+                nome: string
+                ano_lectivo: string | number
+                nivel_ensino?: string | null
+            }>({
+                escolaId,
+                table: 'turmas',
+                fetchOnline: async () => {
+                    const { data, error: turmasError } = await supabase
+                        .from('turmas')
+                        .select('id, nome, ano_lectivo, nivel_ensino')
+                        .eq('escola_id', escolaId)
+                        .order('ano_lectivo', { ascending: false })
+                        .order('nome')
+                    if (turmasError) throw turmasError
+                    return data || []
+                },
+            })
+            setDataSource(source)
 
-            if (turmasError) throw turmasError
-
-            const mapped = (data || []).map(t => ({
+            const mapped: TurmaOption[] = (data || []).map((t) => ({
                 id: t.id,
                 nome: t.nome,
                 ano_lectivo: String(t.ano_lectivo),
-                nivel_ensino: t.nivel_ensino
+                ...(t.nivel_ensino ? { nivel_ensino: String(t.nivel_ensino) } : {}),
             }))
             setTurmas(mapped)
 
-            const anos = await listarAnosLectivosDasTurmas(escolaId)
+            let anos: string[] = []
+            try {
+                anos = await listarAnosLectivosDasTurmas(escolaId)
+            } catch {
+                anos = Array.from(new Set(mapped.map((t) => t.ano_lectivo))).sort().reverse()
+            }
             setAnosDisponiveis(anos)
 
             if (anos.length > 0) {
                 const origem = anos[0]
                 setAnoOrigem(origem)
                 setAnoDestino(calcularProximoAnoLectivo(origem))
+            }
+
+            if (source === 'local') {
+                const localMats = await listEntities<MatriculaComAluno>(escolaId, 'matriculas')
+                setMatriculas(localMats as MatriculaComAluno[])
             }
         } catch (err) {
             setError(translateError(err instanceof Error ? err.message : 'Erro ao carregar dados'))
@@ -150,6 +177,10 @@ export const MatriculasPage: React.FC = () => {
     const loadCiclo = async () => {
         try {
             if (!escolaId || !anoOrigem || !anoDestino) return
+            if (isOffline) {
+                setCiclo(null)
+                return
+            }
             setLoadingCiclo(true)
             const estado = await obterEstadoCicloMatriculas(escolaId, anoOrigem, anoDestino)
             setCiclo(estado)
@@ -183,11 +214,32 @@ export const MatriculasPage: React.FC = () => {
             setError(null)
             if (!escolaId || !anoOrigem) return
 
+            if (isOffline) {
+                const localMats = await listEntities<MatriculaComAluno>(escolaId, 'matriculas')
+                const filtered = selectedTurma
+                    ? localMats.filter((m) => (m as { turma_origem_id?: string }).turma_origem_id === selectedTurma)
+                    : localMats
+                setMatriculas(filtered as MatriculaComAluno[])
+                setDataSource('local')
+                const dest = turmas
+                    .filter((t) => String(t.ano_lectivo) === String(anoDestino))
+                    .map((t) => ({
+                        id: t.id,
+                        nome: t.nome,
+                        ano_lectivo: t.ano_lectivo,
+                        nivel_ensino: t.nivel_ensino,
+                    })) as unknown as Turma[]
+                setTurmasDestino(dest)
+                setSelectedIds(new Set())
+                return
+            }
+
             const data = await carregarMatriculasPendentes(escolaId, anoOrigem)
             const filtered = selectedTurma
                 ? data.filter(m => m.turma_origem_id === selectedTurma)
                 : data
             setMatriculas(filtered)
+            setDataSource('online')
 
             const destTurmas = await carregarTurmasDestino(escolaId, anoDestino)
             setTurmasDestino(destTurmas)
@@ -196,6 +248,16 @@ export const MatriculasPage: React.FC = () => {
             setResumo(resumoData)
             setSelectedIds(new Set())
         } catch (err) {
+            if (escolaId) {
+                try {
+                    const localMats = await listEntities<MatriculaComAluno>(escolaId, 'matriculas')
+                    setMatriculas(localMats as MatriculaComAluno[])
+                    setDataSource('local')
+                    return
+                } catch {
+                    // fall through
+                }
+            }
             setError(translateError(err instanceof Error ? err.message : 'Erro ao carregar matrículas'))
         } finally {
             setLoading(false)
@@ -205,6 +267,11 @@ export const MatriculasPage: React.FC = () => {
     const handleEncerrarAno = async () => {
         try {
             if (!escolaId || !anoOrigem) return
+            const blocked = blockWrite('encerrar o ano lectivo')
+            if (blocked) {
+                setError(blocked)
+                return
+            }
             setClosingYear(true)
             setError(null)
             await encerrarAnoLectivo(escolaId, anoOrigem)
@@ -457,6 +524,11 @@ export const MatriculasPage: React.FC = () => {
 
     return (
         <div className="space-y-5 md:space-y-6 animate-fade-in pb-6">
+            <OfflineDataNotice
+                source={dataSource}
+                entityLabel="matrículas"
+                emptyLocal={Boolean(dataSource === 'local' && matriculas.length === 0)}
+            />
             <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-800 p-5 md:p-6 shadow-lg">
                 <div className="relative flex items-start gap-4">
                     <div className="hidden sm:flex h-14 w-14 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">

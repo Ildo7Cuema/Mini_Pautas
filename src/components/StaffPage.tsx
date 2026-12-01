@@ -18,6 +18,9 @@ import { FormModal } from './ui/FormModal'
 import { useAuth } from '../contexts/AuthContext'
 import { FuncionarioEscola } from '../types'
 import { TempoServicoReformaInfo } from './TempoServicoReformaInfo'
+import { readThroughList } from '../offline'
+import type { ReadSource } from '../offline/readThrough'
+import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
 import {
     buildStaffInviteLink,
     formatStaffAccessSummary,
@@ -209,7 +212,9 @@ function resolvePerfilConfig(tipo: TipoPerfilStaff): {
 
 export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, searchQuery = '' }) => {
     const { escolaProfile } = useAuth()
+    const { isOffline, blockWrite } = useOfflineWriteGuard()
     const [staff, setStaff] = useState<UnifiedStaffItem[]>([])
+    const [dataSource, setDataSource] = useState<ReadSource | null>(null)
     const [loading, setLoading] = useState(true)
     const [showModal, setShowModal] = useState(false)
     const [showConfirmDelete, setShowConfirmDelete] = useState(false)
@@ -256,20 +261,37 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
             setError(null)
 
             const [funcRes, secRes] = await Promise.all([
-                supabase
-                    .from('funcionarios_escola')
-                    .select('*')
-                    .eq('escola_id', escolaProfile.id)
-                    .order('nome_completo', { ascending: true }),
-                supabase
-                    .from('secretarios')
-                    .select('*')
-                    .eq('escola_id', escolaProfile.id)
-                    .order('nome_completo', { ascending: true }),
+                readThroughList<Record<string, any> & { id: string }>({
+                    escolaId: escolaProfile.id,
+                    table: 'funcionarios_escola',
+                    fetchOnline: async () => {
+                        const { data, error } = await supabase
+                            .from('funcionarios_escola')
+                            .select('*')
+                            .eq('escola_id', escolaProfile.id)
+                            .order('nome_completo', { ascending: true })
+                        if (error) throw error
+                        return (data || []) as Array<Record<string, any> & { id: string }>
+                    },
+                }),
+                readThroughList<Record<string, any> & { id: string }>({
+                    escolaId: escolaProfile.id,
+                    table: 'secretarios',
+                    fetchOnline: async () => {
+                        const { data, error } = await supabase
+                            .from('secretarios')
+                            .select('*')
+                            .eq('escola_id', escolaProfile.id)
+                            .order('nome_completo', { ascending: true })
+                        if (error) throw error
+                        return (data || []) as Array<Record<string, any> & { id: string }>
+                    },
+                }),
             ])
 
-            if (funcRes.error) throw funcRes.error
-            if (secRes.error) throw secRes.error
+            setDataSource(
+                funcRes.source === 'local' || secRes.source === 'local' ? 'local' : 'online',
+            )
 
             const secByEmail = new Map(
                 (secRes.data || [])
@@ -440,6 +462,11 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
 
         setError(null)
         setSuccess(null)
+        const blocked = blockWrite(editMode ? 'editar funcionários' : 'adicionar funcionários')
+        if (blocked) {
+            setError(blocked)
+            return
+        }
         setSubmitting(true)
 
         try {
@@ -777,6 +804,12 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
 
     const handleConfirmDelete = async () => {
         if (!itemToDelete || !escolaProfile) return
+        const blocked = blockWrite('eliminar funcionários')
+        if (blocked) {
+            setError(blocked)
+            setShowConfirmDelete(false)
+            return
+        }
 
         try {
             const secId = itemToDelete.secretarioId || (itemToDelete.source === 'secretario' ? itemToDelete.id : null)
@@ -889,15 +922,26 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                 </div>
                 <button
                     onClick={() => {
+                        const blocked = blockWrite('adicionar funcionários')
+                        if (blocked) {
+                            setError(blocked)
+                            return
+                        }
                         resetForm()
                         setShowModal(true)
                     }}
-                    className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white font-medium rounded-xl transition-all duration-200 shadow-md shadow-indigo-500/25 min-h-touch touch-feedback w-full sm:w-auto"
+                    className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-xl transition-all duration-200 shadow-md shadow-indigo-500/25 min-h-touch touch-feedback w-full sm:w-auto"
                 >
                     <Icons.UserPlus className="w-5 h-5" />
                     <span>Novo Funcionário</span>
                 </button>
             </div>
+
+            <OfflineDataNotice
+                source={dataSource}
+                entityLabel="funcionários"
+                emptyLocal={Boolean(dataSource === 'local' && staff.length === 0)}
+            />
 
             {success && (
                 <div className="alert alert-success animate-slide-down">

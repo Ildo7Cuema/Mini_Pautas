@@ -32,6 +32,13 @@ import {
 import { getConselhoNotasStatus } from '../utils/conselhoNotasData'
 import type { ConselhoNotasSignatureNames } from '../utils/pdfGenerator'
 import { ConfirmModal } from './ui/ConfirmModal'
+import {
+    isNetworkError,
+    listEntities,
+    readThroughList,
+} from '../offline'
+import { loadTurmaReportBundle } from '../offline/reportReads'
+import { OfflineDataNotice } from './offline/OfflineDataNotice'
 
 interface PautaGeralPageProps {
     onGoToConselho?: () => void
@@ -256,25 +263,36 @@ export const PautaGeralPage: React.FC<PautaGeralPageProps> = ({
                 setTurmas(turmasData)
                 console.log('✅ PautaGeralPage: Loaded', turmasData.length, 'turmas')
             } else if (escolaProfile || secretarioProfile) {
-                // For escola or secretario: load all turmas for this escola
-                console.log('📊 PautaGeralPage: Loading turmas for escola/secretario')
-
                 const escolaId = escolaProfile?.id || secretarioProfile?.escola_id
-
-                const { data, error } = await supabase
-                    .from('turmas')
-                    .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
-                    .eq('escola_id', escolaId)
-                    .order('nome')
-
-                if (error) throw error
-                setTurmas(data || [])
-                console.log('✅ PautaGeralPage: Loaded', data?.length || 0, 'turmas for escola')
+                if (!escolaId) {
+                    setError('Perfil não encontrado')
+                    return
+                }
+                const { data } = await readThroughList<Turma>({
+                    escolaId,
+                    table: 'turmas',
+                    fetchOnline: async () => {
+                        const { data, error } = await supabase
+                            .from('turmas')
+                            .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
+                            .eq('escola_id', escolaId)
+                            .order('nome')
+                        if (error) throw error
+                        return (data || []) as Turma[]
+                    },
+                })
+                setTurmas(data)
             } else {
                 console.error('❌ PautaGeralPage: No profile found')
                 setError('Perfil não encontrado')
             }
         } catch (err) {
+            const escolaId = escolaProfile?.id || professorProfile?.escola_id || secretarioProfile?.escola_id || ''
+            if (escolaId && isNetworkError(err)) {
+                const local = await listEntities<Turma>(escolaId, 'turmas')
+                setTurmas(local)
+                return
+            }
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar turmas'
             console.error('❌ PautaGeralPage: Error loading turmas:', err)
             setError(translateError(errorMessage))
@@ -306,47 +324,34 @@ export const PautaGeralPage: React.FC<PautaGeralPageProps> = ({
             setLoadingData(true)
             setError(null)
 
-            // Load turma details
-            const { data: turmaData, error: turmaError } = await supabase
-                .from('turmas')
-                .select('id, nome, ano_lectivo, codigo_turma, nivel_ensino')
-                .eq('id', selectedTurma)
-                .single()
+            const escolaId =
+                escolaProfile?.id || professorProfile?.escola_id || secretarioProfile?.escola_id || ''
+            if (!escolaId || !selectedTurma) {
+                setError('Escola ou turma não identificada')
+                return
+            }
 
-            if (turmaError) throw turmaError
+            const bundle = await loadTurmaReportBundle({
+                escolaId,
+                turmaId: selectedTurma,
+                trimestre: 'all',
+            })
 
-            // Extract classe from turma name
+            const turmaData = bundle.turma
             const extractClasse = (turmaName: string): string | undefined => {
                 const match = turmaName.match(/(\d+[ªº]\s*Classe)/i)
                 return match ? match[1] : undefined
             }
             const classe = extractClasse(turmaData.nome)
 
-            // Load all disciplinas for this turma
-            const { data: disciplinasData, error: disciplinasError } = await supabase
-                .from('disciplinas')
-                .select('id, nome, codigo_disciplina, ordem')
-                .eq('turma_id', selectedTurma)
-                .order('ordem')
-
-            if (disciplinasError) throw disciplinasError
-
-            if (!disciplinasData || disciplinasData.length === 0) {
+            const disciplinasData = bundle.disciplinas
+            if (!disciplinasData.length) {
                 setError('Nenhuma disciplina encontrada para esta turma')
                 setPautaGeralData(null)
                 return
             }
 
-            // Load all componentes for all disciplinas from all trimesters
-            // (Pauta Geral can include calculated components from T1, T2, T3)
-            const { data: componentesData, error: componentesError } = await supabase
-                .from('componentes_avaliacao')
-                .select('id, codigo_componente, nome, peso_percentual, trimestre, disciplina_id, is_calculated, formula_expression, depends_on_components, tipo_calculo')
-                .eq('turma_id', selectedTurma)
-                .order('trimestre')
-                .order('ordem')
-
-            if (componentesError) throw componentesError
+            const componentesData = bundle.componentes
 
             // Group componentes by disciplina
             const disciplinasComComponentes: DisciplinaComComponentes[] = disciplinasData.map(disc => ({
@@ -394,33 +399,25 @@ export const PautaGeralPage: React.FC<PautaGeralPageProps> = ({
                 }
             })
 
-            // Load alunos
-            const { data: alunosData, error: alunosError } = await supabase
-                .from('alunos')
-                .select('id, numero_processo, nome_completo, genero, frequencia_anual')
-                .eq('turma_id', selectedTurma)
-                .eq('ativo', true)
-                .order('nome_completo')
+            const alunosData = bundle.alunos.map((a) => ({
+                id: a.id,
+                numero_processo: a.numero_processo,
+                nome_completo: a.nome_completo,
+                genero: a.genero,
+                frequencia_anual: a.frequencia_anual ?? null,
+            }))
 
-            if (alunosError) throw alunosError
-
-            if (!alunosData || alunosData.length === 0) {
-                setError('Nenhum aluno encontrado nesta turma')
+            if (!alunosData.length) {
+                setError(
+                    bundle.source === 'local'
+                        ? 'Nenhum aluno offline nesta turma. Descarregue o catálogo online.'
+                        : 'Nenhum aluno encontrado nesta turma',
+                )
                 setPautaGeralData(null)
                 return
             }
 
-            // Get all component IDs for loading notas
-            const allComponentIds = componentesData?.map(c => c.id) || []
-
-            // Load notas for all components from all trimesters
-            const { data: notasData, error: notasError } = await supabase
-                .from('notas')
-                .select('aluno_id, componente_id, valor, trimestre')
-                .eq('turma_id', selectedTurma)
-                .in('componente_id', allComponentIds)
-
-            if (notasError) throw notasError
+            const notasData = bundle.notas
 
             // Process data: organize by student with all disciplines
             const alunosComNotas = alunosData.map(aluno => {
@@ -862,6 +859,12 @@ export const PautaGeralPage: React.FC<PautaGeralPageProps> = ({
     }
 
     return (
+        <>
+            <OfflineDataNotice
+                source={null}
+                entityLabel="dados da pauta-geral"
+                emptyLocal={false}
+            />
         <div className="space-y-5 md:space-y-6 animate-fade-in pb-6">
             {/* Modern Header with Gradient */}
             <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 p-5 md:p-6 shadow-lg">
@@ -1244,5 +1247,6 @@ export const PautaGeralPage: React.FC<PautaGeralPageProps> = ({
                 variant="warning"
             />
         </div>
+        </>
     )
 }
