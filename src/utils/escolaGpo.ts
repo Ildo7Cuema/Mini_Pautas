@@ -83,6 +83,10 @@ export async function createTuitionOnlinePayment(params: {
     ano_referencia: number
     valor?: number
 }): Promise<CreateTuitionPaymentResult> {
+    // GPO checkout always requires live connectivity
+    const { assertGpoCheckoutOnline } = await import('../offline/financePolicy')
+    assertGpoCheckoutOnline()
+
     const { data, error } = await supabase.functions.invoke('create-tuition-payment', {
         body: params,
     })

@@ -18,6 +18,7 @@ import {
     ProntidaoPautasFinais
 } from '../types'
 import { classifyStudent, DisciplinaGrade, ClassificationResult } from './studentClassification'
+import { confirmarMatriculaMutation } from '../offline'
 
 // ============================================
 // HELPER FUNCTIONS
@@ -413,19 +414,54 @@ export async function classificarMatriculasDoAno(
  * Confirm enrollment according to Pauta Final observation:
  * Transita → next class; Não Transita → same class.
  */
+async function resolveEscolaIdForMatricula(
+    matriculaId: string,
+    turmaDestinoId: string,
+    explicitEscolaId?: string,
+): Promise<string> {
+    if (explicitEscolaId) return explicitEscolaId
+
+    try {
+        const { data } = await supabase
+            .from('matriculas')
+            .select('escola_id')
+            .eq('id', matriculaId)
+            .maybeSingle()
+        if (data?.escola_id) return data.escola_id
+    } catch {
+        // offline / network
+    }
+
+    try {
+        const { data } = await supabase
+            .from('turmas')
+            .select('escola_id')
+            .eq('id', turmaDestinoId)
+            .maybeSingle()
+        if (data?.escola_id) return data.escola_id
+    } catch {
+        // offline / network
+    }
+
+    // Last resort: scan local turmas mirror (any school cached for this device session)
+    // Prefer matching destin turma id
+    // Note: listEntities requires escolaId — without it we cannot scan all DBs.
+    throw new Error('Não foi possível determinar a instituição da matrícula (necessário para modo offline)')
+}
+
 export async function confirmarMatricula(
     matriculaId: string,
     turmaDestinoId: string,
-    classeDestino?: string
+    classeDestino?: string,
+    escolaId?: string,
 ): Promise<void> {
-    const { error } = await supabase
-        .rpc('confirmar_matricula', {
-            p_matricula_id: matriculaId,
-            p_turma_destino_id: turmaDestinoId,
-            p_classe_destino: classeDestino
-        })
-
-    if (error) throwRpcError(error)
+    const resolvedEscolaId = await resolveEscolaIdForMatricula(matriculaId, turmaDestinoId, escolaId)
+    await confirmarMatriculaMutation({
+        escolaId: resolvedEscolaId,
+        matriculaId,
+        turmaDestinoId,
+        classeDestino: classeDestino ?? null,
+    })
 }
 
 /**
@@ -434,16 +470,16 @@ export async function confirmarMatricula(
 export async function confirmarRepetencia(
     matriculaId: string,
     turmaDestinoId: string,
-    classeOrigem?: string
+    classeOrigem?: string,
+    escolaId?: string,
 ): Promise<void> {
-    const { error } = await supabase
-        .rpc('confirmar_matricula', {
-            p_matricula_id: matriculaId,
-            p_turma_destino_id: turmaDestinoId,
-            p_classe_destino: classeOrigem || null
-        })
-
-    if (error) throwRpcError(error)
+    const resolvedEscolaId = await resolveEscolaIdForMatricula(matriculaId, turmaDestinoId, escolaId)
+    await confirmarMatriculaMutation({
+        escolaId: resolvedEscolaId,
+        matriculaId,
+        turmaDestinoId,
+        classeDestino: classeOrigem || null,
+    })
 }
 
 /**
@@ -457,6 +493,7 @@ export async function confirmarMatriculaPorObservacaoPauta(
     if (!destino.observacao || !destino.classeEsperada) {
         throw new Error(destino.mensagem)
     }
+    const escolaId = matricula.escola_id || (turmaDestino as Turma & { escola_id?: string }).escola_id
 
     if (!turmaPertenceAClasse(turmaDestino.nome, destino.classeEsperada)) {
         throw new Error(
@@ -467,9 +504,9 @@ export async function confirmarMatriculaPorObservacaoPauta(
     }
 
     if (destino.promove) {
-        await confirmarMatricula(matricula.id, turmaDestino.id, destino.classeEsperada)
+        await confirmarMatricula(matricula.id, turmaDestino.id, destino.classeEsperada, escolaId)
     } else {
-        await confirmarRepetencia(matricula.id, turmaDestino.id, destino.classeEsperada)
+        await confirmarRepetencia(matricula.id, turmaDestino.id, destino.classeEsperada, escolaId)
     }
 }
 

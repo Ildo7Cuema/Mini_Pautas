@@ -640,11 +640,17 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                 }
             }
 
-            setSuccess('Pagamento registado com sucesso!')
+            const isOfflinePay = String(pagamento.numero_recibo || '').startsWith('OFF-')
+            setSuccess(
+                isOfflinePay
+                    ? 'Pagamento guardado offline. O recibo definitivo será emitido na sincronização.'
+                    : 'Pagamento registado com sucesso!',
+            )
             setShowPaymentModal(false)
             setPaymentModalError(null)
             setSelectedPagamento(pagamentoComTurma as any)
             setReceiptPrintCount(0)
+            // Offline provisional receipts: still show modal, but avoid implying final AGT doc
             setShowReceiptModal(true)
             loadData()
         } catch (err: any) {

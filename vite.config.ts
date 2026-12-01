@@ -285,6 +285,10 @@ function superadminUsageStatsApi(): Plugin {
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
+    test: {
+        environment: 'node',
+        include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    },
     plugins: [
         react(),
         securityHeadersPlugin(),
@@ -316,9 +320,23 @@ export default defineConfig(({ mode }) => ({
             },
             workbox: {
                 globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+                // SPA shell available when offline
+                navigateFallback: '/index.html',
+                navigateFallbackDenylist: [/^\/api\//, /^\/supabase\//],
                 // Handlers for Web Push (OS notifications with the PWA closed)
                 importScripts: ['sw-push.js'],
                 runtimeCaching: [
+                    // Never cache authenticated Supabase API / realtime / storage / auth
+                    {
+                        urlPattern: ({ url }) =>
+                            url.hostname.endsWith('supabase.co') ||
+                            url.pathname.includes('/rest/v1/') ||
+                            url.pathname.includes('/auth/v1/') ||
+                            url.pathname.includes('/realtime/v1/') ||
+                            url.pathname.includes('/storage/v1/') ||
+                            url.pathname.includes('/functions/v1/'),
+                        handler: 'NetworkOnly',
+                    },
                     {
                         urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
                         handler: 'CacheFirst',
@@ -327,6 +345,20 @@ export default defineConfig(({ mode }) => ({
                             expiration: {
                                 maxEntries: 10,
                                 maxAgeSeconds: 60 * 60 * 24 * 365 // 1 ano
+                            },
+                            cacheableResponse: {
+                                statuses: [0, 200]
+                            }
+                        }
+                    },
+                    {
+                        urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+                        handler: 'CacheFirst',
+                        options: {
+                            cacheName: 'google-fonts-webfonts',
+                            expiration: {
+                                maxEntries: 20,
+                                maxAgeSeconds: 60 * 60 * 24 * 365
                             },
                             cacheableResponse: {
                                 statuses: [0, 200]
@@ -360,7 +392,7 @@ export default defineConfig(({ mode }) => ({
                     'vendor-supabase': ['@supabase/supabase-js'],
                     'vendor-charts': ['recharts'],
                     'vendor-pdf': ['jspdf', 'jspdf-autotable'],
-                    'vendor-utils': ['date-fns', 'zustand', 'papaparse', 'xlsx', 'jszip'],
+                    'vendor-utils': ['date-fns', 'zustand', 'papaparse', 'xlsx', 'jszip', 'dexie'],
                 }
             }
         },

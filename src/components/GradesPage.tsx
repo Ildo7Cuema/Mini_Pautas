@@ -17,6 +17,7 @@ import { translateError } from '../utils/translations'
 import { GradeStatsCard } from './GradeStatsCard'
 import { GradeImportModal } from './GradeImportModal'
 import { useAuth } from '../contexts/AuthContext'
+import { listEntities, readThroughList, saveNotasMutation } from '../offline'
 import {
     calculateGradeStats,
     validateGradeValue,
@@ -253,16 +254,56 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                 setTurmas(turmasData)
                 console.log('✅ GradesPage: Loaded', turmasData.length, 'turmas')
             } else {
-                // For escola: load all turmas
-                const { data, error } = await supabase
-                    .from('turmas')
-                    .select('id, nome, codigo_turma, trimestre, nivel_ensino')
-                    .order('nome')
+                // For escola/secretario: load all turmas (online + mirror / offline local)
+                const escolaId = escolaProfile?.id || secretarioProfile?.escola_id || ''
+                if (!escolaId) {
+                    const { data, error } = await supabase
+                        .from('turmas')
+                        .select('id, nome, codigo_turma, trimestre, nivel_ensino')
+                        .order('nome')
+                    if (error) throw error
+                    setTurmas(data || [])
+                    return
+                }
 
-                if (error) throw error
-                setTurmas(data || [])
+                const { data } = await readThroughList<Turma>({
+                    escolaId,
+                    table: 'turmas',
+                    fetchOnline: async () => {
+                        const { data, error } = await supabase
+                            .from('turmas')
+                            .select('id, nome, codigo_turma, trimestre, nivel_ensino')
+                            .eq('escola_id', escolaId)
+                            .order('nome')
+                        if (error) throw error
+                        return (data || []) as Turma[]
+                    },
+                })
+                setTurmas(data)
             }
         } catch (err) {
+            // Offline fallback for professor: turmas linked in local turma_professores mirror
+            if (isProfessor && professorProfile?.escola_id) {
+                try {
+                    const localTp = await listEntities<{ turma_id: string; professor_id: string }>(
+                        professorProfile.escola_id,
+                        'turma_professores',
+                    )
+                    const localTurmas = await listEntities<Turma>(professorProfile.escola_id, 'turmas')
+                    const allowed = new Set(
+                        localTp
+                            .filter((tp) => tp.professor_id === professorProfile.id)
+                            .map((tp) => tp.turma_id),
+                    )
+                    const offlineTurmas = localTurmas.filter((t) => allowed.has(t.id))
+                    if (offlineTurmas.length > 0) {
+                        setTurmas(offlineTurmas)
+                        return
+                    }
+                } catch {
+                    // fall through
+                }
+            }
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar turmas'
             console.error('❌ GradesPage: Error loading turmas:', err)
             setError(translateError(errorMessage))
@@ -350,10 +391,17 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                 setDisciplinas(disciplinasData)
                 console.log('✅ GradesPage: Loaded', disciplinasData.length, 'disciplinas')
             } else {
-                // For escola: load all disciplinas for the turma
-                let query = supabase
-                    .from('disciplinas')
-                    .select(`
+                // For escola: load all disciplinas for the turma (mirror-aware)
+                const escolaId = escolaProfile?.id || secretarioProfile?.escola_id || ''
+                if (escolaId) {
+                    const { data } = await readThroughList<Disciplina>({
+                        escolaId,
+                        table: 'disciplinas',
+                        mirror: false, // pullSchoolCatalog owns full snapshot; avoid partial turma overwrites
+                        fetchOnline: async () => {
+                            const { data, error } = await supabase
+                                .from('disciplinas')
+                                .select(`
                         id,
                         nome,
                         codigo_disciplina,
@@ -367,18 +415,59 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                             nome_completo
                         )
                     `)
-                    .eq('turma_id', selectedTurma)
-
-                const { data, error } = await query.order('nome')
-
-                if (error) throw error
-                setDisciplinas(data || [])
+                                .eq('turma_id', selectedTurma)
+                                .order('nome')
+                            if (error) throw error
+                            return (data || []) as Disciplina[]
+                        },
+                    })
+                    // When source is local mirror, filter by selected turma
+                    setDisciplinas(data.filter((d) => d.turma_id === selectedTurma || !selectedTurma))
+                } else {
+                    const { data, error } = await supabase
+                        .from('disciplinas')
+                        .select(`
+                        id,
+                        nome,
+                        codigo_disciplina,
+                        professor_id,
+                        turma_id,
+                        carga_horaria,
+                        descricao,
+                        created_at,
+                        updated_at,
+                        professores (
+                            nome_completo
+                        )
+                    `)
+                        .eq('turma_id', selectedTurma)
+                        .order('nome')
+                    if (error) throw error
+                    setDisciplinas(data || [])
+                }
             }
 
             setSelectedDisciplina('')
             setComponentes([])
             setSelectedComponente('')
         } catch (err) {
+            const escolaId =
+                escolaProfile?.id || secretarioProfile?.escola_id || professorProfile?.escola_id || ''
+            if (escolaId && selectedTurma) {
+                try {
+                    const local = await listEntities<Disciplina>(escolaId, 'disciplinas')
+                    const filtered = local.filter((d) => d.turma_id === selectedTurma)
+                    if (filtered.length > 0) {
+                        setDisciplinas(filtered)
+                        setSelectedDisciplina('')
+                        setComponentes([])
+                        setSelectedComponente('')
+                        return
+                    }
+                } catch {
+                    // fall through
+                }
+            }
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar disciplinas'
             console.error('❌ GradesPage: Error loading disciplinas:', err)
             setError(translateError(errorMessage))
@@ -478,19 +567,54 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                 return
             }
 
-            const { data, error } = await supabase
-                .from('notas')
-                .select('aluno_id, valor')
-                .eq('componente_id', selectedComponente)
-                .eq('turma_id', selectedTurma)
-                .eq('trimestre', trimestre)
-
-            if (error) throw error
+            const escolaId =
+                escolaProfile?.id || secretarioProfile?.escola_id || professorProfile?.escola_id || ''
 
             const notasMap: Record<string, number> = {}
-            data?.forEach(nota => {
-                notasMap[nota.aluno_id] = nota.valor
-            })
+
+            if (escolaId) {
+                try {
+                    const { data, error } = await supabase
+                        .from('notas')
+                        .select('aluno_id, valor, componente_id, turma_id, trimestre')
+                        .eq('componente_id', selectedComponente)
+                        .eq('turma_id', selectedTurma)
+                        .eq('trimestre', trimestre)
+                    if (error) throw error
+                    data?.forEach((nota) => {
+                        notasMap[nota.aluno_id] = nota.valor
+                    })
+                } catch {
+                    const local = await listEntities<{
+                        aluno_id: string
+                        valor: number
+                        componente_id: string
+                        turma_id: string
+                        trimestre: number
+                    }>(escolaId, 'notas')
+                    local
+                        .filter(
+                            (n) =>
+                                n.componente_id === selectedComponente &&
+                                n.turma_id === selectedTurma &&
+                                Number(n.trimestre) === Number(trimestre),
+                        )
+                        .forEach((nota) => {
+                            notasMap[nota.aluno_id] = Number(nota.valor)
+                        })
+                }
+            } else {
+                const { data, error } = await supabase
+                    .from('notas')
+                    .select('aluno_id, valor')
+                    .eq('componente_id', selectedComponente)
+                    .eq('turma_id', selectedTurma)
+                    .eq('trimestre', trimestre)
+                if (error) throw error
+                data?.forEach((nota) => {
+                    notasMap[nota.aluno_id] = nota.valor
+                })
+            }
 
             setNotas(notasMap)
             setOriginalNotas(notasMap)
@@ -601,8 +725,12 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                 setSuccess(null)
             }
 
-            const { data: { user } } = await supabase.auth.getUser()
-            if (!user) throw new Error('Usuário não autenticado')
+            const { data: { session } } = await supabase.auth.getSession()
+            if (!session?.user) throw new Error('Usuário não autenticado')
+
+            const escolaId =
+                escolaProfile?.id || secretarioProfile?.escola_id || professorProfile?.escola_id || ''
+            if (!escolaId) throw new Error('Instituição não identificada para guardar notas')
 
             let lancadoPorId: string
             let professorDaDisciplina: { id: string; user_id: string; nome_completo: string } | null = null
@@ -618,20 +746,32 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
 
                 console.log('📊 Escola lançando notas - buscando professor da disciplina:', disciplina.nome)
 
-                const { data: professor, error: profError } = await supabase
-                    .from('professores')
-                    .select('id, user_id, nome_completo')
-                    .eq('id', disciplina.professor_id)
-                    .single()
+                try {
+                    const { data: professor, error: profError } = await supabase
+                        .from('professores')
+                        .select('id, user_id, nome_completo')
+                        .eq('id', disciplina.professor_id)
+                        .single()
 
-                if (profError || !professor) {
-                    console.error('❌ Professor da disciplina não encontrado:', profError)
-                    throw new Error('Professor da disciplina não encontrado. Verifique se a disciplina tem um professor atribuído.')
+                    if (profError || !professor) throw profError || new Error('not found')
+                    lancadoPorId = professor.id
+                    professorDaDisciplina = professor
+                } catch {
+                    const localProf = await listEntities<{
+                        id: string
+                        user_id: string
+                        nome_completo: string
+                    }>(escolaId, 'professores')
+                    const professor = localProf.find((p) => p.id === disciplina.professor_id)
+                    if (!professor) {
+                        throw new Error(
+                            'Professor da disciplina não encontrado. Verifique se a disciplina tem um professor atribuído.',
+                        )
+                    }
+                    lancadoPorId = professor.id
+                    professorDaDisciplina = professor
                 }
-
-                lancadoPorId = professor.id
-                professorDaDisciplina = professor
-                console.log('✅ Professor da disciplina encontrado:', professor.nome_completo)
+                console.log('✅ Professor da disciplina encontrado:', professorDaDisciplina.nome_completo)
             }
 
             const notasToSave = Object.entries(notas).map(([alunoId, valor]) => ({
@@ -644,41 +784,14 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                 data_lancamento: new Date().toISOString()
             }))
 
-            // Diagnostic logging
-            console.log('=== SAVING GRADES DEBUG ===')
-            console.log('Number of grades to save:', notasToSave.length)
-            console.log('Sample grade data:', notasToSave[0])
-            console.log('Trimestre:', trimestre)
-            console.log('Componente ID:', selectedComponente)
-            console.log('Turma ID:', selectedTurma)
+            const result = await saveNotasMutation({ escolaId, rows: notasToSave })
 
-            const { data: upsertData, error: upsertError } = await supabase
-                .from('notas')
-                .upsert(notasToSave, {
-                    onConflict: 'aluno_id,componente_id,trimestre',
-                    ignoreDuplicates: false
-                })
-                .select()
-
-            console.log('Upsert response data:', upsertData)
-            console.log('Upsert error:', upsertError)
-
-            if (upsertError) {
-                console.error('UPSERT ERROR DETAILS:', {
-                    message: upsertError.message,
-                    details: upsertError.details,
-                    hint: upsertError.hint,
-                    code: upsertError.code
-                })
-                throw upsertError
-            }
-
-            console.log('✅ Grades saved successfully')
+            console.log('✅ Grades saved:', result.message)
             setOriginalNotas({ ...notas })
             setHasChanges(false)
 
-            // Notificar professor se escola lançou as notas
-            if (!isProfessor && professorDaDisciplina) {
+            // Notificar professor se escola lançou as notas (apenas online)
+            if (!result.offline && !isProfessor && professorDaDisciplina) {
                 await notifyProfessorGradesPosted(
                     professorDaDisciplina.user_id,
                     selectedDisciplina,
@@ -688,8 +801,12 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
             }
 
             if (!silent) {
-                setSuccess(`${notasToSave.length} ${notasToSave.length === 1 ? 'nota salva' : 'notas salvas'} com sucesso!`)
-                setTimeout(() => setSuccess(null), 3000)
+                setSuccess(
+                    result.offline
+                        ? result.message
+                        : `${notasToSave.length} ${notasToSave.length === 1 ? 'nota salva' : 'notas salvas'} com sucesso!`,
+                )
+                setTimeout(() => setSuccess(null), 4000)
             }
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao salvar notas'

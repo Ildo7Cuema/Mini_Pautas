@@ -19,6 +19,7 @@ import { FormModal } from './ui/FormModal'
 import { HeaderConfig, loadHeaderConfig, getOrgaoEducacao } from '../utils/headerConfigUtils'
 import { applyStandardPdfFooters } from '../utils/pdfFooter'
 import { useAuth } from '../contexts/AuthContext'
+import { readThroughList, updateAlunoMutation } from '../offline'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
@@ -118,6 +119,8 @@ interface StudentsPageProps {
 
 export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) => {
     const { escolaProfile, professorProfile, secretarioProfile } = useAuth()
+    const escolaId =
+        escolaProfile?.id || professorProfile?.escola_id || secretarioProfile?.escola_id || ''
     const [alunos, setAlunos] = useState<Aluno[]>([])
     const [turmas, setTurmas] = useState<Turma[]>([])
     const [loading, setLoading] = useState(true)
@@ -179,25 +182,34 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
 
     const loadTurmas = async () => {
         try {
-            const { data, error } = await supabase
-                .from('turmas')
-                .select('id, nome')
-                .order('nome')
+            if (!escolaId) {
+                const { data, error } = await supabase.from('turmas').select('id, nome').order('nome')
+                if (error) throw error
+                setTurmas(data || [])
+                return
+            }
 
-            if (error) throw error
-            setTurmas(data || [])
+            const { data } = await readThroughList<{ id: string; nome: string }>({
+                escolaId,
+                table: 'turmas',
+                fetchOnline: async () => {
+                    const { data, error } = await supabase
+                        .from('turmas')
+                        .select('id, nome')
+                        .eq('escola_id', escolaId)
+                        .order('nome')
+                    if (error) throw error
+                    return data || []
+                },
+            })
+            setTurmas(data)
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar turmas'
             setError(translateError(errorMessage))
         }
     }
 
-    const loadAlunos = async () => {
-        try {
-            setLoading(true)
-            let query = supabase
-                .from('alunos')
-                .select(`
+    const alunoSelect = `
                     id,
                     nome_completo,
                     numero_processo,
@@ -230,17 +242,47 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                     frequencia_anual,
                     tipo_exame,
                     turmas(nome)
-                `)
-                .order('nome_completo')
+                `
 
-            if (selectedTurma !== 'all') {
-                query = query.eq('turma_id', selectedTurma)
+    const loadAlunos = async () => {
+        try {
+            setLoading(true)
+
+            if (!escolaId) {
+                let query = supabase.from('alunos').select(alunoSelect).order('nome_completo')
+                if (selectedTurma !== 'all') query = query.eq('turma_id', selectedTurma)
+                const { data, error } = await query
+                if (error) throw error
+                setAlunos(data || [])
+                return
             }
 
-            const { data, error } = await query
+            // Always mirror the full school list; filter by turma only in the UI
+            const { data } = await readThroughList<Aluno>({
+                escolaId,
+                table: 'alunos',
+                fetchOnline: async () => {
+                    const turmaIds = (
+                        await supabase.from('turmas').select('id').eq('escola_id', escolaId)
+                    ).data?.map((t) => t.id) || []
 
-            if (error) throw error
-            setAlunos(data || [])
+                    if (turmaIds.length === 0) return []
+
+                    const { data, error } = await supabase
+                        .from('alunos')
+                        .select(alunoSelect)
+                        .in('turma_id', turmaIds)
+                        .order('nome_completo')
+                    if (error) throw error
+                    return (data || []) as Aluno[]
+                },
+            })
+
+            setAlunos(
+                selectedTurma === 'all'
+                    ? data
+                    : data.filter((a) => a.turma_id === selectedTurma),
+            )
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar alunos'
             setError(translateError(errorMessage))
@@ -526,14 +568,22 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                 tipo_exame: formData.tipo_exame || null,
             }
 
-            const { error: updateError } = await supabase
-                .from('alunos')
-                .update(dataToUpdate)
-                .eq('id', selectedAluno.id)
+            if (!escolaId) {
+                const { error: updateError } = await supabase
+                    .from('alunos')
+                    .update(dataToUpdate)
+                    .eq('id', selectedAluno.id)
+                if (updateError) throw updateError
+                setSuccess('Aluno atualizado com sucesso!')
+            } else {
+                const result = await updateAlunoMutation({
+                    escolaId,
+                    alunoId: selectedAluno.id,
+                    patch: dataToUpdate as Record<string, unknown>,
+                })
+                setSuccess(result.offline ? result.message : 'Aluno atualizado com sucesso!')
+            }
 
-            if (updateError) throw updateError
-
-            setSuccess('Aluno atualizado com sucesso!')
             setShowEditModal(false)
             setSelectedAluno(null)
             setFormData(initialFormData)

@@ -25,6 +25,7 @@ import {
     getDepartamentoMunicipalLabel,
     municipalStaffAllowedPages,
 } from '../utils/municipalStaffAccess'
+import { ConnectivityBadge, OfflineBanner } from './offline/ConnectivityBadge'
 
 interface SidebarProps {
     children: ReactNode
@@ -1243,6 +1244,8 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
 
                         {/* Actions */}
                         <div className="flex items-center gap-1.5 relative">
+                            <ConnectivityBadge />
+
                             <button
                                 onClick={() => setNotificationPanelOpen(!notificationPanelOpen)}
                                 className="relative p-2.5 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-xl transition-all duration-200 active:scale-95"
@@ -1315,6 +1318,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                 {/* Content Area with Page Transition */}
                 <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-8 scroll-smooth">
                     <div className="page-enter max-w-7xl mx-auto w-full">
+                        <OfflineBanner />
                         {children}
                     </div>
                 </div>

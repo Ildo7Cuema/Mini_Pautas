@@ -395,6 +395,16 @@ export async function registarPagamento(
     request: RegistarPagamentoRequest
 ): Promise<PagamentoPropina> {
     try {
+        // GPO configured → finance stays online-only; otherwise allow offline desk registration
+        const { assertManualFinanceAllowed } = await import('../offline/financePolicy')
+        const mode = await assertManualFinanceAllowed(request.escola_id)
+
+        if (mode === 'offline-ok') {
+            const { registarPagamentoMutation } = await import('../offline/mutations')
+            const result = await registarPagamentoMutation(request)
+            return result.pagamento
+        }
+
         // Get current user
         const { data: { user } } = await supabase.auth.getUser()
 

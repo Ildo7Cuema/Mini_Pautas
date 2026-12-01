@@ -1,0 +1,103 @@
+/*
+component-meta:
+  name: ConnectivityBadge
+  description: Indicador visual do estado online/offline/sincronização
+  responsive: true
+*/
+
+import { useState } from 'react'
+import { useOfflineOptional } from '../../offline'
+import type { ConnectivityStatus } from '../../offline/types'
+import { SyncStatusPanel } from './SyncStatusPanel'
+
+const STATUS_UI: Record<
+    ConnectivityStatus,
+    { label: string; className: string; dot: string }
+> = {
+    ONLINE: {
+        label: 'Online',
+        className: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+        dot: 'bg-emerald-500',
+    },
+    SYNCED: {
+        label: 'Sincronizado',
+        className: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+        dot: 'bg-emerald-500',
+    },
+    OFFLINE: {
+        label: 'Offline',
+        className: 'text-amber-800 bg-amber-50 border-amber-200',
+        dot: 'bg-amber-500',
+    },
+    PENDING: {
+        label: 'Pendente',
+        className: 'text-sky-800 bg-sky-50 border-sky-200',
+        dot: 'bg-sky-500',
+    },
+    SYNCING: {
+        label: 'A sincronizar',
+        className: 'text-indigo-800 bg-indigo-50 border-indigo-200',
+        dot: 'bg-indigo-500 animate-pulse',
+    },
+    ERROR: {
+        label: 'Erro sync',
+        className: 'text-red-800 bg-red-50 border-red-200',
+        dot: 'bg-red-500',
+    },
+}
+
+export function ConnectivityBadge() {
+    const offline = useOfflineOptional()
+    const [panelOpen, setPanelOpen] = useState(false)
+
+    if (!offline?.syncState) return null
+
+    const status = offline.syncState.status
+    // When fully online with nothing pending, show ONLINE rather than SYNCED for clarity
+    const displayStatus: ConnectivityStatus =
+        status === 'SYNCED' && offline.syncState.serverReachable ? 'ONLINE' : status
+    const ui = STATUS_UI[displayStatus]
+    const pending = offline.syncState.pendingCount
+    const conflicts = offline.syncState.conflictCount ?? 0
+    const badgeCount = pending + conflicts
+
+    return (
+        <div className="relative">
+            <button
+                type="button"
+                onClick={() => setPanelOpen((v) => !v)}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all duration-200 hover:shadow-sm active:scale-95 ${ui.className}`}
+                title="Estado de ligação e sincronização"
+                aria-label={`Estado: ${ui.label}${pending ? `, ${pending} pendente(s)` : ''}${conflicts ? `, ${conflicts} conflito(s)` : ''}`}
+            >
+                <span className={`w-2 h-2 rounded-full ${ui.dot}`} />
+                <span className="hidden sm:inline">{ui.label}</span>
+                {badgeCount > 0 && (
+                    <span className="min-w-[1.25rem] h-5 px-1 rounded-md bg-white/70 text-[10px] font-bold flex items-center justify-center">
+                        {badgeCount}
+                    </span>
+                )}
+            </button>
+
+            <SyncStatusPanel isOpen={panelOpen} onClose={() => setPanelOpen(false)} />
+        </div>
+    )
+}
+
+export function OfflineBanner() {
+    const offline = useOfflineOptional()
+    if (!offline?.isOffline) return null
+
+    return (
+        <div
+            role="status"
+            className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+            <p className="font-semibold">Está a trabalhar em modo offline.</p>
+            <p className="mt-0.5 text-amber-800/90">
+                Os seus dados estão guardados neste dispositivo e serão sincronizados automaticamente
+                quando a ligação à Internet estiver disponível.
+            </p>
+        </div>
+    )
+}

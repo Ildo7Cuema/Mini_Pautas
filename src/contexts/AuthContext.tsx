@@ -7,6 +7,11 @@ import {
     readAuthProfileCache,
     writeAuthProfileCache,
 } from '../utils/authProfileCache'
+import {
+    clearOfflineSession,
+    readOfflineAuthSnapshot,
+    writeOfflineAuthSnapshot,
+} from '../offline/authOffline'
 import type {
     AuthUser,
     UserProfile,
@@ -114,6 +119,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         setBlockedModalData({ reason, type, entityType })
         setShowBlockedModal(true)
         clearAuthProfileCache()
+        void clearOfflineSession()
         await supabase.auth.signOut()
         setUser(null)
         isLoadingProfileRef.current = false
@@ -2038,7 +2044,9 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     }
 
     const signOut = async () => {
+        const uid = user?.id
         clearAuthProfileCache()
+        await clearOfflineSession(uid)
         await supabase.auth.signOut()
         setUser(null)
         setIsEscola(false)
@@ -2061,10 +2069,10 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         setPessoalDirecaoMunicipalProfile(null)
     }
 
-    // Persist auth snapshot so the next refresh paints instantly
+    // Persist auth snapshot so the next refresh paints instantly (session + IndexedDB)
     useEffect(() => {
         if (loading || !user?.id) return
-        writeAuthProfileCache({
+        const snapshot = {
             userId: user.id,
             user,
             isEscola,
@@ -2085,7 +2093,9 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
             direcaoProvincialProfile,
             pessoalDirecaoProvincialProfile,
             pessoalDirecaoMunicipalProfile,
-        })
+        }
+        writeAuthProfileCache(snapshot)
+        void writeOfflineAuthSnapshot(snapshot)
     }, [
         loading,
         user,
@@ -2128,7 +2138,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         console.log('🚀 AuthContext: Starting initial auth check...')
 
         // Check active session (this handles the initial load)
-        supabase.auth.getSession().then(({ data: { session } }) => {
+        supabase.auth.getSession().then(async ({ data: { session } }) => {
             console.log('📋 AuthContext: getSession result:', session ? 'Session found' : 'No session')
             initialAuthChecked = true
 
@@ -2140,12 +2150,23 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                     setLoading(false)
                     // Revalidate in background without blocking the UI
                     void loadUserProfile(session.user)
-                } else {
-                    loadUserProfile(session.user)
+                    return
                 }
+
+                const offlineCached = await readOfflineAuthSnapshot(session.user.id)
+                if (offlineCached) {
+                    console.log('⚡ AuthContext: Restoring IndexedDB offline profile snapshot')
+                    applyCachedSnapshot(offlineCached)
+                    setLoading(false)
+                    void loadUserProfile(session.user)
+                    return
+                }
+
+                loadUserProfile(session.user)
             } else {
                 console.log('✅ AuthContext: No session, setting loading=false immediately')
                 clearAuthProfileCache()
+                void clearOfflineSession()
                 setLoading(false)
             }
         }).catch((error) => {

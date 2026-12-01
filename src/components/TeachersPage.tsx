@@ -18,6 +18,7 @@ import { FormModal } from './ui/FormModal'
 import { useAuth } from '../contexts/AuthContext'
 import { Professor } from '../types'
 import { TempoServicoReformaInfo } from './TempoServicoReformaInfo'
+import { readThroughList } from '../offline'
 
 
 interface TeachersPageProps {
@@ -112,15 +113,21 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
             setLoading(true)
             setError(null)
 
-            const { data, error } = await supabase
-                .from('professores')
-                .select('*')
-                .eq('escola_id', escolaId)
-                .order('nome_completo', { ascending: true })
+            const { data } = await readThroughList<Professor>({
+                escolaId,
+                table: 'professores',
+                fetchOnline: async () => {
+                    const { data, error } = await supabase
+                        .from('professores')
+                        .select('*')
+                        .eq('escola_id', escolaId)
+                        .order('nome_completo', { ascending: true })
+                    if (error) throw error
+                    return data || []
+                },
+            })
 
-            if (error) throw error
-
-            setProfessores(data || [])
+            setProfessores(data)
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar professores'
             setError(translateError(errorMessage))
