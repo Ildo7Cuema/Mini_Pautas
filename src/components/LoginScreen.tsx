@@ -189,6 +189,7 @@ export const LoginScreen: React.FC = () => {
     const [schoolInfo, setSchoolInfo] = useState<{ nome?: string; codigo?: string }>({})
     const [entityType, setEntityType] = useState<'escola' | 'direcao_municipal' | 'direcao_provincial'>('escola')
     // Suggestion modal state
+    const [showOfflineInfoModal, setShowOfflineInfoModal] = useState(false)
     const [showSuggestionModal, setShowSuggestionModal] = useState(false)
     const [suggestionName, setSuggestionName] = useState('')
     const [suggestionEmail, setSuggestionEmail] = useState('')
@@ -706,20 +707,16 @@ export const LoginScreen: React.FC = () => {
                             <p className="text-slate-500 text-xs sm:text-sm">
                                 Entre com as suas credenciais para continuar
                             </p>
-                            <div
-                                role="note"
-                                className="mt-3 rounded-lg border border-sky-100 bg-sky-50/90 px-3 py-2.5 text-[11px] leading-relaxed text-sky-950"
+                            <button
+                                type="button"
+                                onClick={() => setShowOfflineInfoModal(true)}
+                                className="mt-2 inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-sky-700 hover:text-sky-900 hover:underline touch-feedback"
                             >
-                                <p className="font-semibold text-sky-900">
-                                    Funciona offline para escolas e professores
-                                </p>
-                                <p className="mt-1 text-sky-900/85">
-                                    Com Internet, faça login e descarregue os dados no indicador
-                                    Online/Offline. Depois pode consultar, lançar notas, editar e
-                                    exportar sem rede; as alterações sincronizam quando a ligação
-                                    voltar.
-                                </p>
-                            </div>
+                                <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" />
+                                </svg>
+                                Como funciona offline?
+                            </button>
                         </div>
 
                         {/* Error Message */}
@@ -875,6 +872,91 @@ export const LoginScreen: React.FC = () => {
                         © 2026 EduGest Angola · Sistema de Gestão Escolar
                     </p>
                 </div>
+
+            {/* Offline capability info modal */}
+            {showOfflineInfoModal && (
+                <div className="modal-mobile-fullscreen">
+                    <div
+                        className="modal-overlay"
+                        onClick={() => setShowOfflineInfoModal(false)}
+                    >
+                        <div
+                            className="modal-content"
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby="offline-info-title"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <Card className="rounded-2xl shadow-2xl">
+                                <CardBody className="p-6 sm:p-8">
+                                    <div className="flex items-start justify-between gap-3 mb-5">
+                                        <div>
+                                            <h3
+                                                id="offline-info-title"
+                                                className="text-xl font-bold text-slate-900"
+                                            >
+                                                Trabalho offline
+                                            </h3>
+                                            <p className="text-slate-500 text-sm mt-1">
+                                                Para escolas e professores sem Internet estável
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowOfflineInfoModal(false)}
+                                            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-all touch-feedback"
+                                            aria-label="Fechar"
+                                        >
+                                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                            </svg>
+                                        </button>
+                                    </div>
+
+                                    <div className="space-y-3 text-sm text-slate-700 leading-relaxed">
+                                        <ol className="list-decimal pl-5 space-y-2">
+                                            <li>
+                                                Com Internet, faça login e no indicador{' '}
+                                                <strong>Online/Offline</strong> clique em{' '}
+                                                <strong>Descarregar dados offline</strong>.
+                                            </li>
+                                            <li>
+                                                Sem rede, continue a consultar, lançar notas, editar
+                                                registos e exportar PDF/Excel neste dispositivo.
+                                            </li>
+                                            <li>
+                                                Quando a ligação voltar, use{' '}
+                                                <strong>Sincronizar agora</strong> para enviar as
+                                                alterações pendentes.
+                                            </li>
+                                        </ol>
+                                        <p className="rounded-xl border border-amber-100 bg-amber-50 px-3 py-2.5 text-amber-950 text-xs sm:text-sm">
+                                            <strong>Só com Internet:</strong> pagamentos GPO,
+                                            convites de acesso, alteração de senha e aprovação do
+                                            Conselho de Notas.
+                                        </p>
+                                        <p className="text-xs text-slate-500">
+                                            Dica: não faça logout sem rede. A sessão fica disponível
+                                            neste aparelho após um login online (até 7 dias).
+                                        </p>
+                                    </div>
+
+                                    <div className="mt-6">
+                                        <Button
+                                            type="button"
+                                            variant="primary"
+                                            fullWidth
+                                            onClick={() => setShowOfflineInfoModal(false)}
+                                        >
+                                            Entendi
+                                        </Button>
+                                    </div>
+                                </CardBody>
+                            </Card>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Forgot Password Modal */}
             {showForgotPasswordModal && (
