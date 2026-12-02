@@ -6,6 +6,7 @@ import {
     fetchCandidatosReformaProvincia,
 } from './reformaStaffQuery'
 import { REFORMA_JANELA_ALERTA_MESES } from './reformaDocs'
+import { isSeedStaffEntity, SEED_MARKER } from './seedFilters'
 
 const STORAGE_KEY = 'edugest_reforma_notif_last_sync'
 
@@ -40,6 +41,12 @@ async function notificarCandidatos(
         const restante = c.calculo.previsao.elegivelAgora
             ? 'já reúne condições legais de reforma'
             : c.calculo.previsao.tempoRestanteLabel
+        const isSeed = isSeedStaffEntity({
+            email: c.email,
+            numero_funcionario: c.numero_funcionario,
+            numero_agente: c.numero_agente,
+            nome: c.nome,
+        })
 
         return {
             funcionario_id: c.id,
@@ -52,6 +59,10 @@ async function notificarCandidatos(
                 data_prevista: c.dataPrevistaLabel,
                 urgencia: c.urgencia,
                 meses_restantes: c.mesesRestantes,
+                // Seed: in-app ok para testes; Web Push só em acções reais
+                ...(isSeed
+                    ? { suppress_push: true, seed_marker: SEED_MARKER, fonte_seed: true }
+                    : {}),
             },
         }
     })

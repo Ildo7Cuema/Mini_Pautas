@@ -25,7 +25,13 @@ npm run seed:test -- --notas-only
 
 # Sem lançar notas (mais rápido)
 npm run seed:test -- --force --skip-notas
+
+# Facturas-Recibo (FR) mês anterior + actual — certificação AGT
+npm run seed:agt
+npm run seed:agt:clean
 ```
+
+Documentação AGT: `docs/SEED_AGT_CERTIFICACAO.md`.
 
 Requisitos: ficheiro `.env` com `SUPABASE_URL` (ou `VITE_SUPABASE_URL`) e `SUPABASE_SECRET_KEY` (ou `SUPABASE_SERVICE_ROLE_KEY`).
 

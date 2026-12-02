@@ -114,6 +114,7 @@ async function insertTestNotification(supabase, userId) {
         lida: false,
         dados_adicionais: {
             seed_marker: TEST_MARKER,
+            force_push: true,
             source: 'seed-web-push-test',
             at: new Date().toISOString(),
         },

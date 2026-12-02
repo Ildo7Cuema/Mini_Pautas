@@ -107,6 +107,14 @@ const fixAuthPath = join(
 )
 const fixAuthSql = existsSync(fixAuthPath) ? readFileSync(fixAuthPath, 'utf8') : ''
 
+const skipSeedPath = join(
+    ROOT,
+    'supabase',
+    'migrations',
+    '20261202_web_push_skip_seed.sql',
+)
+const skipSeedSql = existsSync(skipSeedPath) ? readFileSync(skipSeedPath, 'utf8') : ''
+
 const anonKey =
     process.env.VITE_SUPABASE_ANON_KEY ||
     process.env.SUPABASE_PUBLISHABLE_KEY ||
@@ -138,6 +146,7 @@ async function applyViaPostgres() {
     try {
         await client.query(migrationSql)
         if (fixAuthSql) await client.query(fixAuthSql)
+        if (skipSeedSql) await client.query(skipSeedSql)
         await client.query(settingsSql)
     } finally {
         await client.end().catch(() => {})
@@ -171,6 +180,10 @@ async function applyViaManagementApi() {
         console.log('🔧 A aplicar fix Authorization headers no trigger…')
         await runManagementSql(fixAuthSql)
     }
+    if (skipSeedSql) {
+        console.log('🔧 A aplicar skip push para seeds…')
+        await runManagementSql(skipSeedSql)
+    }
     await runManagementSql(settingsSql)
 }
 
@@ -183,7 +196,7 @@ try {
         await applyViaManagementApi()
     }
 
-    console.log('✅ Web Push: tabela, trigger e push_dispatch_settings aplicados.')
+    console.log('✅ Web Push: tabela, trigger (skip seed), e push_dispatch_settings aplicados.')
     console.log('')
     console.log('Próximos passos:')
     console.log('  1. npm run generate:vapid  (se ainda não tiver chaves VAPID)')

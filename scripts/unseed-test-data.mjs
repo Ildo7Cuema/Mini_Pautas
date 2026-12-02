@@ -92,8 +92,27 @@ async function clearSeedPropinas(supabase, escolas, say) {
         .ilike('motivo_anulacao', 'Seed test cleanup%')
     if (e3) throw new Error(`list pagamentos motivo seed: ${e3.message}`)
 
+    // Seed AGT certificação (Facturas-Recibo marcados em observacao)
+    const { data: byAgt, error: e4 } = await supabase
+        .from('pagamentos_propinas')
+        .select('id, estado, numero_recibo, escola_id, registado_por')
+        .ilike('observacao', '%edugest-agt-cert-seed%')
+    if (e4) throw new Error(`list pagamentos AGT-seed: ${e4.message}`)
+
+    const { data: byAgtMotivo, error: e5 } = await supabase
+        .from('pagamentos_propinas')
+        .select('id, estado, numero_recibo, escola_id, registado_por')
+        .ilike('motivo_anulacao', 'Seed AGT certificação%')
+    if (e5) throw new Error(`list pagamentos motivo AGT-seed: ${e5.message}`)
+
     const byId = new Map()
-    for (const p of [...(byEscola || []), ...(byRecibo || []), ...(byMotivo || [])]) {
+    for (const p of [
+        ...(byEscola || []),
+        ...(byRecibo || []),
+        ...(byMotivo || []),
+        ...(byAgt || []),
+        ...(byAgtMotivo || []),
+    ]) {
         byId.set(p.id, p)
     }
     const pagos = [...byId.values()]

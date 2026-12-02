@@ -28,6 +28,7 @@ import {
 import { PriceEditModal } from './PriceEditModal'
 import { PaymentIframeModal } from './PaymentIframeModal'
 import type { LicenseStatus, TransacaoPagamento, PrecoLicenca, PlanoLicenca, PlanoAssinaturaResolvido, TipoInstituicaoAssinatura } from '../types'
+import { generateLicenseReceiptPDF, ensureLicenseFrMeta, SOFTWARE_HOUSE } from '../utils/licenseReceiptGenerator'
 
 export const SubscriptionPage: React.FC = () => {
     const {
@@ -94,6 +95,7 @@ export const SubscriptionPage: React.FC = () => {
     // Price editing (SUPERADMIN only)
     const [showEditModal, setShowEditModal] = useState(false)
     const [editingPrice, setEditingPrice] = useState<PrecoLicenca | null>(null)
+    const [printingFrId, setPrintingFrId] = useState<string | null>(null)
 
     // Legacy compat aliases
     const escolaId = escolaProfile?.id
@@ -251,6 +253,43 @@ export const SubscriptionPage: React.FC = () => {
             })
         } finally {
             setProcessing(false)
+        }
+    }
+
+    const handlePrintLicenseFr = async (trans: TransacaoPagamento) => {
+        if (trans.estado !== 'sucesso') return
+        try {
+            setPrintingFrId(trans.id)
+            const nifAdquirente = (escolaProfile?.configuracoes as { nif?: string } | undefined)?.nif
+            const fr = ensureLicenseFrMeta(trans, {
+                nifAdquirente,
+                plano: (trans.metadata as { plano?: string } | undefined)?.plano,
+            })
+
+            // Persistir metadados fiscais na transação (idempotente)
+            const nextMeta = {
+                ...(trans.metadata || {}),
+                agt_fr: fr,
+                plano: fr.plano || (trans.metadata as { plano?: string } | undefined)?.plano,
+            }
+            await supabase
+                .from('transacoes_pagamento')
+                .update({ metadata: nextMeta })
+                .eq('id', trans.id)
+
+            await generateLicenseReceiptPDF(
+                { ...trans, metadata: nextMeta },
+                {
+                    escola: escolaProfile || null,
+                    nifAdquirente,
+                    plano: fr.plano,
+                }
+            )
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : 'Erro ao gerar Factura-Recibo'
+            setError(msg)
+        } finally {
+            setPrintingFrId(null)
         }
     }
 
@@ -789,10 +828,20 @@ export const SubscriptionPage: React.FC = () => {
                                             </div>
                                             <TransactionStatusBadge estado={trans.estado} />
                                         </div>
-                                        <div className="flex justify-between text-sm text-neutral-500 pt-3 border-t border-neutral-100">
+                                        <div className="flex justify-between items-center text-sm text-neutral-500 pt-3 border-t border-neutral-100 gap-2">
                                             <span className="capitalize">{trans.metodo_pagamento || trans.provider}</span>
-                                            <span className="font-mono text-xs">{trans.metadata?.reference || trans.provider_transaction_id || '-'}</span>
+                                            <span className="font-mono text-xs truncate">{trans.metadata?.agt_fr?.numero_documento || trans.metadata?.reference || trans.provider_transaction_id || '-'}</span>
                                         </div>
+                                        {trans.estado === 'sucesso' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handlePrintLicenseFr(trans)}
+                                                disabled={printingFrId === trans.id}
+                                                className="mt-3 w-full px-3 py-2 text-sm font-medium rounded-lg bg-primary-50 text-primary-700 hover:bg-primary-100 disabled:opacity-50"
+                                            >
+                                                {printingFrId === trans.id ? 'A gerar…' : 'Imprimir Factura-Recibo (FR)'}
+                                            </button>
+                                        )}
                                     </div>
                                 ))}
                             </div>
@@ -806,7 +855,8 @@ export const SubscriptionPage: React.FC = () => {
                                             <th className="px-6 py-3 text-left text-xs font-semibold text-neutral-500 uppercase tracking-wider">Valor</th>
                                             <th className="px-6 py-3 text-left text-xs font-semibold text-neutral-500 uppercase tracking-wider">Método</th>
                                             <th className="px-6 py-3 text-left text-xs font-semibold text-neutral-500 uppercase tracking-wider">Estado</th>
-                                            <th className="px-6 py-3 text-left text-xs font-semibold text-neutral-500 uppercase tracking-wider">Referência</th>
+                                            <th className="px-6 py-3 text-left text-xs font-semibold text-neutral-500 uppercase tracking-wider">Documento FR</th>
+                                            <th className="px-6 py-3 text-right text-xs font-semibold text-neutral-500 uppercase tracking-wider">Acção</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-neutral-100">
@@ -816,7 +866,24 @@ export const SubscriptionPage: React.FC = () => {
                                                 <td className="px-6 py-4 text-sm font-semibold text-neutral-800">{formatCurrency(trans.valor)}</td>
                                                 <td className="px-6 py-4 text-sm text-neutral-600 capitalize">{trans.metodo_pagamento || trans.provider}</td>
                                                 <td className="px-6 py-4"><TransactionStatusBadge estado={trans.estado} /></td>
-                                                <td className="px-6 py-4 text-sm text-neutral-500 font-mono">{trans.metadata?.reference || trans.provider_transaction_id || '-'}</td>
+                                                <td className="px-6 py-4 text-sm text-neutral-500 font-mono">
+                                                    {trans.metadata?.agt_fr?.numero_documento || trans.metadata?.reference || trans.provider_transaction_id || '—'}
+                                                </td>
+                                                <td className="px-6 py-4 text-right">
+                                                    {trans.estado === 'sucesso' ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handlePrintLicenseFr(trans)}
+                                                            disabled={printingFrId === trans.id}
+                                                            className="px-3 py-1.5 text-xs font-medium rounded-lg bg-primary-50 text-primary-700 hover:bg-primary-100 disabled:opacity-50"
+                                                            title={`Factura-Recibo emitente ${SOFTWARE_HOUSE.nif}`}
+                                                        >
+                                                            {printingFrId === trans.id ? 'A gerar…' : 'Imprimir FR'}
+                                                        </button>
+                                                    ) : (
+                                                        <span className="text-xs text-neutral-400">—</span>
+                                                    )}
+                                                </td>
                                             </tr>
                                         ))}
                                     </tbody>

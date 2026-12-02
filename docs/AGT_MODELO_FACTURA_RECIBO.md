@@ -50,7 +50,10 @@ A factura-recibo deve cumprir **os mesmos requisitos** da factura (art. 10.º n.
 - «Original» na 1.ª via; «2.ª via, em conformidade com a original» na reimpressão  
 - Regime IVA («IVA — Regime Simplificado» / «IVA — Regime de Exclusão») quando aplicável  
 - Controlo impresso: caracteres 1.º, 11.º, 21.º e 31.º do hash + «Processado por programa validado n.º XX/AGT/AAAA»  
-- Em facturação electrónica: **ATCUD** + **QR code** (DE 683/25) — fase posterior à homologação FE
+- **QR Code AGT** nos documentos impressos (DE 683/25 / spec Quiosque): URL  
+  `https://quiosqueagt.minfin.gov.ao/facturacao-eletronica/consultar-fe?emissor={NIF}&document={nº}`  
+  (espaços no nº → `%20`). Implementado em `agtQrCode.ts` + PDF FR (propinas e assinatura).  
+- **ATCUD** — fase posterior à homologação FE completa
 
 ---
 
@@ -83,7 +86,7 @@ A AGT **não publica um PDF anotado** de FR; define requisitos e, na FE, um JSON
 │──────────────────────────────────────────────────────────────│
 │  Hash: [abreviado]   Controlo: A1B2                          │
 │  Processado por programa validado n.º ___/AGT/____           │
-│  [QR / ATCUD — após FE]                                      │
+│  [QR Code AGT → consulta FE: NIF emissor + n.º documento]    │
 └──────────────────────────────────────────────────────────────┘
 ```
 

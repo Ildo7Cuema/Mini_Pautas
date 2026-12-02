@@ -197,8 +197,8 @@ Marcar quando estiver pronto:
 - [ ] Cópia do certificado de registo / alvará (se exigido pelo balcão AGT)  
 - [ ] Documento de identificação do representante (se exigido)  
 - [ ] Descrição funcional / manual resumido do módulo de recibos (pode extrair-se do Anexo 2)  
-- [ ] Exemplares de recibo PDF (hash + controlo visíveis) — ambiente de testes  
-- [ ] Exemplo SAF-T (AO) XML de teste  
+- [ ] Exemplares de Factura-Recibo PDF (hash + controlo visíveis) — ambiente de testes (`npm run seed:agt` → ver `SEED_AGT_CERTIFICACAO.md` e `agt-certificacao-manifest.json`)  
+- [ ] Exemplo SAF-T (AO) XML de teste (exportar mês anterior + mês actual após a seed AGT)  
 - [ ] Declaração da Secção 7 assinada  
 - [ ] Confirmação interna: chave privada **não** está neste pacote nem em email/chat
 

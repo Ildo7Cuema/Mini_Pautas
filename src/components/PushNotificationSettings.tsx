@@ -37,7 +37,12 @@ export const PushNotificationSettings: React.FC<Props> = ({ userId }) => {
             'sistema',
             '🔔 Teste Web Push',
             `Notificação de teste às ${stamp}. Feche a app e confirme se o telemóvel a mostra.`,
-            { link: 'settings', seed_marker: 'web-push-seed-test', source: 'settings-ui' },
+            {
+                link: 'settings',
+                seed_marker: 'web-push-seed-test',
+                force_push: true,
+                source: 'settings-ui',
+            },
         )
         setTesting(false)
         setTestMsg(

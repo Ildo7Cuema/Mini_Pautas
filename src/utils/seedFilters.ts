@@ -34,3 +34,16 @@ export function isSeedDirecao(entity: {
 }): boolean {
     return isSeedEmail(entity.email) || isSeedCodigo(entity.numero_funcionario)
 }
+
+/** Funcionários / professores criados pela seed (ex.: SEED-REF-*, emails seed). */
+export function isSeedStaffEntity(entity: {
+    email?: string | null
+    numero_funcionario?: string | null
+    numero_agente?: string | null
+    nome?: string | null
+}): boolean {
+    if (isSeedEmail(entity.email)) return true
+    if (isSeedCodigo(entity.numero_funcionario) || isSeedCodigo(entity.numero_agente)) return true
+    if (entity.nome && /seed\s+reforma/i.test(entity.nome)) return true
+    return false
+}
