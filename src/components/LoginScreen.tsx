@@ -17,7 +17,8 @@ import { translateError } from '../utils/translations'
 import { SchoolRegistration } from './SchoolRegistration'
 import { BlockedSchoolMessage } from './BlockedSchoolMessage'
 import { logSystemVisit } from '../utils/superadmin'
-import { sendSuggestionToSuperAdmin } from '../utils/notificationApi'
+import { buildSuggestionWhatsAppMessage, sendSuggestionToSuperAdmin } from '../utils/notificationApi'
+import { buildAdminWhatsAppLink } from '../utils/registrationNotifications'
 import { AuthBackdrop } from './auth/AuthShell'
 import { getPendingAdminNotify, isAdminNotifyLocked, pathForPendingType } from '../utils/pendingAdminNotify'
 import {
@@ -193,10 +194,22 @@ export const LoginScreen: React.FC = () => {
     const [showSuggestionModal, setShowSuggestionModal] = useState(false)
     const [suggestionName, setSuggestionName] = useState('')
     const [suggestionEmail, setSuggestionEmail] = useState('')
+    const [suggestionPhone, setSuggestionPhone] = useState('')
     const [suggestionMessage, setSuggestionMessage] = useState('')
     const [suggestionLoading, setSuggestionLoading] = useState(false)
     const [suggestionSuccess, setSuggestionSuccess] = useState(false)
+    const [suggestionWhatsAppLink, setSuggestionWhatsAppLink] = useState<string | null>(null)
     const [suggestionError, setSuggestionError] = useState<string | null>(null)
+
+    const resetSuggestionForm = () => {
+        setSuggestionName('')
+        setSuggestionEmail('')
+        setSuggestionPhone('')
+        setSuggestionMessage('')
+        setSuggestionWhatsAppLink(null)
+        setSuggestionError(null)
+        setSuggestionSuccess(false)
+    }
 
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -613,21 +626,30 @@ export const LoginScreen: React.FC = () => {
             const { success, error } = await sendSuggestionToSuperAdmin(
                 suggestionName,
                 suggestionEmail,
-                suggestionMessage
+                suggestionMessage,
+                suggestionPhone
             )
 
             if (!success) {
                 throw new Error(error || 'Ocorreu um erro ao enviar a sugestão.')
             }
 
+            const whatsappMessage = buildSuggestionWhatsAppMessage(
+                suggestionName,
+                suggestionEmail,
+                suggestionPhone,
+                suggestionMessage
+            )
+            const whatsappLink = buildAdminWhatsAppLink(whatsappMessage)
+            setSuggestionWhatsAppLink(whatsappLink)
+            // Abre o WhatsApp da área técnica/administrativa com a sugestão pré-preenchida
+            window.open(whatsappLink, '_blank', 'noopener,noreferrer')
+
             setSuggestionSuccess(true)
             setTimeout(() => {
                 setShowSuggestionModal(false)
-                setSuggestionSuccess(false)
-                setSuggestionName('')
-                setSuggestionEmail('')
-                setSuggestionMessage('')
-            }, 3000)
+                resetSuggestionForm()
+            }, 8000)
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Ocorreu um erro'
             setSuggestionError(errorMessage)
@@ -1095,10 +1117,7 @@ export const LoginScreen: React.FC = () => {
                 <div className="modal-mobile-fullscreen">
                     <div className="modal-overlay" onClick={() => {
                         setShowSuggestionModal(false)
-                        setSuggestionError(null)
-                        setSuggestionName('')
-                        setSuggestionEmail('')
-                        setSuggestionMessage('')
+                        resetSuggestionForm()
                     }}>
                         <div
                             className="modal-content"
@@ -1117,8 +1136,21 @@ export const LoginScreen: React.FC = () => {
                                                 Sugestão Enviada!
                                             </h3>
                                             <p className="text-slate-600 text-sm sm:text-base mb-2">
-                                                A sua sugestão foi enviada com sucesso.
+                                                A sua sugestão foi registada com sucesso.
                                             </p>
+                                            <p className="text-slate-500 text-sm mb-4">
+                                                Também pode enviá-la directamente ao WhatsApp da área técnica e administrativa do EduGest.
+                                            </p>
+                                            {suggestionWhatsAppLink && (
+                                                <a
+                                                    href={suggestionWhatsAppLink}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="inline-flex items-center justify-center gap-2 w-full px-4 py-3 mb-4 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold transition-colors"
+                                                >
+                                                    <span aria-hidden>💬</span> Abrir WhatsApp (+244 921 923 232)
+                                                </a>
+                                            )}
                                             <p className="text-slate-400 text-sm">
                                                 Obrigado pela sua contribuição!
                                             </p>
@@ -1142,10 +1174,7 @@ export const LoginScreen: React.FC = () => {
                                                 <button
                                                     onClick={() => {
                                                         setShowSuggestionModal(false)
-                                                        setSuggestionError(null)
-                                                        setSuggestionName('')
-                                                        setSuggestionEmail('')
-                                                        setSuggestionMessage('')
+                                                        resetSuggestionForm()
                                                     }}
                                                     className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-all touch-feedback"
                                                     aria-label="Fechar"
@@ -1198,6 +1227,19 @@ export const LoginScreen: React.FC = () => {
                                                     />
                                                 </div>
 
+                                                <div className="input-glow rounded-xl">
+                                                    <Input
+                                                        label="Telemóvel"
+                                                        type="tel"
+                                                        value={suggestionPhone}
+                                                        onChange={(e) => setSuggestionPhone(e.target.value)}
+                                                        placeholder="+244 9XX XXX XXX"
+                                                        required
+                                                        icon={<Icons.Phone />}
+                                                        inputSize="md"
+                                                    />
+                                                </div>
+
                                                 <div>
                                                     <label className="block text-sm font-medium text-slate-700 mb-2">
                                                         Sugestão
@@ -1210,6 +1252,9 @@ export const LoginScreen: React.FC = () => {
                                                         rows={4}
                                                         className="w-full px-4 py-3 border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all resize-none"
                                                     />
+                                                    <p className="mt-2 text-xs text-slate-400">
+                                                        Após enviar, a sugestão será registada e poderá ser partilhada no WhatsApp da área técnica (+244 921 923 232).
+                                                    </p>
                                                 </div>
 
                                                 <div className="flex gap-3 pt-2">
@@ -1219,10 +1264,7 @@ export const LoginScreen: React.FC = () => {
                                                         size="lg"
                                                         onClick={() => {
                                                             setShowSuggestionModal(false)
-                                                            setSuggestionError(null)
-                                                            setSuggestionName('')
-                                                            setSuggestionEmail('')
-                                                            setSuggestionMessage('')
+                                                            resetSuggestionForm()
                                                         }}
                                                         fullWidth
                                                         className="!py-3"
