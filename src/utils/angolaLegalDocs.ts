@@ -82,6 +82,26 @@ export const ANGOLA_LEGAL_DOCS: AngolaLegalDoc[] = [
         published: '22 de Agosto de 2022',
         url: 'https://inacom.gov.ao/wp-content/uploads/2025/08/Lei-de-Bases-da-Funcao-Publica.pdf',
     },
+    {
+        id: 'ies-dp-193-18',
+        tag: 'Ensino Superior',
+        title: 'Decreto Presidencial n.º 193/18 — Regime jurídico das instituições de ensino superior',
+        description:
+            'Quadro de referência para organização académica IES. No EduGest, a avaliação por UC usa por omissão Avaliação Contínua (40%) + Exame (60%) = Nota Final (0–20), configurável no catálogo institucional.',
+        published: '2018',
+        url: 'https://www.lex.ao/',
+        avaliacaoFrequencia: false,
+    },
+    {
+        id: 'cfp-de-513-21',
+        tag: 'Formação Profissional',
+        title: 'Decreto Executivo n.º 513/21 — Formação profissional (dossier / INEFOP)',
+        description:
+            'Base de referência para documentação de cursos de formação profissional (pauta, relatório, certificado). Avaliação por módulo: contínua + prova final; resultado Apto / Não apto (limiar 10 valores), com homologação externa quando aplicável.',
+        published: '2021',
+        url: 'https://www.lex.ao/',
+        avaliacaoFrequencia: false,
+    },
 ]
 
 export const MED_NORMATIVOS_URL = 'https://xilonga.med.gov.ao/normativos'

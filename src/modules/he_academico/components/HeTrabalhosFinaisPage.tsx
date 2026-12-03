@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../../contexts/AuthContext'
 import { Button } from '../../../components/ui/Button'
 import { Card, CardBody } from '../../../components/ui/Card'
+import { ConfirmModal } from '../../../components/ui/ConfirmModal'
+import { FormModal } from '../../../components/ui/FormModal'
 import { Icons } from '../../../components/ui/Icons'
+import { Input } from '../../../components/ui/Input'
 import { translateError } from '../../../utils/translations'
 import { getTipoInstituicao } from '../../../utils/tipoInstituicao'
 import { supabase } from '../../../lib/supabaseClient'
@@ -57,9 +60,13 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
     const [success, setSuccess] = useState<string | null>(null)
     const [showForm, setShowForm] = useState(false)
     const [search, setSearch] = useState('')
+    const [pendingEstado, setPendingEstado] = useState<HeTrabalhoEstado | null>(null)
+    const [pendingParecer, setPendingParecer] = useState<boolean | null>(null)
 
-    const [matriculaId, setMatriculaId] = useState('')
-    const [tipoTf, setTipoTf] = useState<HeTrabalhoTipo>('TFC')
+    const [createMatriculaId, setCreateMatriculaId] = useState('')
+    const [createTipo, setCreateTipo] = useState<HeTrabalhoTipo>('TFC')
+    const [createTitulo, setCreateTitulo] = useState('')
+    const [createOrientadorId, setCreateOrientadorId] = useState('')
     const [titulo, setTitulo] = useState('')
     const [orientadorId, setOrientadorId] = useState('')
     const [notaEscrito, setNotaEscrito] = useState('')
@@ -102,7 +109,7 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
             setMatriculas(mats)
             if (prof.error) throw prof.error
             setProfessores((prof.data || []) as Array<{ id: string; nome_completo: string }>)
-            setMatriculaId((prev) => prev || mats[0]?.id || '')
+            setCreateMatriculaId((prev) => prev || mats[0]?.id || '')
         } catch (err) {
             setError(translateError(err instanceof Error ? err.message : 'Erro ao carregar trabalhos'))
         } finally {
@@ -141,8 +148,22 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
         setTitulo(selected.titulo || '')
     }, [selected])
 
+    const openCreateModal = () => {
+        setCreateMatriculaId(matriculas[0]?.id || '')
+        setCreateTipo('TFC')
+        setCreateTitulo('')
+        setCreateOrientadorId('')
+        setError(null)
+        setShowForm(true)
+    }
+
+    const closeCreateModal = () => {
+        if (saving) return
+        setShowForm(false)
+    }
+
     const handleCreate = async () => {
-        const mat = matriculas.find((m) => m.id === matriculaId)
+        const mat = matriculas.find((m) => m.id === createMatriculaId)
         if (!escolaId || !mat) {
             setError('Seleccione uma matrícula de curso')
             return
@@ -156,13 +177,13 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
                 curso_id: mat.curso_id,
                 aluno_id: mat.aluno_id,
                 matricula_curso_id: mat.id,
-                tipo: tipoTf,
-                titulo,
-                orientador_professor_id: orientadorId || null,
+                tipo: createTipo,
+                titulo: createTitulo,
+                orientador_professor_id: createOrientadorId || null,
             })
             setShowForm(false)
-            setTitulo('')
-            setOrientadorId('')
+            setCreateTitulo('')
+            setCreateOrientadorId('')
             setSelectedId(tf.id)
             setSuccess('Trabalho criado — avance o estado conforme o processo')
             await load()
@@ -194,12 +215,19 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
         }
     }
 
-    const handleParecer = async (favoravel: boolean) => {
+    const requestParecer = (favoravel: boolean) => {
         if (!selected) return
         if (!orientadorId) {
             setError('Defina o orientador antes de registar o parecer')
             return
         }
+        setError(null)
+        setPendingParecer(favoravel)
+    }
+
+    const confirmParecer = async () => {
+        if (!selected || pendingParecer == null) return
+        const favoravel = pendingParecer
         setSaving(true)
         setError(null)
         setSuccess(null)
@@ -208,6 +236,7 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
                 orientador_professor_id: orientadorId,
                 parecer_orientador: favoravel,
             })
+            setPendingParecer(null)
             setSuccess(favoravel ? 'Parecer favorável registado' : 'Parecer desfavorável registado')
             await load()
         } catch (err) {
@@ -217,14 +246,10 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
         }
     }
 
-    const handleTransitar = async (novo: HeTrabalhoEstado) => {
+    const requestTransitar = (novo: HeTrabalhoEstado) => {
         if (!selected) return
 
-        if (
-            (novo === 'ORIENTADOR_ACEITE' || selected.estado === 'TEMA_SUBMETIDO') &&
-            novo === 'ORIENTADOR_ACEITE' &&
-            !orientadorId
-        ) {
+        if (novo === 'ORIENTADOR_ACEITE' && !orientadorId) {
             setError('Indique o orientador antes de aceitar orientação')
             return
         }
@@ -237,8 +262,14 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
             return
         }
 
+        setError(null)
+        setPendingEstado(novo)
+    }
+
+    const confirmTransitar = async () => {
+        if (!selected || !pendingEstado) return
+        const novo = pendingEstado
         const label = HE_TRABALHO_ESTADO_LABELS[novo]
-        if (!window.confirm(`Avançar para «${label}»?`)) return
 
         setSaving(true)
         setError(null)
@@ -253,6 +284,7 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
                 })
             }
             const result = await transitarTrabalho(selected.id, novo)
+            setPendingEstado(null)
             await load()
             setEventos(await listEventosTrabalho(selected.id))
             setSuccess(
@@ -293,10 +325,11 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
                 <Button
                     variant="primary"
                     className="min-h-[44px]"
-                    onClick={() => setShowForm((v) => !v)}
+                    onClick={openCreateModal}
                     disabled={matriculas.length === 0}
+                    icon={<Icons.Plus className="w-4 h-4" />}
                 >
-                    {showForm ? 'Cancelar' : 'Novo trabalho'}
+                    Novo trabalho
                 </Button>
             </div>
 
@@ -324,113 +357,19 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
                 </div>
             )}
 
-            {showForm && (
-                <Card>
-                    <CardBody className="p-4 space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                                <label
-                                    htmlFor="he-tf-mat"
-                                    className="block text-sm font-medium text-slate-700 mb-1.5"
-                                >
-                                    Estudante (matrícula) *
-                                </label>
-                                <select
-                                    id="he-tf-mat"
-                                    value={matriculaId}
-                                    onChange={(e) => setMatriculaId(e.target.value)}
-                                    className="w-full h-11 px-3 border border-slate-300 rounded-xl text-sm bg-white"
-                                >
-                                    {matriculas.length === 0 && (
-                                        <option value="">Sem matrículas — use Inscrições</option>
-                                    )}
-                                    {matriculas.map((m) => (
-                                        <option key={m.id} value={m.id}>
-                                            {m.alunos?.nome_completo} · {m.he_cursos?.nome}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label
-                                    htmlFor="he-tf-tipo"
-                                    className="block text-sm font-medium text-slate-700 mb-1.5"
-                                >
-                                    Tipo *
-                                </label>
-                                <select
-                                    id="he-tf-tipo"
-                                    value={tipoTf}
-                                    onChange={(e) => setTipoTf(e.target.value as HeTrabalhoTipo)}
-                                    className="w-full h-11 px-3 border border-slate-300 rounded-xl text-sm bg-white"
-                                >
-                                    {(Object.keys(TIPO_LABELS) as HeTrabalhoTipo[]).map((t) => (
-                                        <option key={t} value={t}>
-                                            {TIPO_LABELS[t]}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="sm:col-span-2">
-                                <label
-                                    htmlFor="he-tf-titulo"
-                                    className="block text-sm font-medium text-slate-700 mb-1.5"
-                                >
-                                    Título provisório
-                                </label>
-                                <input
-                                    id="he-tf-titulo"
-                                    value={titulo}
-                                    onChange={(e) => setTitulo(e.target.value)}
-                                    placeholder="Título provisório"
-                                    className="w-full h-11 px-3 border border-slate-300 rounded-xl text-sm"
-                                />
-                            </div>
-                            <div className="sm:col-span-2">
-                                <label
-                                    htmlFor="he-tf-orientador"
-                                    className="block text-sm font-medium text-slate-700 mb-1.5"
-                                >
-                                    Orientador
-                                </label>
-                                <select
-                                    id="he-tf-orientador"
-                                    value={orientadorId}
-                                    onChange={(e) => setOrientadorId(e.target.value)}
-                                    className="w-full h-11 px-3 border border-slate-300 rounded-xl text-sm bg-white"
-                                >
-                                    <option value="">Orientador (opcional agora)</option>
-                                    {professores.map((p) => (
-                                        <option key={p.id} value={p.id}>
-                                            {p.nome_completo}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        </div>
-                        <div className="flex justify-end">
-                            <Button
-                                variant="primary"
-                                loading={saving}
-                                onClick={handleCreate}
-                                className="min-h-[44px]"
-                                disabled={!matriculaId}
-                            >
-                                Criar
-                            </Button>
-                        </div>
-                    </CardBody>
-                </Card>
-            )}
-
             {trabalhos.length > 0 && (
-                <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Pesquisar por estudante, título ou estado…"
-                    className="w-full h-11 px-3 border border-slate-300 rounded-xl text-sm"
-                    aria-label="Pesquisar trabalhos"
-                />
+                <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                        <Icons.Search className="w-4 h-4" />
+                    </span>
+                    <input
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Pesquisar por estudante, título ou estado…"
+                        className="form-input pl-10"
+                        aria-label="Pesquisar trabalhos"
+                    />
+                </div>
             )}
 
             {loading ? (
@@ -508,33 +447,23 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
                                             </div>
                                         </div>
 
+                                        <Input
+                                            id="he-tf-edit-titulo"
+                                            label="Título"
+                                            value={titulo}
+                                            onChange={(e) => setTitulo(e.target.value)}
+                                            placeholder="Título do trabalho"
+                                            icon={<Icons.DocumentText />}
+                                        />
                                         <div>
-                                            <label
-                                                htmlFor="he-tf-edit-titulo"
-                                                className="block text-xs font-medium text-slate-600 mb-1"
-                                            >
-                                                Título
-                                            </label>
-                                            <input
-                                                id="he-tf-edit-titulo"
-                                                value={titulo}
-                                                onChange={(e) => setTitulo(e.target.value)}
-                                                className="w-full h-11 px-3 border border-slate-300 rounded-xl text-sm"
-                                                placeholder="Título"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label
-                                                htmlFor="he-tf-edit-orient"
-                                                className="block text-xs font-medium text-slate-600 mb-1"
-                                            >
+                                            <label htmlFor="he-tf-edit-orient" className="form-label">
                                                 Orientador
                                             </label>
                                             <select
                                                 id="he-tf-edit-orient"
                                                 value={orientadorId}
                                                 onChange={(e) => setOrientadorId(e.target.value)}
-                                                className="w-full h-11 px-3 border border-slate-300 rounded-xl text-sm bg-white"
+                                                className="form-input"
                                             >
                                                 <option value="">Seleccione o orientador…</option>
                                                 {professores.map((p) => (
@@ -545,43 +474,29 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
                                             </select>
                                         </div>
 
-                                        <div className="grid grid-cols-2 gap-2">
-                                            <div>
-                                                <label
-                                                    htmlFor="he-tf-nota-e"
-                                                    className="block text-xs font-medium text-slate-600 mb-1"
-                                                >
-                                                    Nota escrito
-                                                </label>
-                                                <input
-                                                    id="he-tf-nota-e"
-                                                    type="number"
-                                                    min={0}
-                                                    max={20}
-                                                    step={0.1}
-                                                    value={notaEscrito}
-                                                    onChange={(e) => setNotaEscrito(e.target.value)}
-                                                    className="w-full h-11 px-3 border border-slate-300 rounded-xl text-sm"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label
-                                                    htmlFor="he-tf-nota-d"
-                                                    className="block text-xs font-medium text-slate-600 mb-1"
-                                                >
-                                                    Nota defesa
-                                                </label>
-                                                <input
-                                                    id="he-tf-nota-d"
-                                                    type="number"
-                                                    min={0}
-                                                    max={20}
-                                                    step={0.1}
-                                                    value={notaDefesa}
-                                                    onChange={(e) => setNotaDefesa(e.target.value)}
-                                                    className="w-full h-11 px-3 border border-slate-300 rounded-xl text-sm"
-                                                />
-                                            </div>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <Input
+                                                id="he-tf-nota-e"
+                                                label="Nota escrito"
+                                                type="number"
+                                                min={0}
+                                                max={20}
+                                                step={0.1}
+                                                value={notaEscrito}
+                                                onChange={(e) => setNotaEscrito(e.target.value)}
+                                                placeholder="0–20"
+                                            />
+                                            <Input
+                                                id="he-tf-nota-d"
+                                                label="Nota defesa"
+                                                type="number"
+                                                min={0}
+                                                max={20}
+                                                step={0.1}
+                                                value={notaDefesa}
+                                                onChange={(e) => setNotaDefesa(e.target.value)}
+                                                placeholder="0–20"
+                                            />
                                         </div>
 
                                         {selected.parecer_orientador != null && (
@@ -613,7 +528,7 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
                                             <Button
                                                 variant="secondary"
                                                 loading={saving}
-                                                onClick={() => handleParecer(true)}
+                                                onClick={() => requestParecer(true)}
                                                 className="min-h-[44px]"
                                             >
                                                 Parecer favorável
@@ -621,7 +536,7 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
                                             <Button
                                                 variant="ghost"
                                                 loading={saving}
-                                                onClick={() => handleParecer(false)}
+                                                onClick={() => requestParecer(false)}
                                                 className="min-h-[44px]"
                                             >
                                                 Parecer desfavorável
@@ -643,7 +558,7 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
                                                                     : 'primary'
                                                             }
                                                             loading={saving}
-                                                            onClick={() => handleTransitar(st)}
+                                                            onClick={() => requestTransitar(st)}
                                                             className="min-h-[44px]"
                                                         >
                                                             → {HE_TRABALHO_ESTADO_LABELS[st]}
@@ -699,6 +614,160 @@ export function HeTrabalhosFinaisPage({ onNavigate }: HeTrabalhosFinaisPageProps
                     </div>
                 </div>
             )}
+
+            <FormModal
+                isOpen={showForm}
+                onClose={closeCreateModal}
+                title="Novo trabalho final"
+                subtitle="Registe TFC, dissertação ou tese a partir de uma matrícula"
+                icon={<Icons.AcademicCap />}
+                accent="violet"
+                size="lg"
+                busy={saving}
+            >
+                <form
+                    className="p-5 space-y-4"
+                    onSubmit={(e) => {
+                        e.preventDefault()
+                        void handleCreate()
+                    }}
+                >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="sm:col-span-2">
+                            <label htmlFor="he-tf-mat" className="form-label">
+                                Estudante (matrícula) <span className="text-error">*</span>
+                            </label>
+                            <select
+                                id="he-tf-mat"
+                                value={createMatriculaId}
+                                onChange={(e) => setCreateMatriculaId(e.target.value)}
+                                className="form-input"
+                                required
+                            >
+                                {matriculas.length === 0 && (
+                                    <option value="">Sem matrículas — use Inscrições</option>
+                                )}
+                                {matriculas.map((m) => (
+                                    <option key={m.id} value={m.id}>
+                                        {m.alunos?.nome_completo} · {m.he_cursos?.nome}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label htmlFor="he-tf-tipo" className="form-label">
+                                Tipo <span className="text-error">*</span>
+                            </label>
+                            <select
+                                id="he-tf-tipo"
+                                value={createTipo}
+                                onChange={(e) => setCreateTipo(e.target.value as HeTrabalhoTipo)}
+                                className="form-input"
+                                required
+                            >
+                                {(Object.keys(TIPO_LABELS) as HeTrabalhoTipo[]).map((t) => (
+                                    <option key={t} value={t}>
+                                        {TIPO_LABELS[t]}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label htmlFor="he-tf-orientador" className="form-label">
+                                Orientador
+                            </label>
+                            <select
+                                id="he-tf-orientador"
+                                value={createOrientadorId}
+                                onChange={(e) => setCreateOrientadorId(e.target.value)}
+                                className="form-input"
+                            >
+                                <option value="">Opcional nesta fase</option>
+                                {professores.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                        {p.nome_completo}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="sm:col-span-2">
+                            <Input
+                                id="he-tf-titulo"
+                                label="Título provisório"
+                                value={createTitulo}
+                                onChange={(e) => setCreateTitulo(e.target.value)}
+                                placeholder="Ex.: Gestão de recursos humanos no município"
+                                icon={<Icons.DocumentText />}
+                            />
+                        </div>
+                    </div>
+
+                    <div className="flex gap-2.5 pt-3 border-t border-slate-100">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={closeCreateModal}
+                            className="flex-1 min-h-touch"
+                            disabled={saving}
+                        >
+                            Cancelar
+                        </Button>
+                        <Button
+                            type="submit"
+                            variant="primary"
+                            loading={saving}
+                            className="flex-1 min-h-touch"
+                            disabled={!createMatriculaId}
+                        >
+                            Criar trabalho
+                        </Button>
+                    </div>
+                </form>
+            </FormModal>
+
+            <ConfirmModal
+                isOpen={pendingEstado != null}
+                onClose={() => {
+                    if (!saving) setPendingEstado(null)
+                }}
+                onConfirm={() => void confirmTransitar()}
+                title="Avançar estado"
+                message={
+                    pendingEstado
+                        ? `Confirma avançar este trabalho para «${HE_TRABALHO_ESTADO_LABELS[pendingEstado]}»?`
+                        : ''
+                }
+                confirmText="Avançar"
+                cancelText="Cancelar"
+                variant={
+                    pendingEstado === 'REPROVADO' || pendingEstado === 'DEVOLVIDO'
+                        ? 'warning'
+                        : 'info'
+                }
+                loading={saving}
+            />
+
+            <ConfirmModal
+                isOpen={pendingParecer != null}
+                onClose={() => {
+                    if (!saving) setPendingParecer(null)
+                }}
+                onConfirm={() => void confirmParecer()}
+                title={
+                    pendingParecer === true
+                        ? 'Registar parecer favorável'
+                        : 'Registar parecer desfavorável'
+                }
+                message={
+                    pendingParecer === true
+                        ? 'O parecer favorável do orientador ficará associado a este trabalho.'
+                        : 'O parecer desfavorável do orientador ficará associado a este trabalho.'
+                }
+                confirmText="Confirmar parecer"
+                cancelText="Cancelar"
+                variant={pendingParecer === true ? 'info' : 'warning'}
+                loading={saving}
+            />
         </div>
     )
 }

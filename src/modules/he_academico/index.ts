@@ -1,4 +1,5 @@
 export { HeCursosPage } from './components/HeCursosPage'
+export { HeAvaliacaoPage } from './components/HeAvaliacaoPage'
 export { HePacotesPage } from './components/HePacotesPage'
 export { HeInscricoesPage } from './components/HeInscricoesPage'
 export { HeTrabalhosFinaisPage } from './components/HeTrabalhosFinaisPage'
@@ -32,6 +33,16 @@ export {
     anularInscricaoPacote,
     cancelarMatriculaCurso,
 } from './api/inscricoes'
+export {
+    ensureHeComponentesCatalogo,
+    restoreHeComponentesCatalogoNormativo,
+    listHeComponentesCatalogo,
+    createHeComponenteCatalogo,
+    updateHeComponenteCatalogo,
+    deleteHeComponenteCatalogo,
+    reorderHeComponentesCatalogo,
+    sumPesosLancaveis,
+} from './api/avaliacao'
 export {
     listTrabalhosFinais,
     createTrabalhoFinal,

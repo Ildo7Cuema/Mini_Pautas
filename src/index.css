@@ -177,6 +177,16 @@
     padding-right: 2.25rem;
   }
 
+  /* Preserve room for leading/trailing icons.
+     Must beat .form-modal-panel input:not(...):not(...) specificity (0,3,1). */
+  .form-modal-panel input.has-icon-left:not([type='checkbox']):not([type='radio']) {
+    padding-left: 2.75rem; /* pl-11 */
+  }
+
+  .form-modal-panel input.has-icon-right:not([type='checkbox']):not([type='radio']) {
+    padding-right: 2.75rem; /* pr-11 */
+  }
+
   .form-input-error {
     @apply border-error focus:ring-error;
   }

@@ -154,6 +154,34 @@ async function seedHeInstitution(supabase, inst) {
 
     await withRetry(`licencas(${inst.codigo_escola})`, () => createLicense(supabase, escola.id))
 
+    // Catálogo normativo AC/EX/NF (mesma fonte que he_publicar_pacote)
+    await withRetry(`he_catalogo(${inst.codigo_escola})`, async () => {
+        const { error } = await supabase.rpc('ensure_he_componentes_catalogo', {
+            p_escola_id: escola.id,
+        })
+        if (error) throw new Error(error.message)
+    })
+    const { data: catalogRows, error: catErr } = await supabase
+        .from('he_componentes_catalogo')
+        .select('*')
+        .eq('escola_id', escola.id)
+        .eq('ativo', true)
+        .order('ordem', { ascending: true })
+    if (catErr) throw new Error(catErr.message)
+    const componentesCatalog =
+        catalogRows?.length > 0
+            ? catalogRows.map((c) => ({
+                  nome: c.nome,
+                  codigo_componente: c.codigo_componente,
+                  peso_percentual: Number(c.peso_percentual),
+                  ordem: c.ordem,
+                  is_calculated: c.is_calculated === true,
+                  formula_expression: c.formula_expression,
+                  tipo_calculo: c.tipo_calculo || 'trimestral',
+              }))
+            : HE_COMPONENTES
+    log(inst.key, `Catálogo avaliação: ${componentesCatalog.length} componentes`)
+
     // Unidade orgânica + cursos HE
     const uo = await withRetry(`he_uo(${inst.unidade.codigo})`, async () => {
         const { data, error } = await supabase
@@ -317,7 +345,7 @@ async function seedHeInstitution(supabase, inst) {
 
             const compRows = []
             for (const periodo of inst.periodos) {
-                for (const c of HE_COMPONENTES) {
+                for (const c of componentesCatalog) {
                     compRows.push({
                         disciplina_id: disc.id,
                         turma_id: turma.id,

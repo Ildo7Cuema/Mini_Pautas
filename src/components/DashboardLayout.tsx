@@ -571,6 +571,16 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
             showInMobile: true,
         },
         {
+            name: 'Avaliação',
+            icon: (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m-6 4h6m-6 4h4M7 3h10a2 2 0 012 2v14l-3-2-3 2-3-2-3 2V5a2 2 0 012-2z" />
+                </svg>
+            ),
+            path: 'he-avaliacao',
+            showInMobile: true,
+        },
+        {
             name: 'Pacotes',
             icon: (
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -639,7 +649,12 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
         if (item.path === 'matriculas') return isEscola && !isHigherEdNav // Progressão MED — ocultar em IES/CFP
         if (item.path === 'censo-escolar') return isEscola && !isHigherEdNav // Censo MED only
         if (item.path === 'templates') return isEscola && !isHigherEdNav // Templates MED/INADE
-        if (item.path === 'he-cursos' || item.path === 'he-pacotes' || item.path === 'he-inscricoes') {
+        if (
+            item.path === 'he-cursos' ||
+            item.path === 'he-avaliacao' ||
+            item.path === 'he-pacotes' ||
+            item.path === 'he-inscricoes'
+        ) {
             return isEscola && isHigherEdNav
         }
         if (item.path === 'he-trabalhos-finais') return isEscola && tipoInstituicaoRaw === 'IES'
@@ -654,6 +669,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
     const higherEdNavOrder = [
         'dashboard',
         'he-cursos',
+        'he-avaliacao',
         'he-pacotes',
         'he-inscricoes',
         'he-trabalhos-finais',
@@ -805,8 +821,14 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
 
         if (cargo === 'DIRECTOR_PEDAGOGICO') {
             if (isHigherEdNav) {
+                const iconHeAvaliacao = (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m-6 4h6m-6 4h4M7 3h10a2 2 0 012 2v14l-3-2-3 2-3-2-3 2V5a2 2 0 012-2z" />
+                    </svg>
+                )
                 items.push(
                     { name: 'Cursos', icon: iconHeCursos, path: 'he-cursos', showInMobile: true },
+                    { name: 'Avaliação', icon: iconHeAvaliacao, path: 'he-avaliacao', showInMobile: true },
                     { name: 'Pacotes', icon: iconHePacotes, path: 'he-pacotes', showInMobile: true },
                     { name: 'Inscrições', icon: iconMatriculas, path: 'he-inscricoes', showInMobile: true },
                 )

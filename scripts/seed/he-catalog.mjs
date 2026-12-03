@@ -12,6 +12,7 @@ import {
 export const HE_STUDENTS_PER_TURMA = 12
 
 /** Componentes por período (semestre IES / fase CFP). */
+/** Fallback alinhado a ensure_he_componentes_catalogo (IES). CFP usa rótulo EX distinto na RPC. */
 export const HE_COMPONENTES = [
     {
         nome: 'Avaliação Contínua',

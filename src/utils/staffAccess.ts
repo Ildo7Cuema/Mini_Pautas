@@ -361,6 +361,7 @@ export function staffAllowedPages(
             const hePages = [
                 ...base,
                 'he-cursos',
+                'he-avaliacao',
                 'he-pacotes',
                 'he-inscricoes',
                 'classes',
@@ -371,7 +372,7 @@ export function staffAllowedPages(
                 'avaliacao-desempenho-mapa',
                 ...propriaAvaliacao,
             ]
-            if (tipo === 'IES') hePages.splice(4, 0, 'he-trabalhos-finais')
+            if (tipo === 'IES') hePages.splice(5, 0, 'he-trabalhos-finais')
             return hePages
         }
         return [

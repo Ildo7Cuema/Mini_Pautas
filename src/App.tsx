@@ -88,6 +88,9 @@ const ConsolidadoAvaliacaoTutelaPage = lazy(() =>
 )
 const ConselhoConvitePage = lazy(() => import('./components/ConselhoConvitePage').then(m => ({ default: m.ConselhoConvitePage })))
 const HeCursosPage = lazy(() => import('./modules/he_academico').then(m => ({ default: m.HeCursosPage })))
+const HeAvaliacaoPage = lazy(() =>
+    import('./modules/he_academico').then(m => ({ default: m.HeAvaliacaoPage })),
+)
 const HePacotesPage = lazy(() => import('./modules/he_academico').then(m => ({ default: m.HePacotesPage })))
 const HeInscricoesPage = lazy(() => import('./modules/he_academico').then(m => ({ default: m.HeInscricoesPage })))
 const HeTrabalhosFinaisPage = lazy(() =>
@@ -564,6 +567,9 @@ function App() {
                 case 'he-cursos':
                     if (isHigherEdStaff && isDirPed) return <HeCursosPage onNavigate={handleNavigate} />
                     return <Dashboard onNavigate={handleNavigate} searchQuery={searchQuery} />
+                case 'he-avaliacao':
+                    if (isHigherEdStaff && isDirPed) return <HeAvaliacaoPage onNavigate={handleNavigate} />
+                    return <Dashboard onNavigate={handleNavigate} searchQuery={searchQuery} />
                 case 'he-pacotes':
                     if (isHigherEdStaff && isDirPed) return <HePacotesPage onNavigate={handleNavigate} />
                     return <Dashboard onNavigate={handleNavigate} searchQuery={searchQuery} />
@@ -662,6 +668,8 @@ function App() {
                 return <CensoEscolarPage />
             case 'he-cursos':
                 return <HeCursosPage onNavigate={handleNavigate} />
+            case 'he-avaliacao':
+                return <HeAvaliacaoPage onNavigate={handleNavigate} />
             case 'he-pacotes':
                 return <HePacotesPage onNavigate={handleNavigate} />
             case 'he-inscricoes':

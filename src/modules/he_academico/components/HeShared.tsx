@@ -14,19 +14,21 @@ export const HE_MATRICULA_ESTADO_LABELS: Record<string, string> = {
     SUSPENSA: 'Suspensa',
 }
 
-type HeStepId = 'cursos' | 'pacotes' | 'inscricoes' | 'trabalhos'
+type HeStepId = 'cursos' | 'avaliacao' | 'pacotes' | 'inscricoes' | 'trabalhos'
 
 const STEPS_IES: Array<{ id: HeStepId; label: string; page: string }> = [
     { id: 'cursos', label: '1. Cursos', page: 'he-cursos' },
-    { id: 'pacotes', label: '2. Pacotes', page: 'he-pacotes' },
-    { id: 'inscricoes', label: '3. Inscrições', page: 'he-inscricoes' },
-    { id: 'trabalhos', label: '4. Trabalhos', page: 'he-trabalhos-finais' },
+    { id: 'avaliacao', label: '2. Avaliação', page: 'he-avaliacao' },
+    { id: 'pacotes', label: '3. Pacotes', page: 'he-pacotes' },
+    { id: 'inscricoes', label: '4. Inscrições', page: 'he-inscricoes' },
+    { id: 'trabalhos', label: '5. Trabalhos', page: 'he-trabalhos-finais' },
 ]
 
 const STEPS_CFP: Array<{ id: HeStepId; label: string; page: string }> = [
     { id: 'cursos', label: '1. Cursos', page: 'he-cursos' },
-    { id: 'pacotes', label: '2. Pacotes', page: 'he-pacotes' },
-    { id: 'inscricoes', label: '3. Inscrições', page: 'he-inscricoes' },
+    { id: 'avaliacao', label: '2. Avaliação', page: 'he-avaliacao' },
+    { id: 'pacotes', label: '3. Pacotes', page: 'he-pacotes' },
+    { id: 'inscricoes', label: '4. Inscrições', page: 'he-inscricoes' },
 ]
 
 interface HeWorkflowGuideProps {

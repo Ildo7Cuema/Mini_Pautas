@@ -62,8 +62,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
                             transition-colors duration-150 ease-out
                             disabled:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-60
                             placeholder:text-neutral-400
-                            ${icon && iconPosition === 'left' ? 'pl-11' : ''}
-                            ${isPassword ? 'pr-11' : icon && iconPosition === 'right' ? 'pr-11' : ''}
+                            ${icon && iconPosition === 'left' ? 'has-icon-left pl-11' : ''}
+                            ${isPassword ? 'has-icon-right pr-11' : icon && iconPosition === 'right' ? 'has-icon-right pr-11' : ''}
                             ${className}
                         `}
                         aria-invalid={error ? 'true' : 'false'}

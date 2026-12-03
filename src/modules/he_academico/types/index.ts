@@ -11,6 +11,26 @@ export type HeCiclo =
 
 export type HePacoteEstado = 'RASCUNHO' | 'PUBLICADO' | 'FECHADO'
 
+export type HeComponenteTipoCalculo = 'trimestral' | 'anual' | 'custom'
+
+export interface HeComponenteCatalogo {
+    id: string
+    escola_id: string
+    nome: string
+    codigo_componente: string
+    peso_percentual: number
+    ordem: number
+    escala_minima: number
+    escala_maxima: number
+    obrigatorio: boolean
+    is_calculated: boolean
+    formula_expression?: string | null
+    tipo_calculo: HeComponenteTipoCalculo
+    ativo: boolean
+    created_at: string
+    updated_at: string
+}
+
 export type HeUnidadeTipo =
     | 'FACULDADE'
     | 'INSTITUTO'

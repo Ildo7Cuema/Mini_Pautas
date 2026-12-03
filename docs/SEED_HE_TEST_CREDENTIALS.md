@@ -66,7 +66,8 @@ Tabelas HE (`he_cursos`, `he_pacotes`, …) devem estar migradas.
 
 ### O que testar (IES)
 
-- Sidebar: Cursos, Pacotes, Inscrições, Trabalhos finais (sem Matrículas/Censo MED)
+- Sidebar: Cursos, **Avaliação**, Pacotes, Inscrições, Trabalhos finais (sem Matrículas/Censo MED)
+- **Avaliação**: catálogo AC 40% + EX 60% + NF `(AC*0.4)+(EX*0.6)` — editar / criar / apagar / restaurar normativo
 - Relatórios: **Pauta por UC**, **Histórico académico**, **Declaração de notas**
 - Funcionários: Vice-Reitor(a) Académico / Administrativo, Secretário(a)-Geral
 - Notas / mini-pauta com rótulos Semestre / Unidade Curricular
@@ -103,10 +104,27 @@ Tabelas HE (`he_cursos`, `he_pacotes`, …) devem estar migradas.
 
 ### O que testar (CFP)
 
-- Sidebar HE (Cursos / Pacotes / Inscrições) sem menus MED
+- Sidebar HE (Cursos / **Avaliação** / Pacotes / Inscrições) sem menus MED
+- **Avaliação**: mesmo modelo AC/EX/NF (rótulo EX = Avaliação Final / Prova)
 - Relatórios: **Pauta de avaliação**, **Relatório do curso**, **Certificado de formação**
 - Funcionários: Coordenador(a) Pedagógico, Director(a) Administrativo, Secretário(a) do Centro
 - Labels Formador / Formando / Módulo / Fase
+
+---
+
+## Catálogo de avaliação HE
+
+Por instituição, a seed chama `ensure_he_componentes_catalogo` (tabela `he_componentes_catalogo`).  
+Ao **publicar** um pacote, `he_publicar_pacote` materializa esses componentes em cada UC/módulo.  
+Alterações no menu **Avaliação** aplicam-se a pacotes publicados **depois** da alteração.
+
+| Código | Função | Default |
+|--------|--------|---------|
+| AC | Lançável | 40% |
+| EX | Lançável | 60% |
+| NF | Calculado | `(AC * 0.4) + (EX * 0.6)` |
+
+Referência prática: DP 193/18 (IES) · DE 513/21 (CFP / INEFOP).
 
 ---
 
