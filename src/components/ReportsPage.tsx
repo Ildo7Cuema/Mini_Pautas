@@ -68,6 +68,21 @@ import {
     isAttendanceSufficient,
     type DisciplinaGrade,
 } from '../utils/studentClassification'
+import {
+    getTipoInstituicao,
+    isHigherEdInstituicao,
+    labelPeriodo,
+    labelPeriodoLectivo,
+    labelUnidadeCurricular,
+} from '../utils/tipoInstituicao'
+import {
+    REPORT_TAB_ACCENT_ACTIVE,
+    defaultReportTab,
+    getReportTabsForTipo,
+    isValidReportTab,
+    type ReportTabId,
+} from '../utils/reportTabsByTipo'
+import { HeReportsExtrasPanel } from './HeReportsExtrasPanel'
 
 function extractClasseFromTurmaNome(turmaNome: string): string | undefined {
     const match = turmaNome.match(/(\d+[ªº]\s*Classe)/i)
@@ -188,7 +203,7 @@ interface MiniPautaData {
 
 interface ReportsPageProps {
     searchQuery?: string
-    initialTab?: 'mini-pauta' | 'pauta-geral' | 'termo-frequencia' | 'mapa-aproveitamento' | 'boletim-notas' | 'conselho-notas' | 'quadro-honra'
+    initialTab?: ReportTabId
     initialConselhoTurmaId?: string
 }
 
@@ -198,6 +213,12 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
     initialConselhoTurmaId,
 }) => {
     const { isProfessor, professorProfile, escolaProfile, secretarioProfile, isDirecaoMunicipal, direcaoMunicipalProfile } = useAuth()
+    const escolaCfg = (escolaProfile?.configuracoes || {}) as Record<string, unknown>
+    const tipoInstituicao = getTipoInstituicao(escolaCfg)
+    const isHigherEdReports = isHigherEdInstituicao(escolaCfg)
+    const periodoLectivoLabel = labelPeriodoLectivo(escolaCfg)
+    const unidadeCurricularLabel = labelUnidadeCurricular(escolaCfg)
+    const reportTabs = getReportTabsForTipo(tipoInstituicao, { isProfessor })
     const [turmas, setTurmas] = useState<Turma[]>([])
     const [turmasSource, setTurmasSource] = useState<ReadSource | null>(null)
     const [disciplinas, setDisciplinas] = useState<Disciplina[]>([])
@@ -223,19 +244,28 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
 
     const mapHeaderColor = resolveMapHeaderColor(headerConfig)
 
-    // Tab state
-    const [activeTab, setActiveTab] = useState<'mini-pauta' | 'pauta-geral' | 'termo-frequencia' | 'mapa-aproveitamento' | 'boletim-notas' | 'conselho-notas' | 'quadro-honra'>(
-        initialTab || 'mini-pauta'
-    )
+    // Tab state — default respects perfil; MED initialTab (ex.: conselho) só se válido
+    const [activeTab, setActiveTab] = useState<ReportTabId>(() => {
+        if (initialTab && isValidReportTab(initialTab, tipoInstituicao, { isProfessor })) {
+            return initialTab
+        }
+        return defaultReportTab(tipoInstituicao, { isProfessor })
+    })
+
+    useEffect(() => {
+        if (!isValidReportTab(activeTab, tipoInstituicao, { isProfessor })) {
+            setActiveTab(defaultReportTab(tipoInstituicao, { isProfessor }))
+        }
+    }, [tipoInstituicao, isProfessor, activeTab])
 
     useEffect(() => {
         if (initialTab) setActiveTab(initialTab)
     }, [initialTab])
 
-    // Deep-link from notification: force Conselho tab when turma arrives
+    // Deep-link from notification: force Conselho tab when turma arrives (MED only)
     useEffect(() => {
-        if (initialConselhoTurmaId) setActiveTab('conselho-notas')
-    }, [initialConselhoTurmaId])
+        if (initialConselhoTurmaId && !isHigherEdReports) setActiveTab('conselho-notas')
+    }, [initialConselhoTurmaId, isHigherEdReports])
 
     // Mapa de Aproveitamento state
     const [mapaData, setMapaData] = useState<MapaAproveitamentoData | null>(null)
@@ -3080,7 +3110,13 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
                     <div>
                         <h2 className="text-xl md:text-2xl font-bold text-slate-900">Relatórios e Pautas</h2>
-                        <p className="text-sm md:text-base text-slate-600 mt-1">Gere relatórios e exporte dados das turmas</p>
+                        <p className="text-sm md:text-base text-slate-600 mt-1">
+                            {tipoInstituicao === 'IES'
+                                ? 'Pautas por UC, histórico e declarações académicas'
+                                : tipoInstituicao === 'CFP'
+                                  ? 'Pautas de avaliação, relatório do curso e certificado de formação'
+                                  : 'Gere relatórios e exporte dados das turmas'}
+                        </p>
                     </div>
                     {reportsEscolaId && !isProfessor && (
                         <button
@@ -3098,124 +3134,60 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                     )}
                 </div>
 
-                {/* Tab Navigation - Modern Pill Style */}
+                {/* Tab Navigation — filtrada por tipo_instituicao (MED intacto) */}
                 <div className="mt-4">
                     <nav className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide -mx-1 px-1">
-                        <button
-                            onClick={() => setActiveTab('mini-pauta')}
-                            className={`
-                                flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 whitespace-nowrap touch-feedback min-h-touch
-                                ${activeTab === 'mini-pauta'
-                                    ? 'bg-gradient-to-r from-blue-600 to-blue-700 text-white shadow-md shadow-blue-500/25'
-                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95'
-                                }
-                            `}
-                        >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                            </svg>
-                            Mini-Pauta
-                        </button>
-                        {!isProfessor && (
-                            <>
-                                <button
-                                    onClick={() => setActiveTab('pauta-geral')}
-                                    className={`
-                                        flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 whitespace-nowrap touch-feedback min-h-touch
-                                        ${activeTab === 'pauta-geral'
-                                            ? 'bg-gradient-to-r from-blue-600 to-blue-700 text-white shadow-md shadow-blue-500/25'
-                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95'
-                                        }
-                                    `}
-                                >
-                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                    </svg>
-                                    Pauta-Geral
-                                </button>
-                                <button
-                                    onClick={() => setActiveTab('termo-frequencia')}
-                                    className={`
-                                        flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 whitespace-nowrap touch-feedback min-h-touch
-                                        ${activeTab === 'termo-frequencia'
-                                            ? 'bg-gradient-to-r from-blue-600 to-blue-700 text-white shadow-md shadow-blue-500/25'
-                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95'
-                                        }
-                                    `}
-                                >
-                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                                    </svg>
-                                    Termo de Frequência
-                                </button>
-                                <button
-                                    onClick={() => setActiveTab('boletim-notas')}
-                                    className={`
-                                        flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 whitespace-nowrap touch-feedback min-h-touch
-                                        ${activeTab === 'boletim-notas'
-                                            ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-md shadow-indigo-500/25'
-                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95'
-                                        }
-                                    `}
-                                >
-                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                    </svg>
-                                    Boletim de Notas
-                                </button>
-                                <button
-                                    onClick={() => setActiveTab('mapa-aproveitamento')}
-                                    className={`
-                                        flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 whitespace-nowrap touch-feedback min-h-touch
-                                        ${activeTab === 'mapa-aproveitamento'
-                                            ? 'bg-gradient-to-r from-emerald-600 to-emerald-700 text-white shadow-md shadow-emerald-500/25'
-                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95'
-                                        }
-                                    `}
-                                >
-                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                                    </svg>
-                                    Mapa de Aproveitamento
-                                </button>
-                                <button
-                                    onClick={() => setActiveTab('quadro-honra')}
-                                    className={`
-                                        flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 whitespace-nowrap touch-feedback min-h-touch
-                                        ${activeTab === 'quadro-honra'
-                                            ? 'bg-gradient-to-r from-amber-500 to-amber-700 text-white shadow-md shadow-amber-500/25'
-                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95'
-                                        }
-                                    `}
-                                >
-                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
-                                    </svg>
-                                    Quadro de Honra
-                                </button>
-                                <button
-                                    onClick={() => setActiveTab('conselho-notas')}
-                                    className={`
-                                        flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 whitespace-nowrap touch-feedback min-h-touch
-                                        ${activeTab === 'conselho-notas'
-                                            ? 'bg-gradient-to-r from-slate-700 to-blue-800 text-white shadow-md shadow-slate-500/25'
-                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95'
-                                        }
-                                    `}
-                                >
-                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
-                                    </svg>
-                                    Conselho de Notas
-                                </button>
-                            </>
-                        )}
+                        {reportTabs.map((tab) => (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setActiveTab(tab.id)}
+                                title={tab.description}
+                                className={`
+                                    flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 whitespace-nowrap touch-feedback min-h-touch
+                                    ${activeTab === tab.id
+                                        ? REPORT_TAB_ACCENT_ACTIVE[tab.accent]
+                                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-95'
+                                    }
+                                `}
+                            >
+                                {tab.label}
+                            </button>
+                        ))}
                     </nav>
                 </div>
             </div>
 
             {/* Tab Content */}
-            {activeTab === 'mini-pauta' ? (
+            {activeTab === 'historico-academico' ||
+            activeTab === 'declaracao-notas' ||
+            activeTab === 'relatorio-curso' ||
+            activeTab === 'certificado-formacao' ? (
+                <HeReportsExtrasPanel
+                    mode={activeTab}
+                    turmas={turmas.map((t) => ({
+                        id: t.id,
+                        nome: t.nome,
+                        ano_lectivo: t.ano_lectivo,
+                        nivel_ensino: t.nivel_ensino,
+                    }))}
+                    escolaProfile={
+                        escolaProfile
+                            ? {
+                                  id: escolaProfile.id,
+                                  nome: escolaProfile.nome,
+                                  provincia: escolaProfile.provincia,
+                                  municipio: escolaProfile.municipio,
+                                  configuracoes: escolaProfile.configuracoes as
+                                      | Record<string, unknown>
+                                      | null
+                                      | undefined,
+                              }
+                            : null
+                    }
+                    headerConfig={headerConfig}
+                />
+            ) : activeTab === 'mini-pauta' ? (
                 <div className="space-y-4 md:space-y-6">{/* Mini-Pauta Content */}
 
                     {/* Messages */}
@@ -3317,16 +3289,16 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                                 </div>
 
                                 <div>
-                                    <label className="form-label">Disciplina</label>
+                                    <label className="form-label">{unidadeCurricularLabel}</label>
                                     <select
                                         value={selectedDisciplina}
                                         onChange={(e) => setSelectedDisciplina(e.target.value)}
                                         className="form-input min-h-touch"
                                         disabled={!selectedTurma || disciplinas.length === 0}
                                     >
-                                        <option value="">Selecione uma disciplina</option>
+                                        <option value="">Seleccione {unidadeCurricularLabel.toLowerCase()}</option>
                                         {/* For Primary Education, show "All Disciplines" option */}
-                                        {isPrimaryEducation && (
+                                        {isPrimaryEducation && !isHigherEdReports && (
                                             <option value="all">Todas as Disciplinas</option>
                                         )}
                                         {disciplinas.map((disciplina) => (
@@ -3338,7 +3310,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                                 </div>
 
                                 <div>
-                                    <label className="form-label">Trimestre</label>
+                                    <label className="form-label">{periodoLectivoLabel}</label>
                                     <select
                                         value={trimestre}
                                         onChange={(e) => {
@@ -3347,12 +3319,16 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                                         }}
                                         className="form-input min-h-touch"
                                     >
-                                        <option value={1}>1º Trimestre</option>
-                                        <option value={2}>2º Trimestre</option>
-                                        <option value={3}>3º Trimestre</option>
-                                        {/* For Secondary Education, show "All Trimesters" option */}
-                                        {!isPrimaryEducation && (
-                                            <option value="all">Todos os Trimestres</option>
+                                        <option value={1}>{labelPeriodo(1, escolaCfg)}</option>
+                                        <option value={2}>{labelPeriodo(2, escolaCfg)}</option>
+                                        <option value={3}>{labelPeriodo(3, escolaCfg)}</option>
+                                        {/* For Secondary Education / HE, show "all periods" option */}
+                                        {(!isPrimaryEducation || isHigherEdReports) && (
+                                            <option value="all">
+                                                {isHigherEdReports
+                                                    ? `Todos os ${periodoLectivoLabel.toLowerCase()}s`
+                                                    : 'Todos os Trimestres'}
+                                            </option>
                                         )}
                                     </select>
                                 </div>
@@ -3469,7 +3445,14 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                                         </svg>
                                     </div>
                                     <h4 className="text-base font-semibold text-slate-700 mb-2">Pronto para carregar</h4>
-                                    <p className="text-sm text-slate-500 mb-4">Clique em "Carregar Dados" para visualizar a mini-pauta</p>
+                                    <p className="text-sm text-slate-500 mb-4">
+                                        Clique em &quot;Carregar Dados&quot; para visualizar a{' '}
+                                        {isHigherEdReports
+                                            ? tipoInstituicao === 'CFP'
+                                                ? 'pauta de avaliação'
+                                                : 'pauta por UC'
+                                            : 'mini-pauta'}
+                                    </p>
                                     <div className="flex items-center justify-center gap-2 text-xs text-slate-400">
                                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />

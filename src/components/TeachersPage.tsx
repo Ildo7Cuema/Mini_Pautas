@@ -18,6 +18,13 @@ import { FormModal } from './ui/FormModal'
 import { useAuth } from '../contexts/AuthContext'
 import { Professor } from '../types'
 import { TempoServicoReformaInfo } from './TempoServicoReformaInfo'
+import {
+    isHigherEdInstituicao,
+    labelDocente,
+    labelDocentes,
+    labelInstituicao,
+    labelUnidadeCurricular,
+} from '../utils/tipoInstituicao'
 import { readThroughList } from '../offline'
 import type { ReadSource } from '../offline/readThrough'
 import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
@@ -32,6 +39,12 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
     const { escolaProfile, secretarioProfile } = useAuth()
     const { isOffline, blockWrite } = useOfflineWriteGuard()
     const escolaId = escolaProfile?.id || secretarioProfile?.escola_id || ''
+    const escolaCfg = (escolaProfile?.configuracoes || {}) as Record<string, unknown>
+    const isHigherEd = isHigherEdInstituicao(escolaCfg)
+    const docenteLabel = labelDocente(escolaCfg)
+    const docentesLabel = labelDocentes(escolaCfg)
+    const instituicaoLabel = labelInstituicao(escolaCfg)
+    const ucLabel = labelUnidadeCurricular(escolaCfg)
     const [professores, setProfessores] = useState<Professor[]>([])
     const [dataSource, setDataSource] = useState<ReadSource | null>(null)
     const [loading, setLoading] = useState(true)
@@ -418,8 +431,12 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                         <Icons.User className="w-6 h-6 text-white" />
                     </div>
                     <div>
-                        <h2 className="text-xl md:text-2xl font-bold text-slate-900">Professores</h2>
-                        <p className="text-sm text-slate-500">Gerencie o corpo docente da escola</p>
+                        <h2 className="text-xl md:text-2xl font-bold text-slate-900">{docentesLabel}</h2>
+                        <p className="text-sm text-slate-500">
+                            {isHigherEd
+                                ? `Gira o corpo de ${docentesLabel.toLowerCase()} d${instituicaoLabel === 'Instituição' ? 'a' : 'o'} ${instituicaoLabel.toLowerCase()}`
+                                : 'Gerencie o corpo docente da escola'}
+                        </p>
                     </div>
                 </div>
                 <button
@@ -436,7 +453,7 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                     className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-xl transition-all duration-200 shadow-md shadow-blue-500/25 min-h-touch touch-feedback w-full sm:w-auto"
                 >
                     <Icons.UserPlus className="w-5 h-5" />
-                    <span>Novo Professor</span>
+                    <span>Novo {docenteLabel}</span>
                 </button>
             </div>
 
@@ -586,7 +603,7 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                     setShowModal(false)
                     resetForm()
                 }}
-                title={editMode ? 'Editar Professor' : 'Novo Professor'}
+                title={editMode ? `Editar ${docenteLabel}` : `Novo ${docenteLabel}`}
                 subtitle={editMode ? 'Actualize os dados do docente' : 'Preencha os dados para cadastrar'}
                 icon={editMode ? <Icons.Edit /> : <Icons.UserPlus />}
                 accent="blue"
@@ -910,7 +927,7 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                                             list="areas-formacao-list"
                                         />
                                         <Input
-                                            label="Especialidade (Disciplinas)"
+                                            label={`Especialidade (${ucLabel}s)`}
                                             type="text"
                                             value={formData.especialidade}
                                             onChange={(e) => setFormData({ ...formData, especialidade: e.target.value })}

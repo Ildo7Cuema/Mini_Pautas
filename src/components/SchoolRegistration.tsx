@@ -30,11 +30,15 @@ import {
     TIPO_ESCOLA_OPTIONS,
     type TipoEscolaCenso,
 } from '../modules/censo_escolar/utils/escolaModalidade'
+import {
+    TIPO_INSTITUICAO_OPTIONS,
+    type TipoInstituicao,
+} from '../utils/tipoInstituicao'
 
 type TipoEscolaConfig = Exclude<TipoEscolaCenso, 'desconhecido'>
 
 interface SchoolRegistrationForm {
-    // Dados da Escola
+    // Dados da instituição (escola MED, IES ou CFP)
     nome_escola: string
     codigo_escola: string
     provincia: string
@@ -43,6 +47,7 @@ interface SchoolRegistrationForm {
     telefone: string
     email_escola: string
     natureza: EscolaNatureza | ''
+    tipo_instituicao: TipoInstituicao
     tipo_escola: TipoEscolaConfig | ''
 
     // Dados do Responsável/Administrador
@@ -95,6 +100,7 @@ export const SchoolRegistration: React.FC<SchoolRegistrationProps> = ({ onSucces
         telefone: '',
         email_escola: '',
         natureza: '',
+        tipo_instituicao: 'MED',
         tipo_escola: '',
         nome_responsavel: '',
         email_responsavel: '',
@@ -197,11 +203,11 @@ export const SchoolRegistration: React.FC<SchoolRegistrationProps> = ({ onSucces
 
     const validateStep1 = (): boolean => {
         if (!formData.nome_escola.trim()) {
-            setError('Nome da escola é obrigatório')
+            setError('Nome da instituição é obrigatório')
             return false
         }
         if (!formData.codigo_escola.trim()) {
-            setError('Código da escola não foi gerado. Por favor, selecione uma província.')
+            setError('Código da instituição não foi gerado. Por favor, seleccione uma província.')
             return false
         }
         if (!formData.provincia) {
@@ -220,8 +226,12 @@ export const SchoolRegistration: React.FC<SchoolRegistrationProps> = ({ onSucces
             setError('Natureza da instituição é obrigatória')
             return false
         }
-        if (!formData.tipo_escola) {
-            setError('Tipo / subsistema de ensino é obrigatório')
+        if (!formData.tipo_instituicao) {
+            setError('Perfil da instituição é obrigatório (MED, IES ou CFP)')
+            return false
+        }
+        if (formData.tipo_instituicao === 'MED' && !formData.tipo_escola) {
+            setError('Tipo / subsistema de ensino é obrigatório para escolas MED')
             return false
         }
         return true
@@ -294,7 +304,13 @@ export const SchoolRegistration: React.FC<SchoolRegistrationProps> = ({ onSucces
                     p_email: formData.email_escola || formData.email_responsavel,
                     p_configuracoes: {
                         natureza: formData.natureza,
-                        tipo_escola: formData.tipo_escola,
+                        tipo_instituicao: formData.tipo_instituicao,
+                        ...(formData.tipo_instituicao === 'MED' && formData.tipo_escola
+                            ? { tipo_escola: formData.tipo_escola }
+                            : {}),
+                        // Cadastro completo no registo — evita modal extra no 1.º login
+                        perfil_configurado: true,
+                        data_configuracao: new Date().toISOString(),
                     }
                 })
 
@@ -305,8 +321,11 @@ export const SchoolRegistration: React.FC<SchoolRegistrationProps> = ({ onSucces
             }
 
             // Alerta o administrador (WhatsApp) - não bloqueia o registo
+            const perfilLabel =
+                TIPO_INSTITUICAO_OPTIONS.find((o) => o.value === formData.tipo_instituicao)?.label ||
+                formData.tipo_instituicao
             const message = buildRegistrationMessage('ESCOLA', {
-                nome: formData.nome_escola,
+                nome: `${formData.nome_escola} (${perfilLabel})`,
                 codigo: formData.codigo_escola,
                 provincia: formData.provincia,
                 municipio: formData.municipio,
@@ -400,8 +419,10 @@ export const SchoolRegistration: React.FC<SchoolRegistrationProps> = ({ onSucces
                     <div className="logo-container inline-flex items-center justify-center w-12 h-12 bg-white/95 rounded-xl shadow-md mb-3 ring-1 ring-slate-200/60">
                         <Icons.School className="w-6 h-6 text-primary-600" />
                     </div>
-                    <h1 className="text-2xl font-bold text-slate-800 mb-1 tracking-tight">Cadastro de Escola</h1>
-                    <p className="text-slate-500 text-sm font-medium">Junte-se à plataforma EduGest Angola</p>
+                    <h1 className="text-2xl font-bold text-slate-800 mb-1 tracking-tight">Cadastro de Instituição</h1>
+                    <p className="text-slate-500 text-sm font-medium">
+                        Escola (MED), ensino superior (IES) ou formação profissional (CFP)
+                    </p>
                 </div>
 
                 {/* Progress Stepper */}
@@ -428,7 +449,7 @@ export const SchoolRegistration: React.FC<SchoolRegistrationProps> = ({ onSucces
                                 1
                             </div>
                             <span className="absolute top-12 text-xs font-semibold whitespace-nowrap bg-white/80 px-2 rounded-full backdrop-blur-sm">
-                                Escola
+                                Instituição
                             </span>
                         </button>
 
@@ -473,17 +494,56 @@ export const SchoolRegistration: React.FC<SchoolRegistrationProps> = ({ onSucces
                             {step === 1 && (
                                 <div className="space-y-5 animate-slide-in-right">
                                     <div className="flex items-center justify-between mb-4">
-                                        <h2 className="text-xl font-bold text-slate-900">Informações da Escola</h2>
+                                        <h2 className="text-xl font-bold text-slate-900">Informações da Instituição</h2>
                                         <span className="text-xs font-medium px-2 py-1 bg-primary-50 text-primary-700 rounded-lg border border-primary-100">Passo 1 de 2</span>
                                     </div>
 
                                     <div className="input-glow rounded-xl">
+                                        <label
+                                            htmlFor="reg-tipo-instituicao"
+                                            className="form-label mb-2 block text-sm font-medium text-slate-700"
+                                        >
+                                            Perfil da instituição <span className="text-error ml-1">*</span>
+                                        </label>
+                                        <select
+                                            id="reg-tipo-instituicao"
+                                            value={formData.tipo_instituicao}
+                                            onChange={(e) => {
+                                                const next = e.target.value as TipoInstituicao
+                                                handleChange('tipo_instituicao', next)
+                                                if (next !== 'MED') handleChange('tipo_escola', '')
+                                            }}
+                                            className="w-full px-4 py-3 border border-neutral-300 rounded-xl bg-white text-base focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all duration-200 appearance-none min-h-[44px]"
+                                            required
+                                        >
+                                            {TIPO_INSTITUICAO_OPTIONS.map((opt) => (
+                                                <option key={opt.value} value={opt.value}>
+                                                    {opt.label}
+                                                </option>
+                                            ))}
+                                        </select>
+                                        <p className="text-xs text-slate-500 mt-1.5">
+                                            {
+                                                TIPO_INSTITUICAO_OPTIONS.find(
+                                                    (o) => o.value === formData.tipo_instituicao
+                                                )?.description
+                                            }
+                                        </p>
+                                    </div>
+
+                                    <div className="input-glow rounded-xl">
                                         <Input
-                                            label="Nome da Escola"
+                                            label="Nome da instituição"
                                             type="text"
                                             value={formData.nome_escola}
                                             onChange={(e) => handleChange('nome_escola', e.target.value)}
-                                            placeholder="Ex: Escola Secundária do 1º Ciclo"
+                                            placeholder={
+                                                formData.tipo_instituicao === 'IES'
+                                                    ? 'Ex: Instituto Superior de Ciências Aplicadas'
+                                                    : formData.tipo_instituicao === 'CFP'
+                                                      ? 'Ex: Centro de Formação Profissional Talatona'
+                                                      : 'Ex: Escola Secundária do 1º Ciclo'
+                                            }
                                             required
                                             inputSize="md"
                                         />
@@ -496,7 +556,7 @@ export const SchoolRegistration: React.FC<SchoolRegistrationProps> = ({ onSucces
                                         <select
                                             value={formData.natureza}
                                             onChange={(e) => handleChange('natureza', e.target.value)}
-                                            className="w-full px-4 py-3 border border-neutral-300 rounded-xl bg-white text-base focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all duration-200 appearance-none"
+                                            className="w-full px-4 py-3 border border-neutral-300 rounded-xl bg-white text-base focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all duration-200 appearance-none min-h-[44px]"
                                             required
                                         >
                                             <option value="">Seleccione a natureza</option>
@@ -507,35 +567,38 @@ export const SchoolRegistration: React.FC<SchoolRegistrationProps> = ({ onSucces
                                             ))}
                                         </select>
                                         <p className="text-xs text-slate-500 mt-1.5">
-                                            Pública/Público-privada: escalas oficiais RAA. Privada: escala livre.
+                                            Pública, público-privada ou privada — igual para MED, IES e CFP.
                                         </p>
                                     </div>
 
-                                    <div className="input-glow rounded-xl">
-                                        <label className="form-label mb-2 block text-sm font-medium text-slate-700">
-                                            Tipo / Subsistema de Ensino <span className="text-error ml-1">*</span>
-                                        </label>
-                                        <select
-                                            value={formData.tipo_escola}
-                                            onChange={(e) => handleChange('tipo_escola', e.target.value)}
-                                            className="w-full px-4 py-3 border border-neutral-300 rounded-xl bg-white text-base focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all duration-200 appearance-none"
-                                            required
-                                        >
-                                            <option value="">Seleccione o tipo</option>
-                                            {TIPO_ESCOLA_OPTIONS.map((opt) => (
-                                                <option key={opt.value} value={opt.value}>
-                                                    {opt.label}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <p className="text-xs text-slate-500 mt-1.5">
-                                            Define que classes aparecem nos Templates (ex.: Primário → 1ª–6ª).
-                                        </p>
-                                    </div>
+                                    {formData.tipo_instituicao === 'MED' && (
+                                        <div className="input-glow rounded-xl">
+                                            <label className="form-label mb-2 block text-sm font-medium text-slate-700">
+                                                Tipo / Subsistema de Ensino <span className="text-error ml-1">*</span>
+                                            </label>
+                                            <select
+                                                value={formData.tipo_escola}
+                                                onChange={(e) => handleChange('tipo_escola', e.target.value)}
+                                                className="w-full px-4 py-3 border border-neutral-300 rounded-xl bg-white text-base focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all duration-200 appearance-none min-h-[44px]"
+                                                required
+                                            >
+                                                <option value="">Seleccione o tipo</option>
+                                                {TIPO_ESCOLA_OPTIONS.map((opt) => (
+                                                    <option key={opt.value} value={opt.value}>
+                                                        {opt.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <p className="text-xs text-slate-500 mt-1.5">
+                                                Define que classes aparecem nos Templates (ex.: Primário → 1ª–6ª).
+                                            </p>
+                                        </div>
+                                    )}
 
                                     <div className="input-glow rounded-xl">
                                         <label className="form-label mb-2 block text-sm font-medium text-slate-700">
-                                            Código da Escola (Gerado Automaticamente) <span className="text-error ml-1">*</span>
+                                            Código da instituição (gerado automaticamente){' '}
+                                            <span className="text-error ml-1">*</span>
                                         </label>
                                         <div className="relative">
                                             <input

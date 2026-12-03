@@ -47,6 +47,13 @@ import {
     getEscolaNaturezaFromConfig,
     validateGradeAgainstPolicy,
 } from '../utils/angolaGradeScale'
+import {
+    labelEstudante,
+    labelEstudantes,
+    labelPeriodo,
+    labelPeriodoLectivo,
+    labelUnidadeCurricular,
+} from '../utils/tipoInstituicao'
 
 interface Turma {
     id: string
@@ -64,6 +71,11 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
     const { isProfessor, professorProfile, escolaProfile, secretarioProfile } = useAuth()
     const offlineCtx = useOfflineOptional()
     const isOffline = Boolean(offlineCtx?.isOffline)
+    const escolaCfg = (escolaProfile?.configuracoes || {}) as Record<string, unknown>
+    const estudanteLabel = labelEstudante(escolaCfg)
+    const estudantesLabel = labelEstudantes(escolaCfg)
+    const periodoLectivoLabel = labelPeriodoLectivo(escolaCfg)
+    const ucLabel = labelUnidadeCurricular(escolaCfg)
     // Selection state
     const [turmas, setTurmas] = useState<Turma[]>([])
     const [selectedTurma, setSelectedTurma] = useState<string>('')
@@ -872,7 +884,7 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                     destinatario_id: professorUserId,
                     tipo: 'nota_lancada_admin',
                     titulo: 'Notas lançadas pela direcção',
-                    mensagem: `A direcção da escola lançou ${numNotas} nota(s) de ${disciplina.nome} para a turma ${turma.nome} (${trimestre}º Trimestre)`,
+                    mensagem: `A direcção lançou ${numNotas} nota(s) de ${disciplina.nome} para a turma ${turma.nome} (${labelPeriodo(trimestre, escolaCfg)})`,
                     link: 'grades',
                     lida: false
                 })
@@ -1128,7 +1140,7 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                         </div>
 
                         <div>
-                            <label className="form-label">Disciplina</label>
+                            <label className="form-label">{ucLabel}</label>
                             <select
                                 value={selectedDisciplina}
                                 onChange={(e) => setSelectedDisciplina(e.target.value)}
@@ -1152,7 +1164,7 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                                         </svg>
                                         <div className="text-sm text-amber-800">
-                                            <p className="font-medium mb-1">Nenhuma disciplina cadastrada</p>
+                                            <p className="font-medium mb-1">Nenhuma {ucLabel.toLowerCase()} cadastrada</p>
                                             <p>Para lançar notas, primeiro cadastre disciplinas na página de detalhes da turma.</p>
                                         </div>
                                     </div>
@@ -1191,15 +1203,15 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                         </div>
 
                         <div>
-                            <label className="form-label">Trimestre</label>
+                            <label className="form-label">{periodoLectivoLabel}</label>
                             <select
                                 value={trimestre}
                                 onChange={(e) => setTrimestre(parseInt(e.target.value))}
                                 className="form-input min-h-touch"
                             >
-                                <option value={1}>1º Trimestre</option>
-                                <option value={2}>2º Trimestre</option>
-                                <option value={3}>3º Trimestre</option>
+                                <option value={1}>{labelPeriodo(1, escolaCfg)}</option>
+                                <option value={2}>{labelPeriodo(2, escolaCfg)}</option>
+                                <option value={3}>{labelPeriodo(3, escolaCfg)}</option>
                             </select>
                         </div>
                     </div>
@@ -1273,7 +1285,7 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                                     </svg>
                                     <input
                                         type="text"
-                                        placeholder="Buscar aluno..."
+                                        placeholder={`Buscar ${estudanteLabel.toLowerCase()}...`}
                                         value={searchQuery}
                                         onChange={(e) => setSearchQuery(e.target.value)}
                                         className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent min-h-touch"
@@ -1424,7 +1436,7 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                                         <thead>
                                             <tr>
                                                 <th className="sticky left-0 bg-slate-50 z-10 w-16 text-center">Nº</th>
-                                                <th className="sticky left-16 bg-slate-50 z-10 min-w-[200px] text-left">Aluno</th>
+                                                <th className="sticky left-16 bg-slate-50 z-10 min-w-[200px] text-left">{estudanteLabel}</th>
                                                 <th className="min-w-[120px] text-left">Nº Processo</th>
                                                 <th className="text-center min-w-[120px]">{selectedComponenteData?.codigo_componente || 'Nota'}</th>
                                                 <th className="text-center min-w-[100px]">Status</th>
@@ -1485,7 +1497,7 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                                 </div>
 
                                 <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 text-sm text-slate-600">
-                                    Mostrando {filteredAndSortedAlunos.length} de {alunos.length} alunos
+                                    Mostrando {filteredAndSortedAlunos.length} de {alunos.length} {estudantesLabel.toLowerCase()}
                                 </div>
                             </>
                         )}

@@ -13,6 +13,12 @@ import { Card, CardBody, CardHeader } from './ui/Card'
 import { translateError } from '../utils/translations'
 import { useAuth } from '../contexts/AuthContext'
 import { getApprovalThreshold, getQualitativeBands } from '../utils/angolaGradeScale'
+import {
+    isHigherEdInstituicao,
+    labelEstudantes,
+    labelPeriodoLectivo,
+    labelUnidadeCurricular,
+} from '../utils/tipoInstituicao'
 import { getConnectivitySnapshot, listEntities, refreshConnectivity } from '../offline'
 
 function isNetworkFetchError(err: unknown): boolean {
@@ -161,6 +167,11 @@ interface DashboardProps {
 
 export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, searchQuery = '' }) => {
     const { user, isEscola, isProfessor, isSecretario, escolaProfile, professorProfile, secretarioProfile, loading: authLoading } = useAuth()
+    const escolaCfg = (escolaProfile?.configuracoes || {}) as Record<string, unknown>
+    const isHigherEd = isHigherEdInstituicao(escolaCfg)
+    const estudantesLabel = labelEstudantes(escolaCfg)
+    const periodoLabel = labelPeriodoLectivo(escolaCfg)
+    const ucLabel = labelUnidadeCurricular(escolaCfg)
     const [stats, setStats] = useState<DashboardStats>({
         totalTurmas: 0,
         totalAlunos: 0,
@@ -539,7 +550,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, searchQuery = 
             ),
         },
         {
-            title: 'Total de Alunos',
+            title: `Total de ${estudantesLabel}`,
             value: stats.totalAlunos.toString(),
             change: '+0',
             changeType: 'positive' as const,
@@ -561,7 +572,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, searchQuery = 
             ),
         },
         {
-            title: 'Taxa de Aprovação',
+            title: isHigherEd ? 'Taxa de Aproveitamento' : 'Taxa de Aprovação',
             value: stats.taxaAprovacao > 0 ? `${stats.taxaAprovacao}%` : '--',
             change: '--',
             changeType: 'positive' as const,
@@ -907,32 +918,56 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, searchQuery = 
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
                                             </svg>
                                         </div>
-                                        <h5 className="font-semibold text-slate-800 text-sm">Criar Turma</h5>
-                                        <p className="text-xs text-slate-500">Configure turmas e organize seus alunos</p>
+                                        <h5 className="font-semibold text-slate-800 text-sm">
+                                            {isHigherEd ? 'Turma / Cadastro' : 'Criar Turma'}
+                                        </h5>
+                                        <p className="text-xs text-slate-500">
+                                            {isHigherEd
+                                                ? `Organize turmas e ${estudantesLabel.toLowerCase()}`
+                                                : 'Configure turmas e organize seus alunos'}
+                                        </p>
                                     </div>
                                     <div
                                         className="p-4 bg-gradient-to-br from-green-50 to-emerald-50 rounded-xl cursor-pointer hover:shadow-md transition-all group"
-                                        onClick={() => { setShowHelpModal(false); onNavigate?.('students'); }}
+                                        onClick={() => {
+                                            setShowHelpModal(false)
+                                            onNavigate?.(isHigherEd ? 'he-inscricoes' : 'students')
+                                        }}
                                     >
                                         <div className="w-8 h-8 bg-green-500 rounded-lg flex items-center justify-center text-white mb-2 group-hover:scale-110 transition-transform">
                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
                                             </svg>
                                         </div>
-                                        <h5 className="font-semibold text-slate-800 text-sm">Adicionar Alunos</h5>
-                                        <p className="text-xs text-slate-500">Cadastre alunos com dados completos</p>
+                                        <h5 className="font-semibold text-slate-800 text-sm">
+                                            {isHigherEd ? `Inscrever ${estudantesLabel}` : 'Adicionar Alunos'}
+                                        </h5>
+                                        <p className="text-xs text-slate-500">
+                                            {isHigherEd
+                                                ? 'Matricule no curso e inscreva no pacote'
+                                                : 'Cadastre alunos com dados completos'}
+                                        </p>
                                     </div>
                                     <div
                                         className="p-4 bg-gradient-to-br from-amber-50 to-orange-50 rounded-xl cursor-pointer hover:shadow-md transition-all group"
-                                        onClick={() => { setShowHelpModal(false); onNavigate?.('grades'); }}
+                                        onClick={() => {
+                                            setShowHelpModal(false)
+                                            onNavigate?.(isHigherEd ? 'he-pacotes' : 'grades')
+                                        }}
                                     >
                                         <div className="w-8 h-8 bg-amber-500 rounded-lg flex items-center justify-center text-white mb-2 group-hover:scale-110 transition-transform">
                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
                                             </svg>
                                         </div>
-                                        <h5 className="font-semibold text-slate-800 text-sm">Lançar Notas</h5>
-                                        <p className="text-xs text-slate-500">Registre avaliações por disciplina</p>
+                                        <h5 className="font-semibold text-slate-800 text-sm">
+                                            {isHigherEd ? 'Pacotes curriculares' : 'Lançar Notas'}
+                                        </h5>
+                                        <p className="text-xs text-slate-500">
+                                            {isHigherEd
+                                                ? `Defina ${ucLabel.toLowerCase()}s por ${periodoLabel.toLowerCase()}`
+                                                : 'Registre avaliações por disciplina'}
+                                        </p>
                                     </div>
                                     <div
                                         className="p-4 bg-gradient-to-br from-purple-50 to-fuchsia-50 rounded-xl cursor-pointer hover:shadow-md transition-all group"
@@ -944,7 +979,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, searchQuery = 
                                             </svg>
                                         </div>
                                         <h5 className="font-semibold text-slate-800 text-sm">Gerar Relatórios</h5>
-                                        <p className="text-xs text-slate-500">Exporte pautas e boletins em PDF</p>
+                                        <p className="text-xs text-slate-500">
+                                            {isHigherEd
+                                                ? 'Exporte listas e actas de avaliação em PDF'
+                                                : 'Exporte pautas e boletins em PDF'}
+                                        </p>
                                     </div>
                                 </div>
                             </div>
@@ -966,40 +1005,54 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, searchQuery = 
                                             </svg>
                                         </summary>
                                         <div className="px-3 pb-3 text-sm text-slate-600">
-                                            Acesse o menu Turmas e clique em "Nova Turma". Preencha o nome, nível de ensino e ano lectivo. A turma será criada automaticamente e estará pronta para receber alunos.
+                                            {isHigherEd
+                                                ? `Aceda a Turmas / Cadastro e crie uma turma para registar ${estudantesLabel.toLowerCase()}. Depois use Cursos → Pacotes → Inscrições.`
+                                                : 'Acesse o menu Turmas e clique em "Nova Turma". Preencha o nome, nível de ensino e ano lectivo. A turma será criada automaticamente e estará pronta para receber alunos.'}
                                         </div>
                                     </details>
                                     <details className="group bg-slate-50 rounded-xl overflow-hidden">
                                         <summary className="p-3 cursor-pointer font-medium text-sm text-slate-700 hover:bg-slate-100 transition-colors flex items-center justify-between">
-                                            Como lançar notas dos alunos?
+                                            {isHigherEd
+                                                ? `Como gerir ${ucLabel.toLowerCase()}s e notas?`
+                                                : 'Como lançar notas dos alunos?'}
                                             <svg className="w-4 h-4 text-slate-400 group-open:rotate-180 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                                             </svg>
                                         </summary>
                                         <div className="px-3 pb-3 text-sm text-slate-600">
-                                            Acesse o menu "Notas", selecione a turma, disciplina e trimestre desejados. Depois, clique em "Lançar Notas" para inserir as notas de cada componente de avaliação. O sistema calcula automaticamente as médias.
+                                            {isHigherEd
+                                                ? `Crie um pacote curricular com ${ucLabel.toLowerCase()}s e docente, publique-o e depois lance notas em Notas na turma materializada.`
+                                                : 'Acesse o menu "Notas", selecione a turma, disciplina e trimestre desejados. Depois, clique em "Lançar Notas" para inserir as notas de cada componente de avaliação. O sistema calcula automaticamente as médias.'}
                                         </div>
                                     </details>
                                     <details className="group bg-slate-50 rounded-xl overflow-hidden">
                                         <summary className="p-3 cursor-pointer font-medium text-sm text-slate-700 hover:bg-slate-100 transition-colors flex items-center justify-between">
-                                            Como gerar a pauta trimestral?
+                                            {isHigherEd
+                                                ? `Como gerar actas / listas do ${periodoLabel.toLowerCase()}?`
+                                                : 'Como gerar a pauta trimestral?'}
                                             <svg className="w-4 h-4 text-slate-400 group-open:rotate-180 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                                             </svg>
                                         </summary>
                                         <div className="px-3 pb-3 text-sm text-slate-600">
-                                            No menu "Relatórios", selecione a turma, o trimestre e o tipo de pauta. Clique em "Gerar Pauta" para visualizar e depois "Exportar PDF" para baixar. Pode ainda configurar o cabeçalho institucional.
+                                            {isHigherEd
+                                                ? `No menu Relatórios, seleccione a turma do pacote e o ${periodoLabel.toLowerCase()}. Exporte PDF com o cabeçalho institucional.`
+                                                : 'No menu "Relatórios", selecione a turma, o trimestre e o tipo de pauta. Clique em "Gerar Pauta" para visualizar e depois "Exportar PDF" para baixar. Pode ainda configurar o cabeçalho institucional.'}
                                         </div>
                                     </details>
                                     <details className="group bg-slate-50 rounded-xl overflow-hidden">
                                         <summary className="p-3 cursor-pointer font-medium text-sm text-slate-700 hover:bg-slate-100 transition-colors flex items-center justify-between">
-                                            Como funciona o sistema de avaliação angolano?
+                                            {isHigherEd
+                                                ? 'Como funciona a avaliação neste perfil?'
+                                                : 'Como funciona o sistema de avaliação angolano?'}
                                             <svg className="w-4 h-4 text-slate-400 group-open:rotate-180 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                                             </svg>
                                         </summary>
                                         <div className="px-3 pb-3 text-sm text-slate-600">
-                                            Escalas oficiais RAA: Ensino Primário 1–10 (aprovação ≥ 5); Ensino Secundário 0–20 (aprovação ≥ 10). Instituições privadas podem definir escala própria. Avaliações tipicamente incluem MAC, NPT e MT.
+                                            {isHigherEd
+                                                ? 'Escala habitual 0–20. A oferta organiza-se por cursos e pacotes (semestres/fases). Trabalhos finais (TFC/dissertação) seguem o fluxo próprio no perfil IES.'
+                                                : 'Escalas oficiais RAA: Ensino Primário 1–10 (aprovação ≥ 5); Ensino Secundário 0–20 (aprovação ≥ 10). Instituições privadas podem definir escala própria. Avaliações tipicamente incluem MAC, NPT e MT.'}
                                         </div>
                                     </details>
                                 </div>

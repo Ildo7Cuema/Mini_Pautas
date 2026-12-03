@@ -15,7 +15,6 @@ import { getPendingAdminNotify, isAdminNotifyLocked, pathForPendingType } from '
 const Dashboard = lazy(() => import('./components/Dashboard').then(m => ({ default: m.Dashboard })))
 const ClassesPage = lazy(() => import('./components/ClassesPage').then(m => ({ default: m.ClassesPage })))
 const ClassDetailsPage = lazy(() => import('./components/ClassDetailsPage').then(m => ({ default: m.ClassDetailsPage })))
-const StudentsPage = lazy(() => import('./components/StudentsPage').then(m => ({ default: m.StudentsPage })))
 const GradesPage = lazy(() => import('./components/GradesPage').then(m => ({ default: m.GradesPage })))
 const ReportsPage = lazy(() => import('./components/ReportsPage').then(m => ({ default: m.ReportsPage })))
 const SettingsPage = lazy(() => import('./components/SettingsPage').then(m => ({ default: m.SettingsPage })))
@@ -88,6 +87,12 @@ const ConsolidadoAvaliacaoTutelaPage = lazy(() =>
     import('./modules/avaliacao_desempenho').then(m => ({ default: m.ConsolidadoAvaliacaoTutelaPage })),
 )
 const ConselhoConvitePage = lazy(() => import('./components/ConselhoConvitePage').then(m => ({ default: m.ConselhoConvitePage })))
+const HeCursosPage = lazy(() => import('./modules/he_academico').then(m => ({ default: m.HeCursosPage })))
+const HePacotesPage = lazy(() => import('./modules/he_academico').then(m => ({ default: m.HePacotesPage })))
+const HeInscricoesPage = lazy(() => import('./modules/he_academico').then(m => ({ default: m.HeInscricoesPage })))
+const HeTrabalhosFinaisPage = lazy(() =>
+    import('./modules/he_academico').then(m => ({ default: m.HeTrabalhosFinaisPage })),
+)
 
 function App() {
     const { user, loading, isProfessor, isAluno, isEncarregado, isSecretario, isEscola, isDirecaoMunicipal, isDirecaoProvincial, isFuncionarioProvincial, isFuncionarioMunicipal, escolaProfile, profile, secretarioProfile, pessoalDirecaoProvincialProfile, pessoalDirecaoMunicipalProfile } = useAuth()
@@ -98,22 +103,26 @@ function App() {
     const [reportsInitialTab, setReportsInitialTab] = useState<'conselho-notas' | undefined>()
     const [reportsInitialTurmaId, setReportsInitialTurmaId] = useState<string | undefined>()
 
-    // Check if escola needs to complete profile setup (natureza + tipo de ensino)
+    // Check if escola needs to complete profile setup (natureza + tipo instituição)
     useEffect(() => {
         if (user && isEscola && escolaProfile) {
             const config = escolaProfile.configuracoes as Record<string, any> | null
+            // Lazy import avoided: keep gate local to not reshuffle App imports heavily
             const naturezaOk =
                 config?.natureza === 'publica' ||
                 config?.natureza === 'publico_privada' ||
                 config?.natureza === 'privada'
+            const tipoRawInst = String(config?.tipo_instituicao || 'MED').toUpperCase()
+            const isHigherEd = tipoRawInst === 'IES' || tipoRawInst === 'CFP'
             const tipoRaw = String(
                 config?.tipo_escola || config?.tipo_escola_seed || config?.tipo_estabelecimento || ''
             ).toLowerCase()
-            const tipoOk =
+            const tipoMedOk =
                 tipoRaw.includes('primar') ||
                 tipoRaw.includes('secund') ||
                 tipoRaw.includes('complexo') ||
                 tipoRaw.includes('misto')
+            const tipoOk = isHigherEd || tipoMedOk
             if (!config?.perfil_configurado || !naturezaOk || !tipoOk) {
                 setShowEscolaSetup(true)
             } else {
@@ -510,6 +519,9 @@ function App() {
             const cargo = secretarioProfile?.cargo
             const isDirPed = cargo === 'DIRECTOR_PEDAGOGICO'
             const isDirAdm = cargo === 'DIRECTOR_ADMINISTRATIVO'
+            const staffCfg = (escolaProfile?.configuracoes || {}) as Record<string, unknown>
+            const tipoStaff = String(staffCfg.tipo_instituicao || 'MED').toUpperCase()
+            const isHigherEdStaff = tipoStaff === 'IES' || tipoStaff === 'CFP'
 
             switch (currentPage) {
                 case 'dashboard':
@@ -547,11 +559,28 @@ function App() {
                     }
                     return <Dashboard onNavigate={handleNavigate} searchQuery={searchQuery} />
                 case 'matriculas':
-                    if (isDirPed || isDirAdm) return <MatriculasPage />
+                    if (!isHigherEdStaff && (isDirPed || isDirAdm)) return <MatriculasPage />
+                    return <Dashboard onNavigate={handleNavigate} searchQuery={searchQuery} />
+                case 'he-cursos':
+                    if (isHigherEdStaff && isDirPed) return <HeCursosPage onNavigate={handleNavigate} />
+                    return <Dashboard onNavigate={handleNavigate} searchQuery={searchQuery} />
+                case 'he-pacotes':
+                    if (isHigherEdStaff && isDirPed) return <HePacotesPage onNavigate={handleNavigate} />
+                    return <Dashboard onNavigate={handleNavigate} searchQuery={searchQuery} />
+                case 'he-inscricoes':
+                    if (isHigherEdStaff && isDirPed) return <HeInscricoesPage onNavigate={handleNavigate} />
+                    return <Dashboard onNavigate={handleNavigate} searchQuery={searchQuery} />
+                case 'he-trabalhos-finais':
+                    if (tipoStaff === 'IES' && isDirPed) {
+                        return <HeTrabalhosFinaisPage onNavigate={handleNavigate} />
+                    }
                     return <Dashboard onNavigate={handleNavigate} searchQuery={searchQuery} />
                 case 'grades':
-                    // Supervisão pedagógica: consulta via Relatórios; lançamento permanece com professores/escola
                     if (isDirPed) {
+                        // IES/CFP: consulta académica directa; MED: via Relatórios / conselho
+                        if (isHigherEdStaff) {
+                            return <GradesPage searchQuery={searchQuery} />
+                        }
                         return (
                             <ReportsPage
                                 searchQuery={searchQuery}
@@ -631,6 +660,14 @@ function App() {
                 return <MatriculasPage />
             case 'censo-escolar':
                 return <CensoEscolarPage />
+            case 'he-cursos':
+                return <HeCursosPage onNavigate={handleNavigate} />
+            case 'he-pacotes':
+                return <HePacotesPage onNavigate={handleNavigate} />
+            case 'he-inscricoes':
+                return <HeInscricoesPage onNavigate={handleNavigate} />
+            case 'he-trabalhos-finais':
+                return <HeTrabalhosFinaisPage onNavigate={handleNavigate} />
             case 'templates':
                 return <TemplatesManagement onClose={() => handleNavigate('settings')} />
             case 'avaliacao-desempenho':

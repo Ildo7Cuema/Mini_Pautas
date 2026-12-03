@@ -13,6 +13,14 @@ import { Input } from './ui/Input'
 import { Icons } from './ui/Icons'
 import { FormModal } from './ui/FormModal'
 import { supabase } from '../lib/supabaseClient'
+import { useAuth } from '../contexts/AuthContext'
+import {
+    isHigherEdInstituicao,
+    labelResponsavelContacto,
+    placeholderNomeEstudante,
+    placeholderClasseAnterior,
+    placeholderEscolaAnterior,
+} from '../utils/tipoInstituicao'
 
 export interface StudentFormData {
     // Dados básicos
@@ -121,6 +129,10 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
     showTurmaSelector = false,
     turmas = [],
 }) => {
+    const { escolaProfile } = useAuth()
+    const escolaConfig = (escolaProfile?.configuracoes || {}) as Record<string, unknown>
+    const isHigherEd = isHigherEdInstituicao(escolaConfig)
+    const responsavelLabel = labelResponsavelContacto(escolaConfig)
     const [activeTab, setActiveTab] = useState<TabType>('pessoal')
     const [formData, setFormData] = useState<StudentFormData>(initialStudentFormData)
     const [isSubmitting, setIsSubmitting] = useState(false)
@@ -248,7 +260,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                                 type="text"
                                 value={formData.nome_completo}
                                 onChange={(e) => setFormData({ ...formData, nome_completo: e.target.value })}
-                                placeholder="Nome completo do aluno"
+                                placeholder={placeholderNomeEstudante(escolaConfig)}
                                 required
                                 icon={<Icons.User />}
                             />
@@ -404,7 +416,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                         </div>
 
                         <div className="border-t border-slate-200 pt-4 mt-4">
-                            <h4 className="text-sm font-semibold text-slate-700 mb-3">Encarregado de Educação</h4>
+                            <h4 className="text-sm font-semibold text-slate-700 mb-3">{responsavelLabel}</h4>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <Input
                                     label="Nome do Encarregado"
@@ -523,20 +535,20 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                                 placeholder="2024"
                             />
                             <Input
-                                label="Classe Anterior"
+                                label={isHigherEd ? 'Formação / ano anterior' : 'Classe Anterior'}
                                 type="text"
                                 value={formData.classe_anterior}
                                 onChange={(e) => setFormData({ ...formData, classe_anterior: e.target.value })}
-                                placeholder="5ª Classe"
+                                placeholder={placeholderClasseAnterior(escolaConfig)}
                             />
                         </div>
 
                         <Input
-                            label="Escola Anterior"
+                            label={isHigherEd ? 'Instituição anterior' : 'Escola Anterior'}
                             type="text"
                             value={formData.escola_anterior}
                             onChange={(e) => setFormData({ ...formData, escola_anterior: e.target.value })}
-                            placeholder="Nome da escola de origem"
+                            placeholder={placeholderEscolaAnterior(escolaConfig)}
                         />
 
                         <div>
@@ -544,7 +556,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                             <textarea
                                 value={formData.observacoes_academicas}
                                 onChange={(e) => setFormData({ ...formData, observacoes_academicas: e.target.value })}
-                                placeholder="Informações relevantes sobre o histórico académico do aluno"
+                                placeholder={`Informações relevantes sobre o histórico académico`}
                                 className="form-input min-h-[100px] resize-none"
                                 rows={4}
                             />
@@ -569,11 +581,11 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                                         max="100"
                                         step="0.1"
                                         helpText={
-                                            formData.frequencia_anual && parseFloat(formData.frequencia_anual) < 66.67
-                                                ? '⚠️ Frequência abaixo do mínimo (66,67%)'
+                                            formData.frequencia_anual && parseFloat(formData.frequencia_anual) < (isHigherEd ? 75 : 66.67)
+                                                ? `⚠️ Frequência abaixo do mínimo (${isHigherEd ? '75%' : '66,67%'})`
                                                 : formData.frequencia_anual
                                                     ? '✓ Frequência adequada'
-                                                    : 'Percentual de presença anual do aluno'
+                                                    : 'Percentual de presença anual'
                                         }
                                     />
                                     {formData.frequencia_anual && (
@@ -581,7 +593,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                                             <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
                                                 <div
                                                     className={`h-full transition-all ${
-                                                        parseFloat(formData.frequencia_anual) < 66.67
+                                                        parseFloat(formData.frequencia_anual) < (isHigherEd ? 75 : 66.67)
                                                             ? 'bg-red-500'
                                                             : 'bg-green-500'
                                                     }`}
@@ -606,7 +618,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                                         <option value="Recurso">Recurso</option>
                                     </select>
                                     <p className="text-xs text-slate-500 mt-1">
-                                        Tipo de exame que o aluno deve realizar (quando aplicável)
+                                        Tipo de exame a realizar (quando aplicável)
                                     </p>
                                 </div>
                             </div>
@@ -617,19 +629,19 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
             case 'acesso':
                 return (
                     <div className="space-y-6">
-                        {/* Conta do Aluno */}
+                        {/* Conta do Estudante/Aluno */}
                         <div className="bg-blue-50 p-4 rounded-xl border border-blue-100">
                             <div className="flex items-center gap-3 mb-4">
                                 <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                                 </svg>
-                                <h4 className="font-semibold text-slate-800">Acesso do Aluno</h4>
+                                <h4 className="font-semibold text-slate-800">Acesso do {isHigherEd ? 'Estudante' : 'Aluno'}</h4>
                             </div>
                             <p className="text-sm text-slate-600 mb-4">
-                                Informe o email do aluno. Após salvar, poderá gerar um link de convite para que o aluno crie a própria conta.
+                                Informe o email. Após salvar, poderá gerar um link de convite para que o utilizador crie a própria conta.
                             </p>
                             <Input
-                                label="Email do Aluno"
+                                label={`Email do ${isHigherEd ? 'Estudante' : 'Aluno'}`}
                                 type="email"
                                 value={formData.email_aluno}
                                 onChange={(e) => setFormData({ ...formData, email_aluno: e.target.value })}
@@ -637,7 +649,8 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                             />
                         </div>
 
-                        {/* Conta do Encarregado */}
+                        {/* Conta do Encarregado — MED only */}
+                        {!isHigherEd && (
                         <div className="bg-amber-50 p-4 rounded-xl border border-amber-100">
                             <div className="flex items-center gap-3 mb-4">
                                 <svg className="w-6 h-6 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -660,6 +673,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                                 </p>
                             )}
                         </div>
+                        )}
 
                         <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
                             <h4 className="font-medium text-slate-700 mb-2 flex items-center gap-2">
@@ -685,7 +699,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
             isOpen
             onClose={handleClose}
             title={title}
-            subtitle="Dados do aluno por secções"
+            subtitle={`Dados do ${isHigherEd ? 'estudante' : 'aluno'} por secções`}
             icon={<Icons.UserPlus />}
             accent="blue"
             size="xl"
@@ -693,7 +707,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
         >
             <div className="flex gap-1.5 px-4 pt-3 overflow-x-auto border-b border-slate-100">
                 <TabButton tab="pessoal" label="Pessoal" icon={<Icons.User />} />
-                <TabButton tab="encarregado" label="Encarregado" icon={<Icons.Users />} />
+                <TabButton tab="encarregado" label={responsavelLabel} icon={<Icons.Users />} />
                 <TabButton tab="endereco" label="Endereço" icon={<Icons.Home />} />
                 <TabButton tab="academico" label="Académico" icon={<Icons.ClipboardList />} />
                 <TabButton tab="acesso" label="Acesso" icon={

@@ -13,6 +13,8 @@
         "type-check": "tsc --noEmit",
         "seed:test": "node scripts/seed-test-data.mjs",
         "seed:test:clean": "node scripts/unseed-test-data.mjs",
+        "seed:he": "node scripts/seed-he-test-data.mjs",
+        "seed:he:clean": "node scripts/seed-he-test-data.mjs --clean",
         "seed:agt": "node scripts/seed-agt-certificacao.mjs",
         "seed:agt:clean": "node scripts/seed-agt-certificacao.mjs --clean",
         "seed:reforma": "node scripts/seed-reforma-previsao.mjs",
@@ -43,6 +45,7 @@
         "db:apply-notify-price-change": "node scripts/apply-notify-price-change.mjs",
         "db:apply-aluno-foto": "node scripts/apply-aluno-foto-url.mjs",
         "db:apply-avaliacao-desempenho": "node scripts/apply-avaliacao-desempenho.mjs",
+        "db:apply-he-foundation": "node scripts/apply-he-foundation.mjs",
         "db:apply-ad-concordancia": "node scripts/apply-ad-concordancia.mjs",
         "db:migrate-raa-primary-scale": "node scripts/migrate-raa-primary-grade-scale.mjs",
         "verify:delete-escola": "node scripts/verify-delete-escola-responsavel.mjs"

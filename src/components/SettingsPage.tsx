@@ -24,6 +24,14 @@ import {
     type TipoEscolaCenso,
 } from '../modules/censo_escolar/utils/escolaModalidade'
 import { applyMedCurriculumTemplates } from '../utils/applyMedCurriculumTemplates'
+import {
+    getTipoInstituicao,
+    helpEscalaNotas,
+    labelPeriodo,
+    labelPeriodoLectivo,
+    TIPO_INSTITUICAO_OPTIONS,
+    type TipoInstituicao,
+} from '../utils/tipoInstituicao'
 import { Alert } from './ui/Alert'
 import { Icons } from './ui/Icons'
 import { PushNotificationSettings } from './PushNotificationSettings'
@@ -111,6 +119,7 @@ export const SettingsPage: React.FC = () => {
     const [showHeaderConfigModal, setShowHeaderConfigModal] = useState(false)
     const [headerConfig, setHeaderConfig] = useState<HeaderConfig | null>(null)
     const [natureza, setNatureza] = useState<EscolaNatureza | ''>('')
+    const [tipoInstituicao, setTipoInstituicao] = useState<TipoInstituicao>('MED')
     const [tipoEscola, setTipoEscola] = useState<TipoEscolaConfig | ''>('')
     const [savingNatureza, setSavingNatureza] = useState(false)
 
@@ -154,6 +163,7 @@ export const SettingsPage: React.FC = () => {
     useEffect(() => {
         const cfg = escolaProfile?.configuracoes as Record<string, unknown>
         setNatureza(getEscolaNaturezaFromConfig(cfg) || '')
+        setTipoInstituicao(getTipoInstituicao(cfg))
         setTipoEscola(parseTipoEscolaFromConfig(cfg) || '')
     }, [escolaProfile?.id, escolaProfile?.configuracoes])
 
@@ -171,6 +181,7 @@ export const SettingsPage: React.FC = () => {
             const fromDbNatureza = getEscolaNaturezaFromConfig(cfg)
             const fromDbTipo = parseTipoEscolaFromConfig(cfg)
             if (fromDbNatureza) setNatureza(fromDbNatureza)
+            setTipoInstituicao(getTipoInstituicao(cfg))
             if (fromDbTipo) setTipoEscola(fromDbTipo)
         })()
         return () => { cancelled = true }
@@ -195,7 +206,7 @@ export const SettingsPage: React.FC = () => {
             setError('Seleccione a natureza da instituição')
             return
         }
-        if (!tipoEscola) {
+        if (tipoInstituicao === 'MED' && !tipoEscola) {
             setError('Seleccione o tipo / subsistema de ensino da escola')
             return
         }
@@ -205,10 +216,14 @@ export const SettingsPage: React.FC = () => {
         setSuccess(null)
 
         try {
-            const updatedConfig = {
+            const updatedConfig: Record<string, unknown> = {
                 ...(escolaProfile.configuracoes || {}),
                 natureza,
-                tipo_escola: tipoEscola,
+                tipo_instituicao: tipoInstituicao,
+                perfil_configurado: true,
+            }
+            if (tipoInstituicao === 'MED' && tipoEscola) {
+                updatedConfig.tipo_escola = tipoEscola
             }
             const { error: updateError } = await supabase
                 .from('escolas')
@@ -218,19 +233,21 @@ export const SettingsPage: React.FC = () => {
             if (updateError) throw updateError
 
             let curriculumMsg = ''
-            try {
-                const result = await applyMedCurriculumTemplates({
-                    supabase,
-                    escolaId: escolaProfile.id,
-                    tipoEscola,
-                    natureza,
-                    mode: 'fill_missing',
-                })
-                if (result.createdDisciplinas > 0) {
-                    curriculumMsg = ` ${result.message}`
+            if (tipoInstituicao === 'MED' && tipoEscola) {
+                try {
+                    const result = await applyMedCurriculumTemplates({
+                        supabase,
+                        escolaId: escolaProfile.id,
+                        tipoEscola,
+                        natureza,
+                        mode: 'fill_missing',
+                    })
+                    if (result.createdDisciplinas > 0) {
+                        curriculumMsg = ` ${result.message}`
+                    }
+                } catch (seedErr) {
+                    console.warn('Currículo MED não aplicado:', seedErr)
                 }
-            } catch (seedErr) {
-                console.warn('Currículo MED não aplicado:', seedErr)
             }
 
             await refreshProfile()
@@ -482,7 +499,7 @@ export const SettingsPage: React.FC = () => {
                         tone="bg-emerald-50 text-emerald-600"
                         icon={<Icons.School className="w-4 h-4" />}
                         title="Perfil Institucional"
-                        subtitle="Natureza e subsistema de ensino (RAA / Templates)"
+                        subtitle="Natureza, perfil (MED/IES/CFP) e subsistema"
                     >
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                             <div>
@@ -503,37 +520,67 @@ export const SettingsPage: React.FC = () => {
                                     ))}
                                 </select>
                                 <p className={helpClass}>
-                                    Pública / Público-privada: Primário 1–10, Secundário 0–20.
+                                    {helpEscalaNotas({ tipo_instituicao: tipoInstituicao })}
                                 </p>
                             </div>
                             <div>
-                                <label htmlFor="settings-tipo-escola" className={labelClass}>
-                                    Tipo / Subsistema <span className="text-red-500">*</span>
+                                <label htmlFor="settings-tipo-instituicao" className={labelClass}>
+                                    Perfil da instituição <span className="text-red-500">*</span>
                                 </label>
                                 <select
-                                    id="settings-tipo-escola"
-                                    value={tipoEscola}
-                                    onChange={(e) => setTipoEscola(e.target.value as TipoEscolaConfig | '')}
+                                    id="settings-tipo-instituicao"
+                                    value={tipoInstituicao}
+                                    onChange={(e) => {
+                                        const next = e.target.value as TipoInstituicao
+                                        setTipoInstituicao(next)
+                                        if (next !== 'MED') setTipoEscola('')
+                                    }}
                                     className={`${selectClass} ${selectChevron}`}
                                 >
-                                    <option value="">Seleccione…</option>
-                                    {TIPO_ESCOLA_OPTIONS.map((opt) => (
+                                    {TIPO_INSTITUICAO_OPTIONS.map((opt) => (
                                         <option key={opt.value} value={opt.value}>
                                             {opt.label}
                                         </option>
                                     ))}
                                 </select>
                                 <p className={helpClass}>
-                                    Ao guardar, o sistema completa as disciplinas oficiais MED/INADE
-                                    em falta (sem alterar as que já editou).
+                                    {TIPO_INSTITUICAO_OPTIONS.find((o) => o.value === tipoInstituicao)?.description}
                                 </p>
                             </div>
+                            {tipoInstituicao === 'MED' && (
+                                <div className="sm:col-span-2">
+                                    <label htmlFor="settings-tipo-escola" className={labelClass}>
+                                        Tipo / Subsistema MED <span className="text-red-500">*</span>
+                                    </label>
+                                    <select
+                                        id="settings-tipo-escola"
+                                        value={tipoEscola}
+                                        onChange={(e) => setTipoEscola(e.target.value as TipoEscolaConfig | '')}
+                                        className={`${selectClass} ${selectChevron}`}
+                                    >
+                                        <option value="">Seleccione…</option>
+                                        {TIPO_ESCOLA_OPTIONS.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                                {opt.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <p className={helpClass}>
+                                        Ao guardar, o sistema completa as disciplinas oficiais MED/INADE
+                                        em falta (sem alterar as que já editou).
+                                    </p>
+                                </div>
+                            )}
                         </div>
                         <div className="flex justify-end pt-4">
                             <button
                                 type="button"
                                 onClick={handleSaveNatureza}
-                                disabled={savingNatureza || !natureza || !tipoEscola}
+                                disabled={
+                                    savingNatureza ||
+                                    !natureza ||
+                                    (tipoInstituicao === 'MED' && !tipoEscola)
+                                }
                                 className={`${btnBase} bg-emerald-600 text-white hover:bg-emerald-700 focus:ring-emerald-500 shadow-sm shadow-emerald-600/20`}
                             >
                                 {savingNatureza ? 'A guardar…' : 'Guardar perfil institucional'}
@@ -561,7 +608,7 @@ export const SettingsPage: React.FC = () => {
                                 </div>
                             ) : (
                                 <p className="text-sm text-slate-500 mb-4 leading-relaxed">
-                                    Ainda não há cabeçalho guardado. Configure uma vez — aplica-se a pautas, listas e recibos.
+                                    Ainda não há cabeçalho guardado. Configure uma vez — aplica-se a documentos oficiais, listas e recibos.
                                 </p>
                             )}
                             <div className="flex justify-end">
@@ -587,9 +634,9 @@ export const SettingsPage: React.FC = () => {
                             <div className="divide-y divide-slate-100 -mx-5 -my-5">
                                 <div className="flex items-center justify-between px-5 py-3.5 gap-3">
                                     <div className="min-w-0">
-                                        <p className="text-sm font-medium text-slate-800">Escala de Notas (RAA)</p>
+                                        <p className="text-sm font-medium text-slate-800">Escala de Notas</p>
                                         <p className="text-xs text-slate-500 mt-0.5">
-                                            Primário 1–10 · Secundário 0–20
+                                            {helpEscalaNotas({ tipo_instituicao: tipoInstituicao })}
                                             {natureza === 'privada' ? ' · Privada: livre' : ''}
                                         </p>
                                     </div>
@@ -600,7 +647,7 @@ export const SettingsPage: React.FC = () => {
                                 <div className="flex items-center justify-between px-5 py-3.5 gap-3">
                                     <div className="min-w-0">
                                         <p className="text-sm font-medium text-slate-800">Ano Lectivo Actual</p>
-                                        <p className="text-xs text-slate-500 mt-0.5">2025</p>
+                                        <p className="text-xs text-slate-500 mt-0.5">2026</p>
                                     </div>
                                     <button type="button" className={`${btnBase} !h-8 !px-3 text-primary-600 hover:bg-primary-50`}>
                                         Editar
@@ -608,8 +655,12 @@ export const SettingsPage: React.FC = () => {
                                 </div>
                                 <div className="flex items-center justify-between px-5 py-3.5 gap-3">
                                     <div className="min-w-0">
-                                        <p className="text-sm font-medium text-slate-800">Trimestre Actual</p>
-                                        <p className="text-xs text-slate-500 mt-0.5">1º Trimestre</p>
+                                        <p className="text-sm font-medium text-slate-800">
+                                            {labelPeriodoLectivo({ tipo_instituicao: tipoInstituicao })} Actual
+                                        </p>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            {labelPeriodo(1, { tipo_instituicao: tipoInstituicao })}
+                                        </p>
                                     </div>
                                     <button type="button" className={`${btnBase} !h-8 !px-3 text-primary-600 hover:bg-primary-50`}>
                                         Editar

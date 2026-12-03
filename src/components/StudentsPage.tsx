@@ -19,6 +19,15 @@ import { FormModal } from './ui/FormModal'
 import { HeaderConfig, loadHeaderConfig, getOrgaoEducacao } from '../utils/headerConfigUtils'
 import { applyStandardPdfFooters } from '../utils/pdfFooter'
 import { useAuth } from '../contexts/AuthContext'
+import {
+    isHigherEdInstituicao,
+    labelEstudante,
+    labelEstudantes,
+    labelResponsavelContacto,
+    placeholderNomeEstudante,
+    placeholderClasseAnterior,
+    placeholderEscolaAnterior,
+} from '../utils/tipoInstituicao'
 import { mutateEntity, readThroughList, updateAlunoMutation } from '../offline'
 import type { ReadSource } from '../offline/readThrough'
 import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
@@ -121,6 +130,11 @@ interface StudentsPageProps {
 
 export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) => {
     const { escolaProfile, professorProfile, secretarioProfile } = useAuth()
+    const escolaConfig = (escolaProfile?.configuracoes || {}) as Record<string, unknown>
+    const isHigherEd = isHigherEdInstituicao(escolaConfig)
+    const estudanteLabel = labelEstudante(escolaConfig)
+    const estudantesLabel = labelEstudantes(escolaConfig)
+    const responsavelLabel = labelResponsavelContacto(escolaConfig)
     const { isOffline, blockWrite, blockOnlineOnly } = useOfflineWriteGuard()
     const escolaId =
         escolaProfile?.id || professorProfile?.escola_id || secretarioProfile?.escola_id || ''
@@ -346,12 +360,12 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
 
         // Frontend validation for required fields
         if (!formData.nome_completo.trim()) {
-            setError('Por favor, preencha o nome completo do aluno.')
+            setError(`Por favor, preencha o nome completo do ${estudanteLabel.toLowerCase()}.`)
             setActiveTab('pessoal')
             return
         }
         if (!formData.turma_id) {
-            setError('Por favor, selecione uma turma para o aluno.')
+            setError(`Por favor, selecione uma turma para o ${estudanteLabel.toLowerCase()}.`)
             setActiveTab('pessoal')
             return
         }
@@ -424,8 +438,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
             })
 
             let successMsg = result.offline
-                ? 'Aluno guardado neste dispositivo. Será sincronizado quando houver Internet.'
-                : 'Aluno adicionado com sucesso!'
+                ? `${estudanteLabel} guardado neste dispositivo. Será sincronizado quando houver Internet.`
+                : `${estudanteLabel} adicionado com sucesso!`
             if (!result.offline && (email_aluno || formData.email_encarregado)) {
                 successMsg += ' Use os botões de convite para gerar links de acesso.'
             }
@@ -452,7 +466,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
         // Note: Using email_encarregado as a fallback since email_aluno is not stored in DB
         // In a future update, we could add email_aluno to the alunos table
         if (!aluno.email_encarregado) {
-            setError('Aluno não possui email cadastrado. Edite o aluno para adicionar email.')
+            setError(`${estudanteLabel} não possui email cadastrado. Edite o registo para adicionar email.`)
             setTimeout(() => setError(null), 4000)
             return
         }
@@ -517,8 +531,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
 
             setSuccess(
                 result.offline
-                    ? 'Aluno marcado para remoção neste dispositivo. Sincroniza quando houver Internet.'
-                    : 'Aluno excluído com sucesso!',
+                    ? `${estudanteLabel} marcado para remoção neste dispositivo. Sincroniza quando houver Internet.`
+                    : `${estudanteLabel} excluído com sucesso!`,
             )
             setShowConfirmDelete(false)
             setAlunoToDelete(null)
@@ -612,14 +626,14 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                     .update(dataToUpdate)
                     .eq('id', selectedAluno.id)
                 if (updateError) throw updateError
-                setSuccess('Aluno atualizado com sucesso!')
+                setSuccess(`${estudanteLabel} atualizado com sucesso!`)
             } else {
                 const result = await updateAlunoMutation({
                     escolaId,
                     alunoId: selectedAluno.id,
                     patch: dataToUpdate as Record<string, unknown>,
                 })
-                setSuccess(result.offline ? result.message : 'Aluno atualizado com sucesso!')
+                setSuccess(result.offline ? result.message : `${estudanteLabel} atualizado com sucesso!`)
             }
 
             setShowEditModal(false)
@@ -737,7 +751,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
         // Document title
         doc.setFontSize(14)
         doc.setFont('helvetica', 'bold')
-        doc.text('LISTA DE ALUNOS', 105, startY, { align: 'center' })
+        doc.text(`LISTA DE ${estudantesLabel.toUpperCase()}`, 105, startY, { align: 'center' })
         startY += 8
 
         // Turma and count info
@@ -745,7 +759,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
         doc.setFont('helvetica', 'normal')
         doc.text(`Turma: ${turmaNome}`, 14, startY)
         startY += 5
-        doc.text(`Total de Alunos: ${turmaStudents.length}`, 14, startY)
+        doc.text(`Total de ${estudantesLabel}: ${turmaStudents.length}`, 14, startY)
         startY += 8
 
         // Sort students alphabetically
@@ -762,7 +776,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
 
         autoTable(doc, {
             startY: startY,
-            head: [['Nº', 'Nome do Aluno', 'Género']],
+            head: [['Nº', `Nome do ${estudanteLabel}`, 'Género']],
             body: tableData,
             theme: 'plain',
             headStyles: {
@@ -906,7 +920,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                                 type="text"
                                 value={formData.nome_completo}
                                 onChange={(e) => setFormData({ ...formData, nome_completo: e.target.value })}
-                                placeholder="Nome completo do aluno"
+                                placeholder={placeholderNomeEstudante(escolaConfig)}
                                 required
                                 icon={<Icons.User />}
                             />
@@ -1055,7 +1069,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                         </div>
 
                         <div className="border-t border-slate-200 pt-4 mt-4">
-                            <h4 className="text-sm font-semibold text-slate-700 mb-3">Encarregado de Educação</h4>
+                            <h4 className="text-sm font-semibold text-slate-700 mb-3">{responsavelLabel}</h4>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <Input
                                     label="Nome do Encarregado"
@@ -1174,22 +1188,23 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                                 placeholder="2024"
                             />
                             <Input
-                                label="Classe Anterior"
+                                label={isHigherEd ? 'Formação / ano anterior' : 'Classe Anterior'}
                                 type="text"
                                 value={formData.classe_anterior}
                                 onChange={(e) => setFormData({ ...formData, classe_anterior: e.target.value })}
-                                placeholder="5ª Classe"
+                                placeholder={placeholderClasseAnterior(escolaConfig)}
                             />
                         </div>
 
                         <Input
-                            label="Escola Anterior"
+                            label={isHigherEd ? 'Instituição anterior' : 'Escola Anterior'}
                             type="text"
                             value={formData.escola_anterior}
                             onChange={(e) => setFormData({ ...formData, escola_anterior: e.target.value })}
-                            placeholder="Nome da escola de origem"
+                            placeholder={placeholderEscolaAnterior(escolaConfig)}
                         />
 
+                        {!isHigherEd && (<>
                         <div>
                             <label className="form-label">Tipo de deficiência (Censo Escolar)</label>
                             <select
@@ -1233,13 +1248,14 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                             />
                             <span>Frequentou o Ensino Pré-Escolar antes da 1ª classe (Censo Escolar)</span>
                         </label>
+                        </>)}
 
                         <div>
                             <label className="form-label">Observações Académicas</label>
                             <textarea
                                 value={formData.observacoes_academicas}
                                 onChange={(e) => setFormData({ ...formData, observacoes_academicas: e.target.value })}
-                                placeholder="Informações relevantes sobre o histórico académico do aluno"
+                                placeholder={`Informações relevantes sobre o histórico académico do ${estudanteLabel.toLowerCase()}`}
                                 className="form-input min-h-[100px] resize-none"
                                 rows={4}
                             />
@@ -1264,17 +1280,17 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                                         min="0"
                                         max="100"
                                         step="0.1"
-                                        helpText={formData.frequencia_anual && parseFloat(formData.frequencia_anual) < 66.67
-                                            ? "⚠️ Frequência abaixo do mínimo (66.67%)"
+                                        helpText={formData.frequencia_anual && parseFloat(formData.frequencia_anual) < (isHigherEd ? 75 : 66.67)
+                                            ? `⚠️ Frequência abaixo do mínimo (${isHigherEd ? '75%' : '66,67%'})`
                                             : formData.frequencia_anual
-                                                ? "✓ Frequência adequada"
-                                                : "Percentual de presença do aluno"}
+                                                ? '✓ Frequência adequada'
+                                                : 'Percentual de presença do aluno'}
                                     />
                                     {formData.frequencia_anual && (
                                         <div className="mt-2">
                                             <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
                                                 <div
-                                                    className={`h-full transition-all ${parseFloat(formData.frequencia_anual) < 66.67
+                                                    className={`h-full transition-all ${parseFloat(formData.frequencia_anual) < (isHigherEd ? 75 : 66.67)
                                                         ? 'bg-red-500'
                                                         : 'bg-green-500'
                                                         }`}
@@ -1308,7 +1324,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
             case 'acesso':
                 return (
                     <div className="space-y-6">
-                        {/* Conta do Aluno */}
+                        {/* Conta do Estudante/Aluno */}
                         <div className="bg-blue-50 p-4 rounded-xl border border-blue-100">
                             <div className="flex items-center gap-3 mb-4">
                                 <input
@@ -1319,17 +1335,17 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                                     className="w-5 h-5 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
                                 />
                                 <label htmlFor="criar_conta_aluno" className="font-semibold text-slate-800">
-                                    Criar conta de acesso para o Aluno
+                                    Criar conta de acesso para o {estudanteLabel}
                                 </label>
                             </div>
                             <p className="text-sm text-slate-600 mb-4">
-                                O aluno poderá aceder ao sistema para visualizar as suas notas.
+                                O {estudanteLabel.toLowerCase()} poderá aceder ao sistema para visualizar as suas notas.
                             </p>
 
                             {formData.criar_conta_aluno && (
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <Input
-                                        label="Email do Aluno"
+                                        label={`Email do ${estudanteLabel}`}
                                         type="email"
                                         value={formData.email_aluno}
                                         onChange={(e) => setFormData({ ...formData, email_aluno: e.target.value })}
@@ -1346,7 +1362,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                             )}
                         </div>
 
-                        {/* Conta do Encarregado */}
+                        {/* Conta do Encarregado — MED only */}
+                        {!isHigherEd && (
                         <div className="bg-amber-50 p-4 rounded-xl border border-amber-100">
                             <div className="flex items-center gap-3 mb-4">
                                 <input
@@ -1383,6 +1400,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                                 </div>
                             )}
                         </div>
+                        )}
 
                         <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
                             <h4 className="font-medium text-slate-700 mb-2">Informação</h4>
@@ -1444,8 +1462,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                    <h2 className="text-xl md:text-2xl font-bold text-slate-900">Alunos</h2>
-                    <p className="text-sm md:text-base text-slate-600 mt-1">Gerencie os alunos das suas turmas</p>
+                    <h2 className="text-xl md:text-2xl font-bold text-slate-900">{estudantesLabel}</h2>
+                    <p className="text-sm md:text-base text-slate-600 mt-1">Gerencie os {estudantesLabel.toLowerCase()} das suas turmas</p>
                 </div>
                 <Button
                     variant="primary"
@@ -1455,13 +1473,13 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                     }}
                     className="w-full sm:w-auto"
                 >
-                    Novo Aluno
+                    Novo {estudanteLabel}
                 </Button>
             </div>
 
             <OfflineDataNotice
                 source={dataSource}
-                entityLabel="alunos"
+                entityLabel={estudantesLabel.toLowerCase()}
                 emptyLocal={Boolean(dataSource === 'local' && alunos.length === 0)}
             />
 
@@ -1496,7 +1514,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                             ))}
                         </select>
                         <span className="text-sm text-slate-600">
-                            {alunos.length} {alunos.length === 1 ? 'aluno' : 'alunos'}
+                            {alunos.length} {alunos.length === 1 ? estudanteLabel.toLowerCase() : estudantesLabel.toLowerCase()}
                         </span>
                         <Button
                             variant="ghost"
@@ -1523,17 +1541,17 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                         <svg className="w-12 h-12 md:w-16 md:h-16 text-slate-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
                         </svg>
-                        <h3 className="text-base md:text-lg font-semibold text-slate-900 mb-2">Nenhum aluno encontrado</h3>
-                        <p className="text-sm md:text-base text-slate-600 mb-4">Adicione alunos às suas turmas</p>
+                        <h3 className="text-base md:text-lg font-semibold text-slate-900 mb-2">Nenhum {estudanteLabel.toLowerCase()} encontrado</h3>
+                        <p className="text-sm md:text-base text-slate-600 mb-4">Adicione {estudantesLabel.toLowerCase()} às suas turmas</p>
                         <Button variant="primary" onClick={() => setShowModal(true)} className="w-full sm:w-auto">
-                            Adicionar Primeiro Aluno
+                            Adicionar Primeiro {estudanteLabel}
                         </Button>
                     </CardBody>
                 </Card>
             ) : (
                 <Card>
                     <CardHeader>
-                        <h3 className="text-lg font-semibold text-slate-900">Lista de Alunos</h3>
+                        <h3 className="text-lg font-semibold text-slate-900">Lista de {estudantesLabel}</h3>
                     </CardHeader>
                     <CardBody>
                         {filteredAlunos.length === 0 ? (
@@ -1541,7 +1559,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                                 <svg className="w-12 h-12 text-slate-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                                 </svg>
-                                <p className="text-slate-600">Nenhum aluno encontrado</p>
+                                <p className="text-slate-600">Nenhum {estudanteLabel.toLowerCase()} encontrado</p>
                                 <p className="text-sm text-slate-500 mt-1">Tente pesquisar com outros termos</p>
                             </div>
                         ) : (
@@ -1587,7 +1605,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                                                     <button
                                                         onClick={() => handleEditClick(aluno)}
                                                         className="p-2 text-slate-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all duration-200 min-h-touch min-w-touch flex items-center justify-center"
-                                                        title="Editar aluno"
+                                                        title={`Editar ${estudanteLabel.toLowerCase()}`}
                                                     >
                                                         <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -1602,6 +1620,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                                                         </svg>
                                                     </button>
+                                                    {!isHigherEd && (
                                                     <button
                                                         onClick={() => handleCopyGuardianInvite(aluno)}
                                                         className="hidden xs:flex p-2 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all duration-200 min-h-touch min-w-touch items-center justify-center"
@@ -1611,10 +1630,11 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
                                                         </svg>
                                                     </button>
+                                                    )}
                                                     <button
                                                         onClick={() => handleDeleteClick(aluno.id)}
                                                         className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all duration-200 min-h-touch min-w-touch flex items-center justify-center"
-                                                        title="Remover aluno"
+                                                        title={`Remover ${estudanteLabel.toLowerCase()}`}
                                                     >
                                                         <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -1630,11 +1650,11 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                                     <p className="text-sm text-slate-600">
                                         {searchQuery ? (
                                             <>
-                                                Mostrando {filteredAlunos.length} de {alunos.length} {alunos.length === 1 ? 'aluno' : 'alunos'}
+                                                Mostrando {filteredAlunos.length} de {alunos.length} {alunos.length === 1 ? estudanteLabel.toLowerCase() : estudantesLabel.toLowerCase()}
                                             </>
                                         ) : (
                                             <>
-                                                Total: {alunos.length} {alunos.length === 1 ? 'aluno' : 'alunos'}
+                                                Total: {alunos.length} {alunos.length === 1 ? estudanteLabel.toLowerCase() : estudantesLabel.toLowerCase()}
                                             </>
                                         )}
                                     </p>
@@ -1648,15 +1668,15 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
             <FormModal
                 isOpen={showModal}
                 onClose={closeModal}
-                title="Novo Aluno"
-                subtitle="Dados do aluno por secções"
+                title={`Novo ${estudanteLabel}`}
+                subtitle={`Dados do ${estudanteLabel.toLowerCase()} por secções`}
                 icon={<Icons.UserPlus />}
                 accent="blue"
                 size="xl"
             >
                 <div className="flex gap-1.5 px-4 pt-3 overflow-x-auto border-b border-slate-100">
                     <TabButton tab="pessoal" label="Pessoal" icon={<Icons.User />} />
-                    <TabButton tab="encarregado" label="Encarregado" icon={<Icons.Users />} />
+                    <TabButton tab="encarregado" label={responsavelLabel} icon={<Icons.Users />} />
                     <TabButton tab="endereco" label="Endereço" icon={<Icons.Home />} />
                     <TabButton tab="academico" label="Académico" icon={<Icons.ClipboardList />} />
                     <TabButton tab="acesso" label="Acesso" icon={
@@ -1672,7 +1692,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                             Cancelar
                         </Button>
                         <Button type="submit" variant="primary" className="flex-1">
-                            Adicionar Aluno
+                            Adicionar {estudanteLabel}
                         </Button>
                     </div>
                 </form>
@@ -1681,15 +1701,15 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
             <FormModal
                 isOpen={showEditModal && !!selectedAluno}
                 onClose={closeEditModal}
-                title="Editar Aluno"
-                subtitle="Actualize os dados do aluno"
+                title={`Editar ${estudanteLabel}`}
+                subtitle={`Actualize os dados do ${estudanteLabel.toLowerCase()}`}
                 icon={<Icons.Edit />}
                 accent="blue"
                 size="xl"
             >
                 <div className="flex gap-1.5 px-4 pt-3 overflow-x-auto border-b border-slate-100">
                     <TabButton tab="pessoal" label="Pessoal" icon={<Icons.User />} />
-                    <TabButton tab="encarregado" label="Encarregado" icon={<Icons.Users />} />
+                    <TabButton tab="encarregado" label={responsavelLabel} icon={<Icons.Users />} />
                     <TabButton tab="endereco" label="Endereço" icon={<Icons.Home />} />
                     <TabButton tab="academico" label="Académico" icon={<Icons.ClipboardList />} />
                     <TabButton tab="acesso" label="Acesso" icon={
@@ -1719,8 +1739,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                     setAlunoToDelete(null)
                 }}
                 onConfirm={handleConfirmDelete}
-                title="Excluir Aluno?"
-                message="Tem certeza que deseja excluir este aluno? Esta ação não pode ser desfeita."
+                title={`Excluir ${estudanteLabel}?`}
+                message={`Tem certeza que deseja excluir este ${estudanteLabel.toLowerCase()}? Esta ação não pode ser desfeita.`}
                 confirmText="Sim, Excluir"
                 cancelText="Cancelar"
                 variant="danger"

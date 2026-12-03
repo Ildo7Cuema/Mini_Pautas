@@ -24,12 +24,16 @@ import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNo
 import {
     buildStaffInviteLink,
     formatStaffAccessSummary,
+    getAllStaffCargoLabelVariants,
     getStaffAreaLabel,
     getStaffAreaModules,
     getStaffCargoLabel,
+    getStaffDepartamentoDefault,
+    getStaffSubcategoriasPorCategoria,
     normalizeStaffCargo,
     type StaffLoginCargo,
 } from '../utils/staffAccess'
+import { isHigherEdInstituicao } from '../utils/tipoInstituicao'
 
 interface StaffPageProps {
     onNavigate?: (page: string) => void
@@ -68,71 +72,76 @@ interface UnifiedStaffItem {
     secretarioId?: string
 }
 
-const PERFIL_OPTIONS: { value: TipoPerfilStaff; label: string; area?: string; modules?: string[]; hint: string }[] = [
-    {
-        value: 'DIRECTOR_PEDAGOGICO',
-        label: getStaffCargoLabel('DIRECTOR_PEDAGOGICO'),
-        area: getStaffAreaLabel('DIRECTOR_PEDAGOGICO'),
-        modules: getStaffAreaModules('DIRECTOR_PEDAGOGICO'),
-        hint: formatStaffAccessSummary('DIRECTOR_PEDAGOGICO'),
-    },
-    {
-        value: 'DIRECTOR_ADMINISTRATIVO',
-        label: getStaffCargoLabel('DIRECTOR_ADMINISTRATIVO'),
-        area: getStaffAreaLabel('DIRECTOR_ADMINISTRATIVO'),
-        modules: getStaffAreaModules('DIRECTOR_ADMINISTRATIVO'),
-        hint: formatStaffAccessSummary('DIRECTOR_ADMINISTRATIVO'),
-    },
-    {
-        value: 'TECNICO_SECRETARIA',
-        label: getStaffCargoLabel('TECNICO_SECRETARIA'),
-        area: getStaffAreaLabel('TECNICO_SECRETARIA'),
-        modules: getStaffAreaModules('TECNICO_SECRETARIA'),
-        hint: formatStaffAccessSummary('TECNICO_SECRETARIA'),
-    },
-    {
-        value: 'OUTRO',
-        label: 'Outro funcionário',
-        hint: 'Coordenação, administrativo auxiliar ou apoio (limpeza, segurança, etc.). Sem login.',
-    },
-]
-
-const SUBCATEGORIAS_POR_CATEGORIA: Record<string, { value: string; label: string }[]> = {
-    DIRECAO: [
-        { value: 'DIRECTOR_PEDAGOGICO', label: 'Subdirector Pedagógico' },
-        { value: 'DIRECTOR_ADMINISTRATIVO', label: 'Subdirector Administrativo' },
-        { value: 'DIRECTOR_GERAL', label: 'Subdirector Geral' },
-    ],
-    COORDENACAO: [
-        { value: 'COORDENADOR_CLASSE', label: 'Coordenador de Classe' },
-        { value: 'COORDENADOR_DISCIPLINA', label: 'Coordenador de Disciplina' },
-        { value: 'COORDENADOR_PEDAGOGICO', label: 'Coordenador Pedagógico' },
-        { value: 'COORDENADOR_TURNO', label: 'Coordenador de Turno' },
-    ],
-    ADMINISTRATIVO: [
-        { value: 'TECNICO_SECRETARIA', label: 'Técnico de Secretaria' },
-        { value: 'AUXILIAR_ADMINISTRATIVO', label: 'Auxiliar Administrativo' },
-        { value: 'RECEPCIONISTA', label: 'Recepcionista' },
-        { value: 'TESOUREIRO', label: 'Tesoureiro' },
-    ],
-    APOIO: [
-        { value: 'AUXILIAR_LIMPEZA', label: 'Auxiliar de Limpeza' },
-        { value: 'SEGURANCA', label: 'Segurança' },
-        { value: 'MOTORISTA', label: 'Motorista' },
-        { value: 'CONTINUO', label: 'Contínuo' },
-        { value: 'JARDINEIRO', label: 'Jardineiro' },
-    ],
+type PerfilOption = {
+    value: TipoPerfilStaff
+    label: string
+    area?: string
+    modules?: string[]
+    hint: string
 }
 
-function perfilFromSubcategoria(subcategoria: string, _source?: StaffSource): string {
-    const map: Record<string, string> = {
-        DIRECTOR_PEDAGOGICO: 'Subdirector Pedagógico',
-        DIRECTOR_ADMINISTRATIVO: 'Subdirector Administrativo',
-        DIRECTOR_GERAL: 'Subdirector Geral',
-        TECNICO_SECRETARIA: 'Técnico de Secretaria',
-        SECRETARIO: 'Técnico de Secretaria',
+function buildPerfilOptions(configuracoes?: Record<string, unknown> | null): PerfilOption[] {
+    return [
+        {
+            value: 'DIRECTOR_PEDAGOGICO',
+            label: getStaffCargoLabel('DIRECTOR_PEDAGOGICO', configuracoes),
+            area: getStaffAreaLabel('DIRECTOR_PEDAGOGICO', configuracoes),
+            modules: getStaffAreaModules('DIRECTOR_PEDAGOGICO', configuracoes),
+            hint: formatStaffAccessSummary('DIRECTOR_PEDAGOGICO', configuracoes),
+        },
+        {
+            value: 'DIRECTOR_ADMINISTRATIVO',
+            label: getStaffCargoLabel('DIRECTOR_ADMINISTRATIVO', configuracoes),
+            area: getStaffAreaLabel('DIRECTOR_ADMINISTRATIVO', configuracoes),
+            modules: getStaffAreaModules('DIRECTOR_ADMINISTRATIVO', configuracoes),
+            hint: formatStaffAccessSummary('DIRECTOR_ADMINISTRATIVO', configuracoes),
+        },
+        {
+            value: 'TECNICO_SECRETARIA',
+            label: getStaffCargoLabel('TECNICO_SECRETARIA', configuracoes),
+            area: getStaffAreaLabel('TECNICO_SECRETARIA', configuracoes),
+            modules: getStaffAreaModules('TECNICO_SECRETARIA', configuracoes),
+            hint: formatStaffAccessSummary('TECNICO_SECRETARIA', configuracoes),
+        },
+        {
+            value: 'OUTRO',
+            label: 'Outro funcionário',
+            hint: 'Coordenação, administrativo auxiliar ou apoio (limpeza, segurança, etc.). Sem login.',
+        },
+    ]
+}
+
+function perfilFromSubcategoria(
+    subcategoria: string,
+    configuracoes?: Record<string, unknown> | null,
+): string {
+    if (
+        subcategoria === 'DIRECTOR_PEDAGOGICO' ||
+        subcategoria === 'DIRECTOR_ADMINISTRATIVO' ||
+        subcategoria === 'TECNICO_SECRETARIA' ||
+        subcategoria === 'SECRETARIO'
+    ) {
+        const role =
+            subcategoria === 'SECRETARIO'
+                ? 'TECNICO_SECRETARIA'
+                : (subcategoria as StaffLoginCargo)
+        return getStaffCargoLabel(role, configuracoes)
     }
-    return map[subcategoria] || subcategoria
+    if (subcategoria === 'DIRECTOR_GERAL') {
+        if (isHigherEdInstituicao(configuracoes)) {
+            const tipo = String(
+                (configuracoes as { tipo_instituicao?: string } | null | undefined)?.tipo_instituicao || '',
+            ).toUpperCase()
+            return tipo === 'CFP' ? 'Director(a) do Centro' : 'Reitor(a) / Director(a)-Geral'
+        }
+        return 'Subdirector Geral'
+    }
+    const catalog = getStaffSubcategoriasPorCategoria(configuracoes)
+    for (const opts of Object.values(catalog)) {
+        const found = opts.find((o) => o.value === subcategoria)
+        if (found) return found.label
+    }
+    return subcategoria
 }
 
 /** Um único titular activo por escola para estes cargos de direcção */
@@ -143,26 +152,27 @@ function isUniqueDirectorRole(role?: string | null): role is UniqueDirectorRole 
     return UNIQUE_DIRECTOR_ROLES.includes(role as UniqueDirectorRole)
 }
 
-const LEGACY_DIRECTOR_CARGO_LABELS: Record<UniqueDirectorRole, string[]> = {
-    DIRECTOR_PEDAGOGICO: ['Director Pedagógico', 'Diretor Pedagógico'],
-    DIRECTOR_ADMINISTRATIVO: ['Director Administrativo', 'Diretor Administrativo'],
-}
-
-function itemHoldsDirectorRole(item: UnifiedStaffItem, role: UniqueDirectorRole): boolean {
+function itemHoldsDirectorRole(
+    item: UnifiedStaffItem,
+    role: UniqueDirectorRole,
+    configuracoes?: Record<string, unknown> | null,
+): boolean {
     if (!item.ativo) return false
     if (item.subcategoria === role) return true
-    // secretarios.cargo / labels espelhados (actual + legado Director)
     if (
         item.cargo === role ||
-        item.cargo === getStaffCargoLabel(role) ||
-        LEGACY_DIRECTOR_CARGO_LABELS[role].includes(item.cargo)
+        getAllStaffCargoLabelVariants(role).includes(item.cargo) ||
+        item.cargo === getStaffCargoLabel(role, configuracoes)
     ) {
         return true
     }
     return false
 }
 
-function resolvePerfilConfig(tipo: TipoPerfilStaff): {
+function resolvePerfilConfig(
+    tipo: TipoPerfilStaff,
+    configuracoes?: Record<string, unknown> | null,
+): {
     categoria: FuncionarioEscola['categoria']
     subcategoria: string
     cargoLabel: string
@@ -175,28 +185,28 @@ function resolvePerfilConfig(tipo: TipoPerfilStaff): {
             return {
                 categoria: 'DIRECAO',
                 subcategoria: 'DIRECTOR_PEDAGOGICO',
-                cargoLabel: 'Subdirector Pedagógico',
+                cargoLabel: getStaffCargoLabel('DIRECTOR_PEDAGOGICO', configuracoes),
                 cargoCode: 'DIRECTOR_PEDAGOGICO',
                 hasLoginAccess: true,
-                departamentoDefault: 'Direcção Pedagógica',
+                departamentoDefault: getStaffDepartamentoDefault('DIRECTOR_PEDAGOGICO', configuracoes),
             }
         case 'DIRECTOR_ADMINISTRATIVO':
             return {
                 categoria: 'DIRECAO',
                 subcategoria: 'DIRECTOR_ADMINISTRATIVO',
-                cargoLabel: 'Subdirector Administrativo',
+                cargoLabel: getStaffCargoLabel('DIRECTOR_ADMINISTRATIVO', configuracoes),
                 cargoCode: 'DIRECTOR_ADMINISTRATIVO',
                 hasLoginAccess: true,
-                departamentoDefault: 'Direcção Administrativa',
+                departamentoDefault: getStaffDepartamentoDefault('DIRECTOR_ADMINISTRATIVO', configuracoes),
             }
         case 'TECNICO_SECRETARIA':
             return {
                 categoria: 'ADMINISTRATIVO',
                 subcategoria: 'TECNICO_SECRETARIA',
-                cargoLabel: 'Técnico de Secretaria',
+                cargoLabel: getStaffCargoLabel('TECNICO_SECRETARIA', configuracoes),
                 cargoCode: 'TECNICO_SECRETARIA',
                 hasLoginAccess: true,
-                departamentoDefault: 'Secretaria',
+                departamentoDefault: getStaffDepartamentoDefault('TECNICO_SECRETARIA', configuracoes),
             }
         default:
             return {
@@ -212,6 +222,10 @@ function resolvePerfilConfig(tipo: TipoPerfilStaff): {
 
 export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, searchQuery = '' }) => {
     const { escolaProfile } = useAuth()
+    const escolaCfg = (escolaProfile?.configuracoes || {}) as Record<string, unknown>
+    const perfilOptions = buildPerfilOptions(escolaCfg)
+    const subcategoriasPorCategoria = getStaffSubcategoriasPorCategoria(escolaCfg)
+    const isHigherEd = isHigherEdInstituicao(escolaCfg)
     const { isOffline, blockWrite } = useOfflineWriteGuard()
     const [staff, setStaff] = useState<UnifiedStaffItem[]>([])
     const [dataSource, setDataSource] = useState<ReadSource | null>(null)
@@ -315,7 +329,7 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                     numero_funcionario: func.numero_funcionario || linkedSec?.numero_funcionario || '',
                     categoria: func.categoria,
                     subcategoria,
-                    cargo: func.cargo || perfilFromSubcategoria(subcategoria, linkedSec ? 'secretario' : 'funcionario'),
+                    cargo: func.cargo || perfilFromSubcategoria(subcategoria, escolaCfg),
                     departamento: func.departamento || '',
                     genero: func.genero || '',
                     data_nascimento: func.data_nascimento || '',
@@ -324,7 +338,7 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                     numero_filhos: func.numero_filhos ?? 0,
                     ativo: linkedSec?.ativo ?? func.ativo,
                     user_id: linkedSec?.user_id ?? func.user_id,
-                    perfilLabel: perfilFromSubcategoria(subcategoria, linkedSec ? 'secretario' : 'funcionario'),
+                    perfilLabel: perfilFromSubcategoria(subcategoria, escolaCfg),
                     funcionarioId: func.id,
                     secretarioId: linkedSec?.id,
                 }
@@ -352,11 +366,11 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                         numero_funcionario: sec.numero_funcionario || '',
                         categoria: sub === 'TECNICO_SECRETARIA' ? 'ADMINISTRATIVO' : 'DIRECAO',
                         subcategoria: sub,
-                        cargo: perfilFromSubcategoria(sub, 'secretario'),
+                        cargo: perfilFromSubcategoria(sub, escolaCfg),
                         departamento: '',
                         ativo: sec.ativo,
                         user_id: sec.user_id,
-                        perfilLabel: perfilFromSubcategoria(sub, 'secretario'),
+                        perfilLabel: perfilFromSubcategoria(sub, escolaCfg),
                         secretarioId: sec.id,
                     }
                 })
@@ -376,7 +390,7 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
     const applyTipoPerfilToForm = (tipo: TipoPerfilStaff) => {
         setTipoPerfil(tipo)
         if (tipo === 'OUTRO') return
-        const cfg = resolvePerfilConfig(tipo)
+        const cfg = resolvePerfilConfig(tipo, escolaCfg)
         setFormData((prev) => ({
             ...prev,
             categoria: cfg.categoria,
@@ -389,7 +403,7 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
     /** True se já existe outro titular activo deste cargo (exclui o registo em edição). */
     const isDirectorRoleTaken = (role: UniqueDirectorRole, excludeItem?: UnifiedStaffItem | null): boolean => {
         return staff.some((item) => {
-            if (!itemHoldsDirectorRole(item, role)) return false
+            if (!itemHoldsDirectorRole(item, role, escolaCfg)) return false
             if (!excludeItem) return true
             if (item.id === excludeItem.id) return false
             if (excludeItem.funcionarioId && (item.id === excludeItem.funcionarioId || item.funcionarioId === excludeItem.funcionarioId)) {
@@ -408,7 +422,7 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
     ) => {
         if (!escolaProfile || !isUniqueDirectorRole(role)) return
 
-        const label = getStaffCargoLabel(role)
+        const label = getStaffCargoLabel(role, escolaCfg)
 
         if (isDirectorRoleTaken(role, excludeItem)) {
             throw new Error(
@@ -470,7 +484,7 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
         setSubmitting(true)
 
         try {
-            const cfg = resolvePerfilConfig(tipoPerfil)
+            const cfg = resolvePerfilConfig(tipoPerfil, escolaCfg)
             const isLoginStaff =
                 (editMode && (
                     selectedItem?.source === 'secretario' ||
@@ -694,17 +708,13 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                 ? item.cargo
                 : null,
         )
-        const isPedLabel =
-            item.cargo === getStaffCargoLabel('DIRECTOR_PEDAGOGICO') ||
-            LEGACY_DIRECTOR_CARGO_LABELS.DIRECTOR_PEDAGOGICO.includes(item.cargo)
-        const isAdmLabel =
-            item.cargo === getStaffCargoLabel('DIRECTOR_ADMINISTRATIVO') ||
-            LEGACY_DIRECTOR_CARGO_LABELS.DIRECTOR_ADMINISTRATIVO.includes(item.cargo)
+        const isPedLabel = getAllStaffCargoLabelVariants('DIRECTOR_PEDAGOGICO').includes(item.cargo)
+        const isAdmLabel = getAllStaffCargoLabelVariants('DIRECTOR_ADMINISTRATIVO').includes(item.cargo)
         if (
             item.source === 'secretario' ||
             isPedLabel ||
             isAdmLabel ||
-            item.cargo === getStaffCargoLabel('TECNICO_SECRETARIA')
+            getAllStaffCargoLabelVariants('TECNICO_SECRETARIA').includes(item.cargo)
         ) {
             if (isPedLabel || fromCargo === 'DIRECTOR_PEDAGOGICO') {
                 return 'DIRECTOR_PEDAGOGICO'
@@ -873,20 +883,20 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
         (editMode && selectedItem?.source === 'secretario')
 
     const subcategoriaOptions =
-        formData.categoria && SUBCATEGORIAS_POR_CATEGORIA[formData.categoria]
-            ? SUBCATEGORIAS_POR_CATEGORIA[formData.categoria]
+        formData.categoria && subcategoriasPorCategoria[formData.categoria]
+            ? subcategoriasPorCategoria[formData.categoria]
             : []
 
     const perfilOptionDisabled = (optValue: TipoPerfilStaff): boolean => {
         if (!isUniqueDirectorRole(optValue)) return false
         // Em edição do próprio titular, o perfil continua seleccionado
-        if (editMode && selectedItem && itemHoldsDirectorRole(selectedItem, optValue)) return false
+        if (editMode && selectedItem && itemHoldsDirectorRole(selectedItem, optValue, escolaCfg)) return false
         return isDirectorRoleTaken(optValue, editMode ? selectedItem : null)
     }
 
     const subcategoriaOptionDisabled = (value: string): boolean => {
         if (!isUniqueDirectorRole(value)) return false
-        if (editMode && selectedItem && itemHoldsDirectorRole(selectedItem, value)) return false
+        if (editMode && selectedItem && itemHoldsDirectorRole(selectedItem, value, escolaCfg)) return false
         return isDirectorRoleTaken(value, editMode ? selectedItem : null)
     }
 
@@ -916,7 +926,9 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                     <div>
                         <h2 className="text-xl md:text-2xl font-bold text-slate-900">Funcionários</h2>
                         <p className="text-sm text-slate-500">
-                            Direcção Pedagógica/Administrativa e Secretaria — com acesso de login por área
+                            {isHigherEd
+                                ? 'Direcção académica/administrativa e secretaria — com acesso de login por área'
+                                : 'Direcção Pedagógica/Administrativa e Secretaria — com acesso de login por área'}
                         </p>
                     </div>
                 </div>
@@ -966,7 +978,9 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                             {searchQuery ? 'Nenhum funcionário encontrado' : 'Nenhum funcionário cadastrado'}
                         </h3>
                         <p className="text-sm text-slate-500 mb-6 max-w-sm mx-auto">
-                            Cadastre Subdirectores Pedagógicos/Administrativos, Técnicos de Secretaria e outros funcionários.
+                            Cadastre perfis como {getStaffCargoLabel('DIRECTOR_PEDAGOGICO', escolaCfg)},{' '}
+                            {getStaffCargoLabel('DIRECTOR_ADMINISTRATIVO', escolaCfg)},{' '}
+                            {getStaffCargoLabel('TECNICO_SECRETARIA', escolaCfg)} e outros funcionários.
                         </p>
                     </CardBody>
                 </Card>
@@ -995,7 +1009,7 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                                             <p className="text-xs text-slate-500 truncate">{item.perfilLabel}</p>
                                             {isLoginProfile && (
                                                 <p className="text-[11px] text-indigo-600 font-medium truncate mt-0.5">
-                                                    {getStaffAreaLabel(normalizeStaffCargo(item.subcategoria))}
+                                                    {getStaffAreaLabel(normalizeStaffCargo(item.subcategoria), escolaCfg)}
                                                 </p>
                                             )}
                                             <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
@@ -1101,7 +1115,7 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                                     className="form-input min-h-touch"
                                     disabled={editMode && selectedItem?.source === 'secretario'}
                                 >
-                                    {PERFIL_OPTIONS.map((opt) => {
+                                    {perfilOptions.map((opt) => {
                                         const taken = perfilOptionDisabled(opt.value)
                                         return (
                                             <option key={opt.value} value={opt.value} disabled={taken}>
@@ -1114,11 +1128,11 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                                 {(tipoPerfil === 'DIRECTOR_PEDAGOGICO' || tipoPerfil === 'DIRECTOR_ADMINISTRATIVO') &&
                                     perfilOptionDisabled(tipoPerfil) && (
                                     <p className="mt-1.5 text-xs text-amber-700">
-                                        Já existe um {getStaffCargoLabel(tipoPerfil)} activo. Escolha outro perfil ou edite o registo existente.
+                                        Já existe um {getStaffCargoLabel(tipoPerfil, escolaCfg)} activo. Escolha outro perfil ou edite o registo existente.
                                     </p>
                                 )}
                                 {(() => {
-                                    const opt = PERFIL_OPTIONS.find((o) => o.value === tipoPerfil)
+                                    const opt = perfilOptions.find((o) => o.value === tipoPerfil)
                                     if (!opt) return null
                                     if (opt.area && opt.modules) {
                                         return (
@@ -1286,7 +1300,7 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                                             </div>
                                         ) : (
                                             <div className="px-3 py-2.5 bg-slate-50 rounded-xl text-sm text-slate-700">
-                                                <span className="font-medium">{PERFIL_OPTIONS.find((o) => o.value === tipoPerfil)?.label}</span>
+                                                <span className="font-medium">{perfilOptions.find((o) => o.value === tipoPerfil)?.label}</span>
                                                 <span className="text-slate-400"> · </span>
                                                 <span>{formData.categoria} / {formData.subcategoria}</span>
                                             </div>
@@ -1298,14 +1312,14 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                                                 type="text"
                                                 value={formData.cargo}
                                                 onChange={(e) => setFormData({ ...formData, cargo: e.target.value })}
-                                                placeholder="Ex: Subdirector Pedagógico"
+                                                placeholder={`Ex: ${getStaffCargoLabel('DIRECTOR_PEDAGOGICO', escolaCfg)}`}
                                             />
                                             <Input
                                                 label="Departamento"
                                                 type="text"
                                                 value={formData.departamento}
                                                 onChange={(e) => setFormData({ ...formData, departamento: e.target.value })}
-                                                placeholder="Ex: Direcção Pedagógica"
+                                                placeholder={`Ex: ${getStaffDepartamentoDefault('DIRECTOR_PEDAGOGICO', escolaCfg)}`}
                                             />
                                         </div>
 
@@ -1328,10 +1342,10 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                                             <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800 space-y-1.5">
                                                 <p>
                                                     Este perfil recebe <strong>acesso de login</strong> à{' '}
-                                                    <strong>{getStaffAreaLabel(tipoPerfil as StaffLoginCargo)}</strong>.
+                                                    <strong>{getStaffAreaLabel(tipoPerfil as StaffLoginCargo, escolaCfg)}</strong>.
                                                 </p>
                                                 <p className="text-emerald-700">
-                                                    Módulos: {getStaffAreaModules(tipoPerfil as StaffLoginCargo).join(' · ')}
+                                                    Módulos: {getStaffAreaModules(tipoPerfil as StaffLoginCargo, escolaCfg).join(' · ')}
                                                 </p>
                                                 <p className="text-emerald-700/90">
                                                     Após cadastrar, use o botão de convite no cartão para criar a conta.

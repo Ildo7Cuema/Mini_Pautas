@@ -824,8 +824,8 @@ export const LoginScreen: React.FC = () => {
                         {/* Registration Options — três cartões idênticos */}
                         <div className="grid grid-cols-3 gap-2.5">
                             <AuthOptionCard
-                                title="Cadastrar Escola"
-                                subtitle="Estabelecimento"
+                                title="Cadastrar Instituição"
+                                subtitle="Escola · IES · CFP"
                                 tone="primary"
                                 onClick={() => setMode('school-registration')}
                                 icon={

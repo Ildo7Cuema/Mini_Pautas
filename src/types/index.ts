@@ -9,8 +9,14 @@
 /** Natureza jurídica da instituição (escolas.configuracoes.natureza). */
 export type EscolaNatureza = 'publica' | 'publico_privada' | 'privada';
 
+/** Perfil operacional: ensino geral MED, ensino superior IES ou formação profissional CFP. */
+export type TipoInstituicao = 'MED' | 'IES' | 'CFP';
+
 export interface EscolaConfiguracoes {
     natureza?: EscolaNatureza;
+    /** Default implícito MED quando omitido — escolas existentes não quebram. */
+    tipo_instituicao?: TipoInstituicao;
+    tipo_escola?: string;
     perfil_configurado?: boolean;
     data_configuracao?: string;
     [key: string]: unknown;

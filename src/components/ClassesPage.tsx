@@ -19,6 +19,17 @@ import { useAuth } from '../contexts/AuthContext'
 import type { DisciplinaTemplate } from '../types'
 import { HeaderConfig, loadHeaderConfig } from '../utils/headerConfigUtils'
 import { generateTurmasListasPDF } from '../utils/turmaListasPdf'
+import {
+    defaultNivelEnsino,
+    isHigherEdInstituicao,
+    labelDocente,
+    labelDocentes,
+    labelEstudantes,
+    labelPeriodo,
+    labelPeriodoLectivo,
+    niveisEnsinoOptions,
+    placeholderNomeTurma,
+} from '../utils/tipoInstituicao'
 import { listEntities, mutateEntity, readThroughList } from '../offline'
 import type { ReadSource } from '../offline/readThrough'
 import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
@@ -45,6 +56,12 @@ interface ClassesPageProps {
 export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuery = '' }) => {
     const { isProfessor, isEscola, escolaProfile, professorProfile, secretarioProfile } = useAuth()
     const { isOffline, blockWrite } = useOfflineWriteGuard()
+    const escolaCfg = (escolaProfile?.configuracoes || {}) as Record<string, unknown>
+    const isHigherEd = isHigherEdInstituicao(escolaCfg)
+    const estudantePlural = labelEstudantes(escolaCfg)
+    const docenteLabel = labelDocente(escolaCfg)
+    const docentesLabel = labelDocentes(escolaCfg)
+    const nivelOptions = niveisEnsinoOptions(escolaCfg)
     const [turmas, setTurmas] = useState<Turma[]>([])
     const [dataSource, setDataSource] = useState<ReadSource | null>(null)
     const [loading, setLoading] = useState(true)
@@ -59,7 +76,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
         nome: '',
         ano_lectivo: String(new Date().getFullYear()),
         trimestre: 1,
-        nivel_ensino: 'Ensino Secundário',
+        nivel_ensino: defaultNivelEnsino(escolaCfg),
         classe: '',
         professor_id: '',
     })
@@ -340,7 +357,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                     console.log('🔍 DEBUG - Escola criando turma, escola_id:', escolaId)
 
                     if (!formData.professor_id) {
-                        throw new Error('É necessário seleccionar um professor responsável pela turma.')
+                        throw new Error(`É necessário seleccionar um ${docenteLabel.toLowerCase()} responsável pela turma.`)
                     }
                     professorId = formData.professor_id
                     console.log('🔍 DEBUG - Professor seleccionado:', professorId)
@@ -446,7 +463,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
             let errorMessage: string
             if (pgCode === '23505' || pgMessage.includes('duplicate key') || pgMessage.includes('23505')) {
                 if (pgMessage.includes('unique_turma_periodo') || pgMessage.includes('codigo_turma')) {
-                    errorMessage = `A sua escola já possui uma turma com o nome "${formData.nome}" para o ${formData.trimestre}º trimestre do ano lectivo ${formData.ano_lectivo}. Por favor, escolha um nome diferente ou altere o período.`
+                    errorMessage = `Já existe uma turma com o nome "${formData.nome}" para o ${labelPeriodo(formData.trimestre, escolaCfg)} do ano lectivo ${formData.ano_lectivo}. Escolha outro nome ou período.`
                 } else {
                     errorMessage = pgMessage || (editMode ? 'Erro ao atualizar turma' : 'Erro ao criar turma')
                 }
@@ -518,11 +535,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
             nome: '',
             ano_lectivo: String(new Date().getFullYear()),
             trimestre: 1,
-            nivel_ensino: 'Ensino Secundário',
+            nivel_ensino: defaultNivelEnsino(escolaCfg),
             classe: '',
             professor_id: '',
         })
-        setApplyTemplates(true)
+        setApplyTemplates(!isHigherEd)
         setAvailableTemplates([])
         setShowModal(true)
     }
@@ -625,8 +642,14 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                    <h2 className="text-2xl md:text-3xl font-bold text-slate-900 tracking-tight">Minhas Turmas</h2>
-                    <p className="text-slate-500 mt-1">Gerencie suas turmas, alunos e pautas.</p>
+                    <h2 className="text-2xl md:text-3xl font-bold text-slate-900 tracking-tight">
+                        {isHigherEd ? 'Turmas / Cadastro' : 'Minhas Turmas'}
+                    </h2>
+                    <p className="text-slate-500 mt-1">
+                        {isHigherEd
+                            ? `Gira turmas de cadastro e ${estudantePlural.toLowerCase()} antes das inscrições académicas.`
+                            : 'Gerencie suas turmas, alunos e pautas.'}
+                    </p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
                     <Button
@@ -704,7 +727,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                             {searchQuery ? 'Nenhuma turma encontrada' : 'Nenhuma turma criada'}
                         </h3>
                         <p className="text-slate-500 mb-8 max-w-sm mx-auto">
-                            {searchQuery ? 'Tente ajustar seus termos de pesquisa para encontrar o que procura.' : 'Comece criando sua primeira turma para gerenciar alunos e lançar notas.'}
+                            {searchQuery
+                                ? 'Tente ajustar seus termos de pesquisa para encontrar o que procura.'
+                                : isHigherEd
+                                  ? `Comece criando uma turma de cadastro para registar ${estudantePlural.toLowerCase()}.`
+                                  : 'Comece criando sua primeira turma para gerenciar alunos e lançar notas.'}
                         </p>
                         {!searchQuery && (
                             <Button
@@ -735,7 +762,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                         {turma.nome.substring(0, 2).toUpperCase()}
                                     </div>
                                     <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-white shadow-sm text-slate-600 border border-slate-100">
-                                        {turma.trimestre}º Trimestre
+                                        {labelPeriodo(turma.trimestre, escolaCfg)}
                                     </span>
                                 </div>
 
@@ -751,7 +778,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                         <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
                                         </svg>
-                                        <span className="font-semibold">{turma.total_alunos}</span> <span className="text-slate-400">alunos</span>
+                                        <span className="font-semibold">{turma.total_alunos}</span>{' '}
+                                        <span className="text-slate-400">{estudantePlural.toLowerCase()}</span>
                                     </div>
                                     <div className="w-px h-4 bg-slate-200"></div>
                                     <div className="flex items-center gap-2">
@@ -862,7 +890,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
                                                             </svg>
-                                                            Ir para Professores agora
+                                                            Ir para {docentesLabel} agora
                                                         </button>
                                                     )}
                                                 </div>
@@ -880,7 +908,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                             type="text"
                                             value={formData.nome}
                                             onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
-                                            placeholder="Ex: 10ª Classe A"
+                                            placeholder={placeholderNomeTurma(escolaCfg)}
                                             required
                                         />
                                     </div>
@@ -891,14 +919,20 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                             type="text"
                                             value={formData.ano_lectivo}
                                             onChange={(e) => setFormData({ ...formData, ano_lectivo: e.target.value })}
-                                            placeholder="Ex: 2025 ou 2025/2026"
+                                            placeholder="Ex: 2026 ou 2026/2027"
                                             required
-                                            helpText="Ano ou período lectivo (ex: 2025 ou 2025/2026)"
+                                            helpText={
+                                                isHigherEd
+                                                    ? 'Ano académico (ex.: 2026/2027)'
+                                                    : 'Ano ou período lectivo (ex: 2025 ou 2025/2026)'
+                                            }
                                         />
                                     </div>
 
                                     <div>
-                                        <label className="form-label block text-sm font-medium text-slate-700 mb-1.5">Nível de Ensino</label>
+                                        <label className="form-label block text-sm font-medium text-slate-700 mb-1.5">
+                                            {isHigherEd ? 'Nível / Ciclo' : 'Nível de Ensino'}
+                                        </label>
                                         <div className="relative">
                                             <select
                                                 value={formData.nivel_ensino}
@@ -906,8 +940,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                                 className="w-full appearance-none bg-white border border-slate-300 text-slate-900 text-sm rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 block p-3 pr-10 shadow-sm transition-all hover:border-slate-400"
                                                 required
                                             >
-                                                <option value="Ensino Primário">Ensino Primário</option>
-                                                <option value="Ensino Secundário">Ensino Secundário</option>
+                                                {nivelOptions.map((opt) => (
+                                                    <option key={opt.value} value={opt.value}>
+                                                        {opt.label}
+                                                    </option>
+                                                ))}
                                             </select>
                                             <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-500">
                                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -917,8 +954,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                         </div>
                                     </div>
 
-                                    {/* Class Selection - Only show when creating new turma */}
-                                    {!editMode && isEscola && (
+                                    {/* Class Selection — MED only (classes oficiais + templates INADE) */}
+                                    {!editMode && isEscola && !isHigherEd && (
                                         <div>
                                             <label className="form-label block text-sm font-medium text-slate-700 mb-1.5">
                                                 Classe
@@ -947,8 +984,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                         </div>
                                     )}
 
-                                    {/* Docência Regime Badge */}
-                                    {!editMode && isEscola && formData.classe && regime && (
+                                    {/* Docência Regime Badge — MED only */}
+                                    {!editMode && isEscola && !isHigherEd && formData.classe && regime && (
                                         <div className={`rounded-xl p-3 border flex items-start gap-3 ${
                                             regime === 'monodocencia'
                                                 ? 'bg-blue-50 border-blue-200'
@@ -994,9 +1031,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                     {!editMode && isEscola && (
                                         <div>
                                             <label className="form-label block text-sm font-medium text-slate-700 mb-1.5">
-                                                {regime === 'pluridocencia'
-                                                    ? 'Director de Turma'
-                                                    : 'Professor de Classe'}
+                                                {isHigherEd
+                                                    ? `${docenteLabel} responsável`
+                                                    : regime === 'pluridocencia'
+                                                      ? 'Director de Turma'
+                                                      : 'Professor de Classe'}
                                                 <span className="text-red-500 ml-1">*</span>
                                             </label>
                                             <div className="relative">
@@ -1006,14 +1045,14 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                                             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                                                             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                                                         </svg>
-                                                        A carregar professores...
+                                                        A carregar {docentesLabel.toLowerCase()}...
                                                     </div>
                                                 ) : professores.length === 0 ? (
                                                     <div className="w-full border border-red-200 bg-red-50 rounded-xl p-3 text-sm text-red-600 flex items-center gap-2">
                                                         <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                                                         </svg>
-                                                        Nenhum professor activo. Cadastre um professor primeiro.
+                                                        Nenhum {docenteLabel.toLowerCase()} activo. Cadastre primeiro em {docentesLabel}.
                                                     </div>
                                                 ) : (
                                                     <select
@@ -1022,7 +1061,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                                         className="w-full appearance-none bg-white border border-slate-300 text-slate-900 text-sm rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 block p-3 pr-10 shadow-sm transition-all hover:border-slate-400"
                                                         required
                                                     >
-                                                        <option value="">Seleccionar professor...</option>
+                                                        <option value="">Seleccionar {docenteLabel.toLowerCase()}...</option>
                                                         {professores.map(prof => (
                                                             <option key={prof.id} value={prof.id}>
                                                                 {prof.nome_completo}
@@ -1040,15 +1079,17 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                                 )}
                                             </div>
                                             <p className="text-xs text-slate-500 mt-1.5">
-                                                {regime === 'pluridocencia'
-                                                    ? 'O director de turma é o professor responsável administrativo. As disciplinas serão atribuídas individualmente após a criação.'
-                                                    : 'Este professor leccionará todas as disciplinas desta turma.'}
+                                                {isHigherEd
+                                                    ? `Responsável administrativo da turma de cadastro. As ${labelPeriodoLectivo(escolaCfg) === 'Semestre' ? 'unidades curriculares' : 'avaliações'} definem-se nos pacotes.`
+                                                    : regime === 'pluridocencia'
+                                                      ? 'O director de turma é o professor responsável administrativo. As disciplinas serão atribuídas individualmente após a criação.'
+                                                      : 'Este professor leccionará todas as disciplinas desta turma.'}
                                             </p>
                                         </div>
                                     )}
 
-                                    {/* Templates Preview - Show when class is selected */}
-                                    {!editMode && isEscola && formData.classe && (
+                                    {/* Templates Preview — MED only */}
+                                    {!editMode && isEscola && !isHigherEd && formData.classe && (
                                         <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
                                             <div className="flex items-center justify-between mb-3">
                                                 <div className="flex items-center gap-2">
@@ -1160,7 +1201,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                 }}
                 onConfirm={handleConfirmDelete}
                 title="Excluir Turma"
-                message="Tem certeza que deseja excluir esta turma? Todos os alunos, notas e dados associados serão removidos permanentemente."
+                message={`Tem certeza que deseja excluir esta turma? Todos os ${estudantePlural.toLowerCase()}, notas e dados associados serão removidos permanentemente.`}
                 confirmText="Sim, Excluir Turma"
                 cancelText="Cancelar"
                 variant="danger"
