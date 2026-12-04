@@ -27,6 +27,7 @@ import {
 } from '../utils/municipalStaffAccess'
 import { getStaffAreaLabel, getStaffCargoLabel } from '../utils/staffAccess'
 import { ConnectivityBadge, OfflineBanner } from './offline/ConnectivityBadge'
+import { LogoutPrepModal } from './offline/LogoutPrepModal'
 import { PWAInstallButton } from './PWAInstallButton'
 
 interface SidebarProps {
@@ -51,6 +52,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
     const [sidebarOpen, setSidebarOpen] = useState(true)
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
     const [searchQuery, setSearchQuery] = useState('')
+    const [showLogoutPrep, setShowLogoutPrep] = useState(false)
     const { user, isEscola, isProfessor, isAluno: isAlunoRole, isEncarregado: isEncarregadoRole, isSecretario: isSecretarioRole, isDirecaoMunicipal: isDirecaoMunicipalRole, isDirecaoProvincial: isDirecaoProvincialRole, isFuncionarioProvincial: isFuncionarioProvincialRole, isFuncionarioMunicipal: isFuncionarioMunicipalRole, escolaProfile, professorProfile, alunoProfile, encarregadoProfile, secretarioProfile, direcaoMunicipalProfile, direcaoProvincialProfile, pessoalDirecaoProvincialProfile, pessoalDirecaoMunicipalProfile, profile, signOut } = useAuth()
     const escolaCfg = escolaProfile?.configuracoes as Record<string, unknown> | undefined
     const tipoInstituicaoRaw = String(escolaCfg?.tipo_instituicao || 'MED').toUpperCase()
@@ -234,6 +236,12 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
     }, [unreadCount, notificationsReady])
 
     const handleSignOut = () => {
+        setShowLogoutPrep(true)
+    }
+
+    const handleConfirmLogout = () => {
+        setShowLogoutPrep(false)
+        setMobileMenuOpen(false)
         void setAppIconBadge(0)
         void signOut()
     }
@@ -1610,6 +1618,12 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                     </div>
                 </div>
             )}
+
+            <LogoutPrepModal
+                isOpen={showLogoutPrep}
+                onClose={() => setShowLogoutPrep(false)}
+                onConfirmLogout={handleConfirmLogout}
+            />
         </div>
     )
 }

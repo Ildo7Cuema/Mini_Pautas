@@ -97,7 +97,9 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
                 )
             }
 
-            const globals = await fetchPrices()
+            // Fallback de lista: catálogo MED (DM/DP e escolas sem perfil HE).
+            // O preço efectivo por escola vem de resolvePricesForInstitution.
+            const globals = await fetchPrices('MED')
             const fallback = { trimestral: 0, semestral: 0, anual: 0 } as Record<PlanoLicenca, number>
             globals.forEach(g => {
                 fallback[g.plano] = g.valor

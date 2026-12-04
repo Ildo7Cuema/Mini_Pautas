@@ -21,6 +21,7 @@ import {
     generateWhatsAppLink,
     getTransactionStatusLabel,
     resolvePricesForInstitution,
+    segmentoPrecificacaoFromConfig,
     PLANO_ASSINATURA_LABELS,
     type SuperAdminContact,
     type DadosBancarios
@@ -150,6 +151,12 @@ export const SubscriptionPage: React.FC = () => {
             setLoading(true)
             setError(null)
 
+            const segmentoCatalogo = isEscola
+                ? segmentoPrecificacaoFromConfig(
+                      (escolaProfile?.configuracoes as Record<string, unknown> | null) || null
+                  )
+                : 'MED'
+
             const [statusData, transData, pricesData, contactData, bankData, resolvedData, onlineFlag] = await Promise.all([
                 instituicaoId
                     ? checkLicenseStatusForInstitution(tipoInstituicao, instituicaoId)
@@ -160,7 +167,7 @@ export const SubscriptionPage: React.FC = () => {
                           instituicao_id: instituicaoId,
                       })
                     : Promise.resolve([]),
-                fetchPrices(),
+                fetchPrices(segmentoCatalogo),
                 getSuperAdminContact(),
                 getDadosBancarios(),
                 instituicaoId ? resolvePricesForInstitution(tipoInstituicao, instituicaoId) : Promise.resolve([]),
@@ -1056,7 +1063,12 @@ export const SubscriptionPage: React.FC = () => {
                 }}
                 onSave={async (id, updates) => {
                     await updatePrice(id, updates)
-                    const updatedPrices = await fetchPrices()
+                    const segmentoCatalogo = isEscola
+                        ? segmentoPrecificacaoFromConfig(
+                              (escolaProfile?.configuracoes as Record<string, unknown> | null) || null
+                          )
+                        : 'MED'
+                    const updatedPrices = await fetchPrices(segmentoCatalogo)
                     setPrices(updatedPrices)
                 }}
             />

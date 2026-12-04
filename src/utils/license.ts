@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabaseClient'
 import { logSuperAdminAction } from './superadmin'
+import { isHigherEdInstituicao } from './tipoInstituicao'
 import type {
     Licenca,
     TransacaoPagamento,
@@ -7,6 +8,7 @@ import type {
     PrecoLicencaInstituicao,
     PlanoAssinaturaResolvido,
     TipoInstituicaoAssinatura,
+    SegmentoPrecificacaoLicenca,
     LicenseStatus,
     LicenseStats,
     PlanoLicenca,
@@ -27,6 +29,26 @@ export const TIPO_INSTITUICAO_LABELS: Record<TipoInstituicaoAssinatura, string> 
     ESCOLA: 'Escola',
     DIRECAO_MUNICIPAL: 'Direção Municipal',
     DIRECAO_PROVINCIAL: 'Direção Provincial',
+}
+
+export const SEGMENTOS_PRECIFICACAO: SegmentoPrecificacaoLicenca[] = ['MED', 'SUPERIOR_FP']
+
+export const SEGMENTO_PRECIFICACAO_LABELS: Record<SegmentoPrecificacaoLicenca, string> = {
+    MED: 'Ensino Geral (MED)',
+    SUPERIOR_FP: 'Superior / Formação Profissional',
+}
+
+/** Mapeia o perfil académico da escola para o catálogo de preços. */
+export function segmentoPrecificacaoFromConfig(
+    configuracoes?: Record<string, unknown> | null
+): SegmentoPrecificacaoLicenca {
+    return isHigherEdInstituicao(configuracoes) ? 'SUPERIOR_FP' : 'MED'
+}
+
+export function normalizeSegmentoPrecificacao(
+    value?: string | null
+): SegmentoPrecificacaoLicenca {
+    return value === 'SUPERIOR_FP' ? 'SUPERIOR_FP' : 'MED'
 }
 
 /** Motivo aplicado quando a licença passou de data_fim */
@@ -435,22 +457,42 @@ export async function fetchTransactions(
 // ============================================
 
 /**
- * Fetch global license prices (catalog Trimestral / Semestral / Anual)
+ * Fetch global license prices (catalog Trimestral / Semestral / Anual).
+ * Pass `segmento` to filter MED vs SUPERIOR_FP; omit to return both (superadmin).
  */
-export async function fetchPrices(): Promise<PrecoLicenca[]> {
+export async function fetchPrices(
+    segmento?: SegmentoPrecificacaoLicenca
+): Promise<PrecoLicenca[]> {
     try {
-        const { data, error } = await supabase
+        let query = supabase
             .from('precos_licenca')
             .select('*')
             .eq('ativo', true)
-            .order('valor', { ascending: true })
+
+        if (segmento) {
+            query = query.eq('segmento', segmento)
+        }
+
+        const { data, error } = await query.order('valor', { ascending: true })
 
         if (error) throw error
 
-        const prices = data || []
-        // Ordenação estável: trimestral → semestral → anual
+        const prices = (data || []).map((row) => ({
+            ...row,
+            segmento: normalizeSegmentoPrecificacao(
+                (row as PrecoLicenca).segmento
+            ),
+        })) as PrecoLicenca[]
+        // Ordenação estável: segmento → trimestral → semestral → anual
         const order: Record<string, number> = { trimestral: 0, semestral: 1, anual: 2 }
-        return [...prices].sort((a, b) => (order[a.plano] ?? 99) - (order[b.plano] ?? 99))
+        const segOrder: Record<string, number> = { MED: 0, SUPERIOR_FP: 1 }
+        return [...prices].sort((a, b) => {
+            const seg =
+                (segOrder[normalizeSegmentoPrecificacao(a.segmento)] ?? 0) -
+                (segOrder[normalizeSegmentoPrecificacao(b.segmento)] ?? 0)
+            if (seg !== 0) return seg
+            return (order[a.plano] ?? 99) - (order[b.plano] ?? 99)
+        })
     } catch (error) {
         console.error('Error fetching prices:', error)
         throw error
@@ -513,16 +555,50 @@ export async function fetchInstitutionPrices(
 }
 
 /**
- * Resolve effective plans for an institution (override > global)
+ * Resolve academic pricing segment for an institution.
+ * DM/DP always use MED; escolas use configuracoes.tipo_instituicao (IES/CFP → SUPERIOR_FP).
+ */
+export async function resolveSegmentoPrecificacaoForInstitution(
+    tipo: TipoInstituicaoAssinatura,
+    instituicaoId: string
+): Promise<SegmentoPrecificacaoLicenca> {
+    if (tipo !== 'ESCOLA' || !instituicaoId) return 'MED'
+    try {
+        const { data, error } = await supabase
+            .from('escolas')
+            .select('configuracoes')
+            .eq('id', instituicaoId)
+            .maybeSingle()
+        if (error) throw error
+        return segmentoPrecificacaoFromConfig(
+            (data?.configuracoes as Record<string, unknown> | null) || null
+        )
+    } catch (error) {
+        console.error('Error resolving pricing segment:', error)
+        return 'MED'
+    }
+}
+
+/**
+ * Resolve effective plans for an institution (override > global do segmento)
  */
 export async function resolvePricesForInstitution(
     tipo: TipoInstituicaoAssinatura,
     instituicaoId: string
 ): Promise<PlanoAssinaturaResolvido[]> {
-    const [globals, overrides] = await Promise.all([
+    const segmento = await resolveSegmentoPrecificacaoForInstitution(tipo, instituicaoId)
+    const [globalsAll, overrides] = await Promise.all([
         fetchPrices(),
         fetchInstitutionPrices(tipo, instituicaoId),
     ])
+
+    const globalsSeg = globalsAll.filter(
+        (g) => normalizeSegmentoPrecificacao(g.segmento) === segmento
+    )
+    const globalsMed = globalsAll.filter(
+        (g) => normalizeSegmentoPrecificacao(g.segmento) === 'MED'
+    )
+    const globals = globalsSeg.length > 0 ? globalsSeg : globalsMed
 
     const byPlano = new Map(overrides.filter(o => o.ativo).map(o => [o.plano, o]))
 

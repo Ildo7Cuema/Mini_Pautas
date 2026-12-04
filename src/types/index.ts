@@ -1177,9 +1177,14 @@ export interface HistoricoLicenca {
     created_at: string;
 }
 
+/** Catálogo global de preços: MED vs Ensino Superior / Formação Profissional */
+export type SegmentoPrecificacaoLicenca = 'MED' | 'SUPERIOR_FP';
+
 export interface PrecoLicenca {
     id: string;
     plano: PlanoLicenca;
+    /** Segmento académico do catálogo. Default MED para linhas legadas. */
+    segmento?: SegmentoPrecificacaoLicenca;
     valor: number;
     desconto_percentual: number;
     descricao?: string;

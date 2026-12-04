@@ -19,14 +19,26 @@ import {
     approveManualSubscription,
     rejectManualSubscription,
     PLANO_ASSINATURA_LABELS,
+    SEGMENTO_PRECIFICACAO_LABELS,
+    SEGMENTOS_PRECIFICACAO,
+    normalizeSegmentoPrecificacao,
     resolvePricesForInstitution,
+    segmentoPrecificacaoFromConfig,
     runExpirationCheck,
     effectiveLicenseEstado,
 } from '../utils/license'
 import { fetchAllEscolas } from '../utils/superadmin'
 import { PriceEditModal } from './PriceEditModal'
 import { InstitutionSubscriptionPlans } from './InstitutionSubscriptionPlans'
-import type { Licenca, LicenseStats, PlanoLicenca, Escola, PrecoLicenca, TransacaoPagamento } from '../types'
+import type {
+    Licenca,
+    LicenseStats,
+    PlanoLicenca,
+    Escola,
+    PrecoLicenca,
+    TransacaoPagamento,
+    SegmentoPrecificacaoLicenca,
+} from '../types'
 
 export const LicenseManagement: React.FC = () => {
     const [licenses, setLicenses] = useState<Licenca[]>([])
@@ -55,8 +67,22 @@ export const LicenseManagement: React.FC = () => {
 
     // Price Management
     const [prices, setPrices] = useState<PrecoLicenca[]>([])
+    const [priceSegmento, setPriceSegmento] = useState<SegmentoPrecificacaoLicenca>('MED')
     const [showPriceEditModal, setShowPriceEditModal] = useState(false)
     const [editingPrice, setEditingPrice] = useState<PrecoLicenca | null>(null)
+
+    const pricesForSegmento = prices.filter(
+        (p) => normalizeSegmentoPrecificacao(p.segmento) === priceSegmento
+    )
+    const selectedEscolaObj = escolas.find((e) => e.id === selectedEscola)
+    const createSegmento = selectedEscolaObj
+        ? segmentoPrecificacaoFromConfig(
+              (selectedEscolaObj.configuracoes as Record<string, unknown> | null) || null
+          )
+        : 'MED'
+    const pricesForCreate = prices.filter(
+        (p) => normalizeSegmentoPrecificacao(p.segmento) === createSegmento
+    )
 
     // Pending Approvals
     const [pendingApprovals, setPendingApprovals] = useState<TransacaoPagamento[]>([])
@@ -133,7 +159,8 @@ export const LicenseManagement: React.FC = () => {
             const plan = resolved.find(p => p.plano === plano)
             setCustomValor(plan ? String(plan.valor) : '')
         } catch {
-            const global = prices.find(p => p.plano === plano)
+            const global = pricesForCreate.find(p => p.plano === plano)
+                || prices.find(p => p.plano === plano)
             setCustomValor(global ? String(global.valor) : '')
         }
     }
@@ -420,17 +447,33 @@ export const LicenseManagement: React.FC = () => {
                     </div>
                 )}
 
-                {/* Pricing Configuration - Global catalog */}
+                {/* Pricing Configuration - Global catalog by academic segment */}
                 <div className="animate-slide-up" style={{ animationDelay: '100ms' }}>
                     <h2 className="text-base md:text-lg font-bold text-neutral-800 mb-1 flex items-center gap-2">
                         <span>💳</span>
                         Planos Globais
                     </h2>
                     <p className="text-sm text-neutral-500 mb-3">
-                        Catálogo base: Trimestral, Semestral e Anual (usado quando a instituição não tem preço próprio).
+                        Defina catálogos distintos: Ensino Geral (MED) e Ensino Superior / Formação Profissional (IES + CFP). Usado quando a instituição não tem preço próprio.
                     </p>
+                    <div className="flex flex-wrap gap-2 mb-3">
+                        {SEGMENTOS_PRECIFICACAO.map((seg) => (
+                            <button
+                                key={seg}
+                                type="button"
+                                onClick={() => setPriceSegmento(seg)}
+                                className={`px-3 py-2 rounded-xl text-sm font-medium transition-all touch-feedback ${
+                                    priceSegmento === seg
+                                        ? 'bg-emerald-600 text-white shadow-sm'
+                                        : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                                }`}
+                            >
+                                {SEGMENTO_PRECIFICACAO_LABELS[seg]}
+                            </button>
+                        ))}
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        {prices.map((price, index) => (
+                        {pricesForSegmento.map((price, index) => (
                             <div
                                 key={price.id}
                                 className="relative bg-white rounded-2xl p-4 border-2 border-neutral-100 hover:border-emerald-200 hover:shadow-lg transition-all"
@@ -448,6 +491,9 @@ export const LicenseManagement: React.FC = () => {
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                                     </svg>
                                 </button>
+                                <p className="text-[11px] font-medium text-emerald-700 mb-1">
+                                    {SEGMENTO_PRECIFICACAO_LABELS[normalizeSegmentoPrecificacao(price.segmento)]}
+                                </p>
                                 <h3 className="text-base font-bold text-neutral-800">
                                     {PLANO_ASSINATURA_LABELS[price.plano] || price.plano}
                                 </h3>
@@ -460,6 +506,11 @@ export const LicenseManagement: React.FC = () => {
                                 <p className="text-xs text-neutral-500 mt-2 line-clamp-2">{price.descricao}</p>
                             </div>
                         ))}
+                        {pricesForSegmento.length === 0 && (
+                            <p className="col-span-full text-sm text-neutral-500 bg-neutral-50 rounded-xl p-4">
+                                Ainda não existem planos activos para este segmento. Aplique a migração de preços por segmento ou contacte o suporte.
+                            </p>
+                        )}
                     </div>
                 </div>
 
@@ -670,23 +721,24 @@ export const LicenseManagement: React.FC = () => {
 
             {/* Create License Modal */}
             {showCreateModal && (
-                <div className="fixed inset-0 bg-black/50 flex items-end md:items-center justify-center z-50 animate-fade-in">
-                    <div className="bg-white w-full md:max-w-lg md:rounded-2xl rounded-t-3xl p-6 md:mx-4 animate-slide-up max-h-[90vh] overflow-y-auto">
-                        <div className="w-12 h-1 bg-neutral-300 rounded-full mx-auto mb-4 md:hidden" />
+                <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in">
+                    <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-[2px]" aria-hidden="true" />
+                    <div className="relative bg-white w-full max-w-auth sm:rounded-2xl rounded-t-2xl shadow-2xl shadow-slate-900/15 border border-slate-200/80 p-4 sm:p-5 animate-slide-up max-h-[min(88vh,32rem)] overflow-y-auto">
+                        <div className="w-10 h-1 bg-neutral-300 rounded-full mx-auto mb-3 sm:hidden" />
 
-                        <div className="flex items-center gap-3 mb-6">
-                            <div className="w-12 h-12 bg-emerald-100 rounded-xl flex items-center justify-center">
-                                <span className="text-2xl">✨</span>
+                        <div className="flex items-center gap-2.5 mb-3">
+                            <div className="w-9 h-9 bg-emerald-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                                <span className="text-lg">✨</span>
                             </div>
-                            <div>
-                                <h2 className="text-xl font-bold text-neutral-800">Nova Licença</h2>
-                                <p className="text-sm text-neutral-500">Criar licença manualmente</p>
+                            <div className="min-w-0">
+                                <h2 className="text-base font-semibold text-neutral-800 tracking-tight">Nova Licença</h2>
+                                <p className="text-xs text-neutral-500">Criação manual</p>
                             </div>
                         </div>
 
-                        <div className="space-y-4">
+                        <div className="space-y-3">
                             <div>
-                                <label className="block text-sm font-medium text-neutral-700 mb-2">Escola *</label>
+                                <label className="block text-xs font-medium text-neutral-700 mb-1">Escola *</label>
                                 <select
                                     value={selectedEscola}
                                     onChange={(e) => {
@@ -694,7 +746,7 @@ export const LicenseManagement: React.FC = () => {
                                         setSelectedEscola(id)
                                         void applyResolvedValorForCreate(id, selectedPlano)
                                     }}
-                                    className="w-full px-4 py-3 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-emerald-500 text-sm"
+                                    className="w-full px-3 py-2 border border-neutral-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-sm"
                                 >
                                     <option value="">Seleccione uma escola</option>
                                     {escolas.map(escola => (
@@ -703,69 +755,76 @@ export const LicenseManagement: React.FC = () => {
                                         </option>
                                     ))}
                                 </select>
+                                {selectedEscola && (
+                                    <p className="mt-1 text-[11px] text-emerald-700">
+                                        Catálogo: {SEGMENTO_PRECIFICACAO_LABELS[createSegmento]}
+                                    </p>
+                                )}
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <div>
+                                    <label className="block text-xs font-medium text-neutral-700 mb-1">Plano *</label>
+                                    <select
+                                        value={selectedPlano}
+                                        onChange={(e) => {
+                                            const plano = e.target.value as PlanoLicenca
+                                            setSelectedPlano(plano)
+                                            void applyResolvedValorForCreate(selectedEscola, plano)
+                                        }}
+                                        className="w-full px-3 py-2 border border-neutral-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-sm"
+                                    >
+                                        {pricesForCreate.length > 0 ? (
+                                            pricesForCreate.map(price => (
+                                                <option key={price.id} value={price.plano}>
+                                                    {PLANO_ASSINATURA_LABELS[price.plano] || price.plano}
+                                                </option>
+                                            ))
+                                        ) : (
+                                            <>
+                                                <option value="trimestral">Trimestral</option>
+                                                <option value="semestral">Semestral</option>
+                                                <option value="anual">Anual</option>
+                                            </>
+                                        )}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-medium text-neutral-700 mb-1">Valor (AOA)</label>
+                                    <input
+                                        type="number"
+                                        value={customValor}
+                                        onChange={(e) => setCustomValor(e.target.value)}
+                                        placeholder="Padrão"
+                                        className="w-full px-3 py-2 border border-neutral-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-sm"
+                                    />
+                                </div>
                             </div>
 
                             <div>
-                                <label className="block text-sm font-medium text-neutral-700 mb-2">Plano *</label>
-                                <select
-                                    value={selectedPlano}
-                                    onChange={(e) => {
-                                        const plano = e.target.value as PlanoLicenca
-                                        setSelectedPlano(plano)
-                                        void applyResolvedValorForCreate(selectedEscola, plano)
-                                    }}
-                                    className="w-full px-4 py-3 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-emerald-500 text-sm"
-                                >
-                                    {prices.length > 0 ? (
-                                        prices.map(price => (
-                                            <option key={price.id} value={price.plano}>
-                                                {PLANO_ASSINATURA_LABELS[price.plano] || price.plano} ({formatCurrency(price.valor)})
-                                            </option>
-                                        ))
-                                    ) : (
-                                        <>
-                                            <option value="trimestral">Trimestral</option>
-                                            <option value="semestral">Semestral</option>
-                                            <option value="anual">Anual</option>
-                                        </>
-                                    )}
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-neutral-700 mb-2">Valor Personalizado</label>
+                                <label className="block text-xs font-medium text-neutral-700 mb-1">Motivo</label>
                                 <input
-                                    type="number"
-                                    value={customValor}
-                                    onChange={(e) => setCustomValor(e.target.value)}
-                                    placeholder="Usar valor padrão do plano"
-                                    className="w-full px-4 py-3 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-emerald-500 text-sm"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-neutral-700 mb-2">Motivo</label>
-                                <textarea
+                                    type="text"
                                     value={createMotivo}
                                     onChange={(e) => setCreateMotivo(e.target.value)}
-                                    placeholder="Motivo da criação manual..."
-                                    rows={2}
-                                    className="w-full px-4 py-3 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-emerald-500 text-sm"
+                                    placeholder="Opcional — motivo da criação"
+                                    className="w-full px-3 py-2 border border-neutral-300 rounded-lg focus:ring-2 focus:ring-emerald-500 text-sm"
                                 />
                             </div>
                         </div>
 
-                        <div className="flex gap-3 mt-6">
+                        <div className="flex gap-2 mt-4">
                             <button
                                 onClick={() => setShowCreateModal(false)}
-                                className="flex-1 px-4 py-3 border border-neutral-300 rounded-xl font-medium text-neutral-700 hover:bg-neutral-50 transition-all"
+                                className="flex-1 px-3 py-2.5 border border-neutral-300 rounded-lg text-sm font-medium text-neutral-700 hover:bg-neutral-50 transition-all min-h-touch"
                             >
                                 Cancelar
                             </button>
                             <button
                                 onClick={handleCreateLicense}
                                 disabled={creating || !selectedEscola}
-                                className="flex-1 px-4 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 text-white rounded-xl font-semibold disabled:opacity-50 transition-all touch-feedback"
+                                className="flex-1 px-3 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 text-white rounded-lg text-sm font-semibold disabled:opacity-50 transition-all touch-feedback min-h-touch"
                             >
                                 {creating ? 'A criar...' : '✓ Criar'}
                             </button>
