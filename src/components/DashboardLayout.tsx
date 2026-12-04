@@ -1314,7 +1314,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                 </div>
 
                 {/* Navigation */}
-                <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto custom-scrollbar">
+                <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto overscroll-contain scroll-smooth custom-scrollbar">
                     {finalNavItems.map((item) => (
                         <button
                             key={item.path}
