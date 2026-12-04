@@ -24,6 +24,7 @@ import {
     normalizeSegmentoPrecificacao,
     resolvePricesForInstitution,
     segmentoPrecificacaoFromConfig,
+    planosAssinaturaForSegmento,
     runExpirationCheck,
     effectiveLicenseEstado,
 } from '../utils/license'
@@ -454,7 +455,7 @@ export const LicenseManagement: React.FC = () => {
                         Planos Globais
                     </h2>
                     <p className="text-sm text-neutral-500 mb-3">
-                        Defina catálogos distintos: Ensino Geral (MED) e Ensino Superior / Formação Profissional (IES + CFP). Usado quando a instituição não tem preço próprio.
+                        MED: Trimestral, Semestral e Anual. Superior / Formação Profissional (IES + CFP): apenas Semestral e Anual.
                     </p>
                     <div className="flex flex-wrap gap-2 mb-3">
                         {SEGMENTOS_PRECIFICACAO.map((seg) => (
@@ -781,11 +782,11 @@ export const LicenseManagement: React.FC = () => {
                                                 </option>
                                             ))
                                         ) : (
-                                            <>
-                                                <option value="trimestral">Trimestral</option>
-                                                <option value="semestral">Semestral</option>
-                                                <option value="anual">Anual</option>
-                                            </>
+                                            planosAssinaturaForSegmento(createSegmento).map((plano) => (
+                                                <option key={plano} value={plano}>
+                                                    {PLANO_ASSINATURA_LABELS[plano]}
+                                                </option>
+                                            ))
                                         )}
                                     </select>
                                 </div>
@@ -934,9 +935,20 @@ export const LicenseManagement: React.FC = () => {
                                 onChange={(e) => setApprovalPlano(e.target.value as PlanoLicenca)}
                                 className="w-full px-4 py-3 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                             >
-                                <option value="trimestral">Trimestral</option>
-                                <option value="semestral">Semestral</option>
-                                <option value="anual">Anual</option>
+                                {planosAssinaturaForSegmento(
+                                    segmentoPrecificacaoFromConfig(
+                                        (escolas.find(
+                                            (e) =>
+                                                e.id === approvingTransaction.escola_id ||
+                                                e.id === approvingTransaction.instituicao_id,
+                                        ) as { configuracoes?: Record<string, unknown> } | undefined)
+                                            ?.configuracoes,
+                                    ),
+                                ).map((plano) => (
+                                    <option key={plano} value={plano}>
+                                        {PLANO_ASSINATURA_LABELS[plano]}
+                                    </option>
+                                ))}
                             </select>
                         </div>
 

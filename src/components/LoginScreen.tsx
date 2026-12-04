@@ -187,7 +187,13 @@ export const LoginScreen: React.FC = () => {
     const [showSchoolStatusModal, setShowSchoolStatusModal] = useState(false)
     const [schoolStatusType, setSchoolStatusType] = useState<'blocked' | 'inactive' | 'deleted'>('deleted')
     const [schoolStatusReason, setSchoolStatusReason] = useState<string | undefined>(undefined)
-    const [schoolInfo, setSchoolInfo] = useState<{ nome?: string; codigo?: string }>({})
+    const [schoolInfo, setSchoolInfo] = useState<{
+        nome?: string
+        codigo?: string
+        id?: string
+        tipoInstituicao?: 'ESCOLA' | 'DIRECAO_MUNICIPAL' | 'DIRECAO_PROVINCIAL'
+        canActivate?: boolean
+    }>({})
     const [entityType, setEntityType] = useState<'escola' | 'direcao_municipal' | 'direcao_provincial'>('escola')
     // Suggestion modal state
     const [showOfflineInfoModal, setShowOfflineInfoModal] = useState(false)
@@ -333,14 +339,26 @@ export const LoginScreen: React.FC = () => {
                             await supabase.auth.signOut()
                             setSchoolStatusType('blocked')
                             setSchoolStatusReason(escola.bloqueado_motivo || undefined)
-                            setSchoolInfo({ nome: escola.nome, codigo: escola.codigo_escola })
+                            setSchoolInfo({
+                                nome: escola.nome,
+                                codigo: escola.codigo_escola,
+                                id: escola.id,
+                                tipoInstituicao: 'ESCOLA',
+                                canActivate: false,
+                            })
                             setShowSchoolStatusModal(true)
                             return
                         }
                         if (!escola.ativo) {
                             await supabase.auth.signOut()
                             setSchoolStatusType('inactive')
-                            setSchoolInfo({ nome: escola.nome, codigo: escola.codigo_escola })
+                            setSchoolInfo({
+                                nome: escola.nome,
+                                codigo: escola.codigo_escola,
+                                id: escola.id,
+                                tipoInstituicao: 'ESCOLA',
+                                canActivate: false,
+                            })
                             setShowSchoolStatusModal(true)
                             return
                         }
@@ -371,14 +389,26 @@ export const LoginScreen: React.FC = () => {
                             await supabase.auth.signOut()
                             setSchoolStatusType('blocked')
                             setSchoolStatusReason(escola.bloqueado_motivo || undefined)
-                            setSchoolInfo({ nome: escola.nome, codigo: escola.codigo_escola })
+                            setSchoolInfo({
+                                nome: escola.nome,
+                                codigo: escola.codigo_escola,
+                                id: escola.id,
+                                tipoInstituicao: 'ESCOLA',
+                                canActivate: false,
+                            })
                             setShowSchoolStatusModal(true)
                             return
                         }
                         if (!escola.ativo) {
                             await supabase.auth.signOut()
                             setSchoolStatusType('inactive')
-                            setSchoolInfo({ nome: escola.nome, codigo: escola.codigo_escola })
+                            setSchoolInfo({
+                                nome: escola.nome,
+                                codigo: escola.codigo_escola,
+                                id: escola.id,
+                                tipoInstituicao: 'ESCOLA',
+                                canActivate: false,
+                            })
                             setShowSchoolStatusModal(true)
                             return
                         }
@@ -588,17 +618,44 @@ export const LoginScreen: React.FC = () => {
                 // Check if escola is blocked or inactive
                 if (escola) {
                     if (escola.bloqueado) {
+                        const motivo = String(escola.bloqueado_motivo || '').toLowerCase()
+                        const isLicenseBlock =
+                            motivo.includes('licen') ||
+                            motivo.includes('expirad') ||
+                            motivo.includes('assinatura') ||
+                            motivo.includes('pagamento')
+                        // Owner license blocks: keep session — AuthContext opens activation modal
+                        if (
+                            isLicenseBlock &&
+                            (profileData.tipo_perfil === 'ESCOLA' ||
+                                profileData.tipo_perfil === 'DIRECAO_MUNICIPAL' ||
+                                profileData.tipo_perfil === 'DIRECAO_PROVINCIAL')
+                        ) {
+                            return
+                        }
                         await supabase.auth.signOut()
                         setSchoolStatusType('blocked')
                         setSchoolStatusReason(escola.bloqueado_motivo || undefined)
-                        setSchoolInfo({ nome: escola.nome, codigo: escola.codigo_escola })
+                        setSchoolInfo({
+                            nome: escola.nome,
+                            codigo: escola.codigo_escola,
+                            id: escola.id,
+                            tipoInstituicao: 'ESCOLA',
+                            canActivate: false,
+                        })
                         setShowSchoolStatusModal(true)
                         return
                     }
                     if (!escola.ativo) {
                         await supabase.auth.signOut()
                         setSchoolStatusType('inactive')
-                        setSchoolInfo({ nome: escola.nome, codigo: escola.codigo_escola })
+                        setSchoolInfo({
+                            nome: escola.nome,
+                            codigo: escola.codigo_escola,
+                            id: escola.id,
+                            tipoInstituicao: 'ESCOLA',
+                            canActivate: false,
+                        })
                         setShowSchoolStatusModal(true)
                         return
                     }
@@ -1301,6 +1358,9 @@ export const LoginScreen: React.FC = () => {
                     escolaNome={schoolInfo.nome}
                     escolaCodigo={schoolInfo.codigo}
                     entityType={entityType}
+                    instituicaoId={schoolInfo.id}
+                    tipoInstituicao={schoolInfo.tipoInstituicao}
+                    canActivateSubscription={schoolInfo.canActivate === true}
                     onClose={() => {
                         setShowSchoolStatusModal(false)
                         setSchoolStatusReason(undefined)

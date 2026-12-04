@@ -106,25 +106,98 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         reason?: string
         type: 'blocked' | 'inactive' | 'deleted'
         entityType?: 'escola' | 'direcao_municipal' | 'direcao_provincial'
+        instituicaoId?: string
+        instituicaoNome?: string
+        instituicaoCodigo?: string
+        tipoInstituicao?: TipoInstituicaoAssinatura
+        canActivateSubscription?: boolean
+        deferSignOut?: boolean
     }>({ type: 'blocked', entityType: 'escola' })
 
     // Flag to prevent race conditions between getSession and onAuthStateChange
     // Using useRef instead of useState for synchronous check
     const isLoadingProfileRef = useRef(false)
+    /** While license activation modal is open, keep JWT but skip profile reload loops. */
+    const licenseActivationPendingRef = useRef(false)
+
+    const resetAuthUiState = () => {
+        setUser(null)
+        setIsEscola(false)
+        setIsProfessor(false)
+        setIsAluno(false)
+        setIsEncarregado(false)
+        setIsSecretario(false)
+        setIsDirecaoMunicipal(false)
+        setIsDirecaoProvincial(false)
+        setIsFuncionarioProvincial(false)
+        setIsFuncionarioMunicipal(false)
+        setEscolaProfile(null)
+        setProfessorProfile(null)
+        setAlunoProfile(null)
+        setEncarregadoProfile(null)
+        setSecretarioProfile(null)
+        setDirecaoMunicipalProfile(null)
+        setDirecaoProvincialProfile(null)
+        setPessoalDirecaoProvincialProfile(null)
+        setPessoalDirecaoMunicipalProfile(null)
+    }
 
     const finishBlocked = async (
         reason: string | undefined,
         type: 'blocked' | 'inactive' | 'deleted',
         entityType?: 'escola' | 'direcao_municipal' | 'direcao_provincial',
+        extras?: {
+            instituicaoId?: string
+            instituicaoNome?: string
+            instituicaoCodigo?: string
+            tipoInstituicao?: TipoInstituicaoAssinatura
+            canActivateSubscription?: boolean
+            deferSignOut?: boolean
+        },
     ) => {
-        setBlockedModalData({ reason, type, entityType })
+        const deferSignOut = extras?.deferSignOut === true
+        setBlockedModalData({
+            reason,
+            type,
+            entityType,
+            instituicaoId: extras?.instituicaoId,
+            instituicaoNome: extras?.instituicaoNome,
+            instituicaoCodigo: extras?.instituicaoCodigo,
+            tipoInstituicao: extras?.tipoInstituicao,
+            canActivateSubscription: extras?.canActivateSubscription === true,
+            deferSignOut,
+        })
         setShowBlockedModal(true)
+
+        if (deferSignOut) {
+            // Keep JWT so payment / manual subscription APIs work; hide app UI.
+            licenseActivationPendingRef.current = true
+            clearAuthProfileCache()
+            resetAuthUiState()
+            isLoadingProfileRef.current = false
+            setLoading(false)
+            return
+        }
+
+        licenseActivationPendingRef.current = false
         clearAuthProfileCache()
         void clearOfflineSession()
         await supabase.auth.signOut()
-        setUser(null)
+        resetAuthUiState()
         isLoadingProfileRef.current = false
         setLoading(false)
+    }
+
+    const handleCloseBlockedModal = async () => {
+        const shouldSignOut = blockedModalData.deferSignOut === true
+        setShowBlockedModal(false)
+        licenseActivationPendingRef.current = false
+        if (shouldSignOut) {
+            clearAuthProfileCache()
+            void clearOfflineSession()
+            await supabase.auth.signOut()
+            resetAuthUiState()
+        }
     }
 
     /** Defense-in-depth: block login when institution has no valid license (even before cron sets `bloqueado`). */
@@ -136,8 +209,92 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         const reason = await getInstitutionLicenseBlockReason(tipo, instituicaoId)
         if (!reason) return false
         console.error('🚫 AuthContext: Institution without valid license:', tipo, instituicaoId, reason)
-        await finishBlocked(reason, 'blocked', entityType)
+
+        let instituicaoNome: string | undefined
+        let instituicaoCodigo: string | undefined
+        let canActivateSubscription = false
+
+        try {
+            const { data: authData } = await supabase.auth.getUser()
+            const uid = authData.user?.id
+
+            const { data: profileRow } = uid
+                ? await supabase
+                      .from('user_profiles')
+                      .select('tipo_perfil, escola_id')
+                      .eq('user_id', uid)
+                      .maybeSingle()
+                : { data: null }
+
+            if (tipo === 'ESCOLA') {
+                const { data } = await supabase
+                    .from('escolas')
+                    .select('nome, codigo_escola, user_id')
+                    .eq('id', instituicaoId)
+                    .maybeSingle()
+                instituicaoNome = data?.nome
+                instituicaoCodigo = data?.codigo_escola
+                canActivateSubscription = Boolean(
+                    uid &&
+                        (data?.user_id === uid ||
+                            (profileRow?.tipo_perfil === 'ESCOLA' &&
+                                profileRow?.escola_id === instituicaoId)),
+                )
+            } else if (tipo === 'DIRECAO_MUNICIPAL') {
+                const { data } = await supabase
+                    .from('direcoes_municipais')
+                    .select('nome, municipio, user_id')
+                    .eq('id', instituicaoId)
+                    .maybeSingle()
+                instituicaoNome = data?.nome
+                instituicaoCodigo = data?.municipio
+                    ? `DM-${String(data.municipio).slice(0, 8).toUpperCase()}`
+                    : undefined
+                canActivateSubscription = Boolean(
+                    uid &&
+                        (data?.user_id === uid ||
+                            profileRow?.tipo_perfil === 'DIRECAO_MUNICIPAL'),
+                )
+            } else {
+                const { data } = await supabase
+                    .from('direcoes_provinciais')
+                    .select('nome, provincia, user_id')
+                    .eq('id', instituicaoId)
+                    .maybeSingle()
+                instituicaoNome = data?.nome
+                instituicaoCodigo = data?.provincia
+                    ? `DP-${String(data.provincia).slice(0, 8).toUpperCase()}`
+                    : undefined
+                canActivateSubscription = Boolean(
+                    uid &&
+                        (data?.user_id === uid ||
+                            profileRow?.tipo_perfil === 'DIRECAO_PROVINCIAL'),
+                )
+            }
+        } catch (err) {
+            console.warn('AuthContext: failed to resolve institution meta for license modal', err)
+        }
+
+        await finishBlocked(reason, 'blocked', entityType, {
+            instituicaoId,
+            instituicaoNome,
+            instituicaoCodigo,
+            tipoInstituicao: tipo,
+            canActivateSubscription,
+            deferSignOut: true,
+        })
         return true
+    }
+
+    /** If blocked due to missing/expired license, open activation modal; otherwise admin block. */
+    const finishBlockedPreferLicense = async (
+        tipo: TipoInstituicaoAssinatura,
+        instituicaoId: string,
+        entityType: 'escola' | 'direcao_municipal' | 'direcao_provincial',
+        bloqueadoMotivo?: string,
+    ): Promise<void> => {
+        if (await denyIfLicenseInvalid(tipo, instituicaoId, entityType)) return
+        await finishBlocked(bloqueadoMotivo || undefined, 'blocked', entityType)
     }
 
     const tryApplyAuthBootstrap = async (authUser: User): Promise<boolean> => {
@@ -224,7 +381,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 return true
             }
             if (escola.bloqueado) {
-                await finishBlocked(escola.bloqueado_motivo || undefined, 'blocked')
+                await finishBlockedPreferLicense('ESCOLA', escola.id, 'escola', escola.bloqueado_motivo)
                 return true
             }
             if (!escola.ativo) {
@@ -499,6 +656,10 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     }
 
     const loadUserProfile = async (authUser: User) => {
+        if (licenseActivationPendingRef.current) {
+            console.log('⏳ AuthContext: License activation modal open — skipping profile reload')
+            return
+        }
         // Prevent multiple simultaneous calls (synchronous check)
         if (isLoadingProfileRef.current) {
             console.log('⏳ AuthContext: Profile already loading, skipping duplicate call')
@@ -1049,30 +1210,14 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
             // Check if escola is blocked
             if (escola.bloqueado) {
                 console.error('🚫 AuthContext: Escola is blocked:', escola.bloqueado_motivo)
-                setBlockedModalData({
-                    reason: escola.bloqueado_motivo || undefined,
-                    type: 'blocked'
-                })
-                setShowBlockedModal(true)
-                await supabase.auth.signOut()
-                setUser(null)
-                isLoadingProfileRef.current = false
-                setLoading(false)
+                await finishBlockedPreferLicense('ESCOLA', escola.id, 'escola', escola.bloqueado_motivo)
                 return
             }
 
             // Check if escola is inactive
             if (!escola.ativo) {
                 console.warn('⚠️ AuthContext: Escola is inactive')
-                setBlockedModalData({
-                    reason: undefined,
-                    type: 'inactive'
-                })
-                setShowBlockedModal(true)
-                await supabase.auth.signOut()
-                setUser(null)
-                isLoadingProfileRef.current = false
-                setLoading(false)
+                await finishBlocked(undefined, 'inactive', 'escola')
                 return
             }
 
@@ -2258,6 +2403,10 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
                 // Keep callback sync — defer async work (Supabase guidance)
                 if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+                    if (licenseActivationPendingRef.current) {
+                        console.log('⏳ AuthContext: Skipping auth event while license activation modal is open')
+                        return
+                    }
                     if (session?.user) {
                         isLoadingProfileRef.current = false
                         void loadUserProfile(session.user)
@@ -2321,7 +2470,14 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                     reason={blockedModalData.reason}
                     type={blockedModalData.type}
                     entityType={blockedModalData.entityType}
-                    onClose={() => setShowBlockedModal(false)}
+                    escolaNome={blockedModalData.instituicaoNome}
+                    escolaCodigo={blockedModalData.instituicaoCodigo}
+                    instituicaoId={blockedModalData.instituicaoId}
+                    tipoInstituicao={blockedModalData.tipoInstituicao}
+                    canActivateSubscription={blockedModalData.canActivateSubscription}
+                    onClose={() => {
+                        void handleCloseBlockedModal()
+                    }}
                 />
             )}
         </>

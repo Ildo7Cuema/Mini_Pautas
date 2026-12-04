@@ -19,6 +19,14 @@ import type {
 
 export const PLANOS_ASSINATURA: PlanoLicenca[] = ['trimestral', 'semestral', 'anual']
 
+/** Planos comerciais por segmento académico. */
+export const PLANOS_POR_SEGMENTO: Record<SegmentoPrecificacaoLicenca, PlanoLicenca[]> = {
+    /** Ensino geral (MED): trimestral, semestral e anual */
+    MED: ['trimestral', 'semestral', 'anual'],
+    /** IES + Formação Profissional: apenas semestral e anual */
+    SUPERIOR_FP: ['semestral', 'anual'],
+}
+
 export const PLANO_ASSINATURA_LABELS: Record<PlanoLicenca, string> = {
     trimestral: 'Trimestral',
     semestral: 'Semestral',
@@ -49,6 +57,21 @@ export function normalizeSegmentoPrecificacao(
     value?: string | null
 ): SegmentoPrecificacaoLicenca {
     return value === 'SUPERIOR_FP' ? 'SUPERIOR_FP' : 'MED'
+}
+
+/** Planos disponíveis para um segmento (MED = 3; Superior/FP = semestral + anual). */
+export function planosAssinaturaForSegmento(
+    segmento?: SegmentoPrecificacaoLicenca | string | null
+): PlanoLicenca[] {
+    const seg = normalizeSegmentoPrecificacao(segmento)
+    return PLANOS_POR_SEGMENTO[seg] || PLANOS_POR_SEGMENTO.MED
+}
+
+export function isPlanoAllowedForSegmento(
+    plano: PlanoLicenca | string,
+    segmento?: SegmentoPrecificacaoLicenca | string | null
+): boolean {
+    return planosAssinaturaForSegmento(segmento).includes(plano as PlanoLicenca)
 }
 
 /** Motivo aplicado quando a licença passou de data_fim */
@@ -483,10 +506,16 @@ export async function fetchPrices(
                 (row as PrecoLicenca).segmento
             ),
         })) as PrecoLicenca[]
+
+        // Respeitar catálogo comercial: Superior/FP sem trimestral
+        const filtered = prices.filter((p) =>
+            isPlanoAllowedForSegmento(p.plano, p.segmento)
+        )
+
         // Ordenação estável: segmento → trimestral → semestral → anual
         const order: Record<string, number> = { trimestral: 0, semestral: 1, anual: 2 }
         const segOrder: Record<string, number> = { MED: 0, SUPERIOR_FP: 1 }
-        return [...prices].sort((a, b) => {
+        return [...filtered].sort((a, b) => {
             const seg =
                 (segOrder[normalizeSegmentoPrecificacao(a.segmento)] ?? 0) -
                 (segOrder[normalizeSegmentoPrecificacao(b.segmento)] ?? 0)
@@ -601,8 +630,9 @@ export async function resolvePricesForInstitution(
     const globals = globalsSeg.length > 0 ? globalsSeg : globalsMed
 
     const byPlano = new Map(overrides.filter(o => o.ativo).map(o => [o.plano, o]))
+    const planosSegmento = planosAssinaturaForSegmento(segmento)
 
-    return PLANOS_ASSINATURA.map(plano => {
+    return planosSegmento.map(plano => {
         const global = globals.find(g => g.plano === plano)
         const custom = byPlano.get(plano)
         if (custom) {
@@ -693,6 +723,11 @@ export async function resolvePlanValor(
     plano: PlanoLicenca
 ): Promise<number | null> {
     try {
+        const segmento = await resolveSegmentoPrecificacaoForInstitution(tipo, instituicaoId)
+        if (!isPlanoAllowedForSegmento(plano, segmento)) {
+            return null
+        }
+
         const { data, error } = await supabase.rpc('resolver_preco_licenca', {
             p_tipo_instituicao: tipo,
             p_instituicao_id: instituicaoId,

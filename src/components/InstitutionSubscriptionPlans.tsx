@@ -9,6 +9,7 @@ import {
     fetchPrices,
     PLANO_ASSINATURA_LABELS,
     PLANOS_ASSINATURA,
+    planosAssinaturaForSegmento,
     resolvePricesForInstitution,
     TIPO_INSTITUICAO_LABELS,
     upsertInstitutionPrice,
@@ -193,7 +194,10 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
 
     const ensurePlanCards = (): PlanoAssinaturaResolvido[] => {
         if (plans.length > 0) return plans
-        return PLANOS_ASSINATURA.map(plano => ({
+        // MED / direções: 3 planos; IES/CFP resolvem via resolvePricesForInstitution
+        const planosFallback =
+            tipo === 'ESCOLA' ? PLANOS_ASSINATURA : planosAssinaturaForSegmento('MED')
+        return planosFallback.map(plano => ({
             plano,
             valor: globalFallback[plano] || 0,
             desconto_percentual: 0,
@@ -208,7 +212,8 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
                 Assinaturas por Instituição
             </h2>
             <p className="text-sm text-neutral-500 mb-3">
-                Configure Trimestral, Semestral e Anual para cada escola ou direção. Sem preço próprio, usa o plano global.
+                MED: Trimestral, Semestral e Anual. Ensino Superior / Formação Profissional: apenas Semestral e Anual.
+                Sem preço próprio, usa o catálogo global do segmento.
             </p>
 
             <div className="bg-white rounded-2xl border border-neutral-100 p-4 space-y-4 shadow-sm">
