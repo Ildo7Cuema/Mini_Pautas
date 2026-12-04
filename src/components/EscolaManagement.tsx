@@ -8,6 +8,7 @@
 
 import React, { useEffect, useState } from 'react'
 import { fetchAllEscolas, activateEscola, deactivateEscola, blockEscola, unblockEscola, deleteEscola, fetchEscolaBackups, restoreEscola } from '../utils/superadmin'
+import { runExpirationCheck } from '../utils/license'
 import type { Escola, EscolaBackup } from '../types'
 
 interface EscolaManagementProps {
@@ -59,6 +60,13 @@ export const EscolaManagement: React.FC<EscolaManagementProps> = ({ initialFilte
         try {
             setLoading(true)
             setError(null)
+
+            // Aplica bloqueio automático de assinaturas expiradas/ausentes antes de listar
+            try {
+                await runExpirationCheck()
+            } catch (syncErr) {
+                console.warn('Sincronização de licenças expiradas falhou (a lista continua):', syncErr)
+            }
 
             const filters: any = {}
             if (filterStatus === 'active') {

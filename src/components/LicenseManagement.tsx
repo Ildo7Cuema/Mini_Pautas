@@ -20,6 +20,8 @@ import {
     rejectManualSubscription,
     PLANO_ASSINATURA_LABELS,
     resolvePricesForInstitution,
+    runExpirationCheck,
+    effectiveLicenseEstado,
 } from '../utils/license'
 import { fetchAllEscolas } from '../utils/superadmin'
 import { PriceEditModal } from './PriceEditModal'
@@ -77,6 +79,13 @@ export const LicenseManagement: React.FC = () => {
         try {
             setLoading(true)
             setError(null)
+
+            // Sincroniza bloqueios (expiradas / sem licença) antes de listar
+            try {
+                await runExpirationCheck()
+            } catch (syncErr) {
+                console.warn('Sincronização de licenças expiradas falhou (a lista continua):', syncErr)
+            }
 
             const filters: Record<string, string> = {}
             if (filterStatus !== 'all') filters.estado = filterStatus
@@ -502,6 +511,7 @@ export const LicenseManagement: React.FC = () => {
                         {filteredLicenses.map((license, index) => {
                             const escola = (license as any).escolas
                             const displayNome = license.instituicao_nome || escola?.nome || 'N/A'
+                            const estadoEfectivo = effectiveLicenseEstado(license)
                             return (
                                 <div
                                     key={license.id}
@@ -518,7 +528,7 @@ export const LicenseManagement: React.FC = () => {
                                             )}
                                             <p className="text-xs text-neutral-500 font-mono">{escola?.codigo_escola}</p>
                                         </div>
-                                        <EstadoBadge estado={license.estado} />
+                                        <EstadoBadge estado={estadoEfectivo} />
                                     </div>
                                     <div className="grid grid-cols-2 gap-2 text-sm mb-3">
                                         <div className="bg-neutral-50 rounded-lg p-2">
@@ -535,7 +545,7 @@ export const LicenseManagement: React.FC = () => {
                                         <p className="font-medium text-sm">{formatDate(license.data_inicio)} → {formatDate(license.data_fim)}</p>
                                     </div>
                                     <div className="flex gap-2 pt-3 border-t border-neutral-100">
-                                        {license.estado === 'ativa' ? (
+                                        {estadoEfectivo === 'ativa' ? (
                                             <button
                                                 onClick={() => {
                                                     setSuspendingLicense(license)
@@ -545,7 +555,7 @@ export const LicenseManagement: React.FC = () => {
                                             >
                                                 Suspender
                                             </button>
-                                        ) : license.estado === 'suspensa' ? (
+                                        ) : estadoEfectivo === 'suspensa' ? (
                                             <button
                                                 onClick={() => handleReactivate(license)}
                                                 className="flex-1 py-2.5 text-sm text-green-600 bg-green-50 rounded-xl font-medium touch-feedback"
@@ -591,6 +601,7 @@ export const LicenseManagement: React.FC = () => {
                                     {filteredLicenses.map((license) => {
                                         const escola = (license as any).escolas
                                         const displayNomeDt = license.instituicao_nome || escola?.nome || 'N/A'
+                                        const estadoEfectivo = effectiveLicenseEstado(license)
                                         return (
                                             <tr key={license.id} className="hover:bg-neutral-50 transition-colors">
                                                 <td className="text-left">
@@ -612,10 +623,10 @@ export const LicenseManagement: React.FC = () => {
                                                     {formatCurrency(license.valor)}
                                                 </td>
                                                 <td className="text-center">
-                                                    <EstadoBadge estado={license.estado} />
+                                                    <EstadoBadge estado={estadoEfectivo} />
                                                 </td>
                                                 <td className="text-right">
-                                                    {license.estado === 'ativa' ? (
+                                                    {estadoEfectivo === 'ativa' ? (
                                                         <button
                                                             onClick={() => {
                                                                 setSuspendingLicense(license)
@@ -625,7 +636,7 @@ export const LicenseManagement: React.FC = () => {
                                                         >
                                                             Suspender
                                                         </button>
-                                                    ) : license.estado === 'suspensa' ? (
+                                                    ) : estadoEfectivo === 'suspensa' ? (
                                                         <button
                                                             onClick={() => handleReactivate(license)}
                                                             className="px-3 py-1.5 text-sm text-green-600 hover:bg-green-50 rounded-lg font-medium transition-colors"

@@ -34,7 +34,7 @@ describe('deriveConnectivityStatus', () => {
         ).toBe('OFFLINE')
     })
 
-    it('returns OFFLINE when browser online but server unreachable', () => {
+    it('stays online (PENDING) when browser has internet but server probe fails', () => {
         expect(
             deriveConnectivityStatus({
                 browserOnline: true,
@@ -43,7 +43,19 @@ describe('deriveConnectivityStatus', () => {
                 pendingCount: 2,
                 failedCount: 0,
             }),
-        ).toBe('OFFLINE')
+        ).toBe('PENDING')
+    })
+
+    it('returns SYNCED when browser online even if server unreachable and queue empty', () => {
+        expect(
+            deriveConnectivityStatus({
+                browserOnline: true,
+                serverReachable: false,
+                isSyncing: false,
+                pendingCount: 0,
+                failedCount: 0,
+            }),
+        ).toBe('SYNCED')
     })
 
     it('returns SYNCING while a sync is in progress', () => {

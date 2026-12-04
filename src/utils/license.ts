@@ -29,6 +29,14 @@ export const TIPO_INSTITUICAO_LABELS: Record<TipoInstituicaoAssinatura, string> 
     DIRECAO_PROVINCIAL: 'Direção Provincial',
 }
 
+/** Motivo aplicado quando a licença passou de data_fim */
+export const MOTIVO_LICENCA_EXPIRADA =
+    'Licença expirada - Efectue o pagamento para reactivar o acesso'
+
+/** Motivo aplicado quando a instituição nunca teve licença válida */
+export const MOTIVO_SEM_LICENCA =
+    'Sem licença activa - Adquira uma assinatura para activar o acesso'
+
 /**
  * License Management Utility Functions
  * Provides API functions for license and payment operations
@@ -37,6 +45,45 @@ export const TIPO_INSTITUICAO_LABELS: Record<TipoInstituicaoAssinatura, string> 
 // ============================================
 // LICENSE STATUS & QUERIES
 // ============================================
+
+/**
+ * Returns a block reason when the institution has no valid license; null if access is allowed.
+ * On RPC infrastructure failure, fails open (returns null) to avoid locking all users out.
+ */
+export async function getInstitutionLicenseBlockReason(
+    tipo: TipoInstituicaoAssinatura,
+    instituicaoId: string
+): Promise<string | null> {
+    if (!instituicaoId) return MOTIVO_SEM_LICENCA
+
+    try {
+        const { data, error } = await supabase.rpc('instituicao_tem_licenca_valida', {
+            p_tipo: tipo,
+            p_instituicao_id: instituicaoId,
+        })
+
+        if (error) {
+            console.error('Error checking instituicao_tem_licenca_valida:', error)
+            return null
+        }
+
+        if (data === true) return null
+
+        const { data: expired } = await supabase
+            .from('licencas')
+            .select('id')
+            .eq('tipo_instituicao', tipo)
+            .eq('instituicao_id', instituicaoId)
+            .eq('estado', 'expirada')
+            .limit(1)
+            .maybeSingle()
+
+        return expired ? MOTIVO_LICENCA_EXPIRADA : MOTIVO_SEM_LICENCA
+    } catch (error) {
+        console.error('Error resolving license block reason:', error)
+        return null
+    }
+}
 
 /**
  * Check license status for a school.
@@ -674,16 +721,38 @@ export async function fetchLicenseStats(): Promise<LicenseStats> {
 }
 
 /**
- * Run expired license check (triggers blocking)
+ * Run expired license check (triggers blocking).
+ * Prefers SuperAdmin-only RPC; falls back to the public verificar function.
+ * Returns number of affected rows when available; does not throw on soft failure.
  */
-export async function runExpirationCheck(): Promise<void> {
+export async function runExpirationCheck(): Promise<number> {
     try {
-        const { error } = await supabase.rpc('verificar_licencas_expiradas')
-        if (error) throw error
+        const { data, error } = await supabase.rpc('sync_licencas_expiradas_admin')
+        if (error) {
+            // Fallback while migration is not yet applied
+            const fallback = await supabase.rpc('verificar_licencas_expiradas')
+            if (fallback.error) throw fallback.error
+            return Array.isArray(fallback.data) ? fallback.data.length : 0
+        }
+        return Array.isArray(data) ? data.length : 0
     } catch (error) {
         console.error('Error running expiration check:', error)
         throw error
     }
+}
+
+/** Effective license state for UI: treat past data_fim as expirada even before cron flips the row. */
+export function effectiveLicenseEstado(license: {
+    estado?: string | null
+    data_fim?: string | null
+}): string {
+    const estado = license.estado || 'cancelada'
+    if (estado !== 'ativa' || !license.data_fim) return estado
+    const fim = new Date(license.data_fim)
+    const hoje = new Date()
+    hoje.setHours(0, 0, 0, 0)
+    fim.setHours(0, 0, 0, 0)
+    return fim.getTime() < hoje.getTime() ? 'expirada' : estado
 }
 
 // ============================================

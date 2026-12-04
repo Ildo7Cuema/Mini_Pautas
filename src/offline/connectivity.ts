@@ -16,9 +16,13 @@ type Listener = (result: ProbeResult) => void
 const DEFAULT_PROBE_INTERVAL_MS = 30_000
 const PROBE_TIMEOUT_MS = 8_000
 
+const initialBrowserOnline = typeof navigator !== 'undefined' ? navigator.onLine : true
+
 let lastResult: ProbeResult = {
-    browserOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
-    serverReachable: false,
+    browserOnline: initialBrowserOnline,
+    // Assume reachable while the first probe runs so the UI does not flash "Offline"
+    // when the device clearly has a network connection.
+    serverReachable: initialBrowserOnline,
     checkedAt: 0,
 }
 
@@ -71,6 +75,20 @@ export function isNetworkError(err: unknown): boolean {
  * Real reachability check against Supabase.
  * Prefer REST via supabase-js (CORS-safe). Fallback to Auth health URL.
  */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+        return await Promise.race([
+            promise,
+            new Promise<T>((_, reject) => {
+                timer = setTimeout(() => reject(new Error('timeout')), ms)
+            }),
+        ])
+    } finally {
+        if (timer) clearTimeout(timer)
+    }
+}
+
 export async function probeSupabaseReachability(): Promise<boolean> {
     const baseUrl = import.meta.env.VITE_SUPABASE_URL
     const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -78,7 +96,10 @@ export async function probeSupabaseReachability(): Promise<boolean> {
 
     // 1) supabase-js query — works with project CORS; RLS errors still prove reachability
     try {
-        const { error } = await supabase.from('escolas').select('id').limit(1)
+        const { error } = await withTimeout(
+            supabase.from('escolas').select('id').limit(1),
+            PROBE_TIMEOUT_MS,
+        )
         if (error && isNetworkFailureMessage(error.message)) {
             // fall through to raw fetch
         } else {
@@ -86,27 +107,38 @@ export async function probeSupabaseReachability(): Promise<boolean> {
         }
     } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
-        if (!isNetworkFailureMessage(msg)) {
+        if (!isNetworkFailureMessage(msg) && !/timeout/i.test(msg)) {
             // Unexpected non-network error from client still means we talked to something
             return true
         }
     }
 
-    // 2) Raw REST HEAD/GET fallback
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
+    // 2) Raw REST HEAD fallback
     try {
-        const res = await fetch(`${baseUrl}/rest/v1/`, {
-            method: 'HEAD',
-            signal: controller.signal,
-            cache: 'no-store',
-            headers: {
-                apikey: anonKey,
-                Authorization: `Bearer ${anonKey}`,
-            },
-        })
-        return res.status > 0
+        const controller = new AbortController()
+        const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
+        try {
+            const res = await fetch(`${baseUrl}/rest/v1/`, {
+                method: 'HEAD',
+                signal: controller.signal,
+                cache: 'no-store',
+                headers: {
+                    apikey: anonKey,
+                    Authorization: `Bearer ${anonKey}`,
+                },
+            })
+            if (res.status > 0) return true
+        } finally {
+            clearTimeout(timeout)
+        }
     } catch {
+        // continue to auth health
+    }
+
+    // 3) Auth health — separate AbortController (previous may already be aborted)
+    try {
+        const controller = new AbortController()
+        const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
         try {
             const res = await fetch(`${baseUrl}/auth/v1/health`, {
                 method: 'GET',
@@ -115,11 +147,11 @@ export async function probeSupabaseReachability(): Promise<boolean> {
                 headers: { apikey: anonKey },
             })
             return res.status > 0
-        } catch {
-            return false
+        } finally {
+            clearTimeout(timeout)
         }
-    } finally {
-        clearTimeout(timeout)
+    } catch {
+        return false
     }
 }
 

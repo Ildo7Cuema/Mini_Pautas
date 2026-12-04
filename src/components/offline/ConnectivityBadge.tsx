@@ -53,9 +53,9 @@ export function ConnectivityBadge() {
     if (!offline?.syncState) return null
 
     const status = offline.syncState.status
-    // When fully online with nothing pending, show ONLINE rather than SYNCED for clarity
+    // "Online" when the device has network and sync is idle — do not require API probe success
     const displayStatus: ConnectivityStatus =
-        status === 'SYNCED' && offline.syncState.serverReachable ? 'ONLINE' : status
+        status === 'SYNCED' && offline.syncState.browserOnline ? 'ONLINE' : status
     const ui = STATUS_UI[displayStatus]
     const pending = offline.syncState.pendingCount
     const conflicts = offline.syncState.conflictCount ?? 0
@@ -94,7 +94,8 @@ export function ConnectivityBadge() {
 
 export function OfflineBanner() {
     const offline = useOfflineOptional()
-    if (!offline?.isOffline) return null
+    // Banner only when the device truly has no internet — not on API probe failures
+    if (!offline?.isDeviceOffline) return null
 
     const hasCatalog = (offline.catalogStats?.total ?? 0) > 0
     const pending = offline.syncState?.pendingCount ?? 0

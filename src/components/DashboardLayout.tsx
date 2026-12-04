@@ -27,6 +27,7 @@ import {
 } from '../utils/municipalStaffAccess'
 import { getStaffAreaLabel, getStaffCargoLabel } from '../utils/staffAccess'
 import { ConnectivityBadge, OfflineBanner } from './offline/ConnectivityBadge'
+import { PWAInstallButton } from './PWAInstallButton'
 
 interface SidebarProps {
     children: ReactNode
@@ -1409,6 +1410,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
 
                         {/* Actions */}
                         <div className="flex items-center gap-1.5 relative">
+                            <PWAInstallButton />
                             <ConnectivityBadge />
 
                             <button

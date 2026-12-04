@@ -148,6 +148,12 @@ export function useConnectivity(options?: { escolaId?: string | null }) {
         downloadCatalog,
         refreshHistory,
         escolaId: escolaId || null,
+        /** True only when the browser reports no network (device offline). */
+        isDeviceOffline: !probe.browserOnline,
+        /**
+         * True when local/offline data paths should be preferred
+         * (no browser network OR API unreachable).
+         */
         isOffline: !probe.browserOnline || !probe.serverReachable,
     }
 }

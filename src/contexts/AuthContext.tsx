@@ -12,6 +12,7 @@ import {
     readOfflineAuthSnapshot,
     writeOfflineAuthSnapshot,
 } from '../offline/authOffline'
+import { getInstitutionLicenseBlockReason } from '../utils/license'
 import type {
     AuthUser,
     UserProfile,
@@ -27,7 +28,7 @@ import type {
     Aluno,
     Turma,
     Secretario,
-
+    TipoInstituicaoAssinatura,
     DirecaoMunicipal,
     DirecaoProvincial,
     DirecaoProvincialProfile,
@@ -126,6 +127,19 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         setLoading(false)
     }
 
+    /** Defense-in-depth: block login when institution has no valid license (even before cron sets `bloqueado`). */
+    const denyIfLicenseInvalid = async (
+        tipo: TipoInstituicaoAssinatura,
+        instituicaoId: string,
+        entityType: 'escola' | 'direcao_municipal' | 'direcao_provincial' = 'escola',
+    ): Promise<boolean> => {
+        const reason = await getInstitutionLicenseBlockReason(tipo, instituicaoId)
+        if (!reason) return false
+        console.error('🚫 AuthContext: Institution without valid license:', tipo, instituicaoId, reason)
+        await finishBlocked(reason, 'blocked', entityType)
+        return true
+    }
+
     const tryApplyAuthBootstrap = async (authUser: User): Promise<boolean> => {
         // Opt-in until migration 20261105_perf_auth_bootstrap_and_rls.sql is applied:
         // set VITE_AUTH_BOOTSTRAP=true in .env (or session flag after a successful call).
@@ -217,6 +231,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 await finishBlocked(undefined, 'inactive')
                 return true
             }
+            if (await denyIfLicenseInvalid('ESCOLA', escola.id)) return true
             const escolaProfile: EscolaProfile = { ...escola, user_profile: profile }
             setEscolaProfile(escolaProfile)
             setUser({ id: authUser.id, email: escola.email || '', profile, escola: escolaProfile })
@@ -246,6 +261,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 await finishBlocked(undefined, 'inactive')
                 return true
             }
+            if (await denyIfLicenseInvalid('ESCOLA', escola.id)) return true
             const professorProfile: ProfessorProfile = {
                 ...(professor as Professor),
                 user_profile: profile,
@@ -276,6 +292,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 await finishBlocked(undefined, 'inactive')
                 return true
             }
+            if (escola?.id && (await denyIfLicenseInvalid('ESCOLA', escola.id))) return true
             const secretarioProfile: SecretarioProfile = {
                 ...(secretario as Secretario),
                 user_profile: profile,
@@ -294,10 +311,15 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 await finishBlocked('O seu registo como Direção Municipal foi removido do sistema.', 'deleted', 'direcao_municipal')
                 return true
             }
+            if (direcao.bloqueado) {
+                await finishBlocked(direcao.bloqueado_motivo || undefined, 'blocked', 'direcao_municipal')
+                return true
+            }
             if (!direcao.ativo) {
                 await finishBlocked('O seu registo como Direção Municipal está pendente ou inactivo.', 'inactive', 'direcao_municipal')
                 return true
             }
+            if (await denyIfLicenseInvalid('DIRECAO_MUNICIPAL', direcao.id, 'direcao_municipal')) return true
             const direcaoProfile: DirecaoMunicipalProfile = { ...direcao, user_profile: profile }
             setDirecaoMunicipalProfile(direcaoProfile)
             setUser({ id: authUser.id, email: direcao.email || '', profile, direcaoMunicipal: direcaoProfile })
@@ -312,6 +334,10 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 await finishBlocked('O seu registo como Direção Provincial foi removido do sistema.', 'deleted', 'direcao_provincial')
                 return true
             }
+            if (direcao.bloqueado) {
+                await finishBlocked(direcao.bloqueado_motivo || undefined, 'blocked', 'direcao_provincial')
+                return true
+            }
             if (!direcao.ativo) {
                 await finishBlocked(
                     'O seu registo como Direção Provincial está pendente de aprovação. Será notificado quando o acesso for activado.',
@@ -320,6 +346,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 )
                 return true
             }
+            if (await denyIfLicenseInvalid('DIRECAO_PROVINCIAL', direcao.id, 'direcao_provincial')) return true
             const direcaoProfile: DirecaoProvincialProfile = { ...direcao, user_profile: profile }
             setDirecaoProvincialProfile(direcaoProfile)
             setUser({ id: authUser.id, email: direcao.email || '', profile, direcaoProvincial: direcaoProfile })
@@ -335,14 +362,16 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 await finishBlocked('O seu registo de funcionário provincial foi removido do sistema.', 'deleted', 'direcao_provincial')
                 return true
             }
-            if (!direcao.ativo) {
+            if (direcao.bloqueado || !direcao.ativo) {
                 await finishBlocked(
-                    'A Direção Provincial a que pertence está bloqueada ou inactiva. O acesso do pessoal só é permitido enquanto a Direção Provincial estiver activa.',
+                    direcao.bloqueado_motivo ||
+                        'A Direção Provincial a que pertence está bloqueada ou inactiva. O acesso do pessoal só é permitido enquanto a Direção Provincial estiver activa.',
                     'blocked',
                     'direcao_provincial',
                 )
                 return true
             }
+            if (await denyIfLicenseInvalid('DIRECAO_PROVINCIAL', direcao.id, 'direcao_provincial')) return true
             const pessoalProfile: PessoalDirecaoProvincialProfile = { ...pessoal, user_profile: profile }
             const direcaoProfile: DirecaoProvincialProfile = { ...direcao, user_profile: profile }
             setPessoalDirecaoProvincialProfile(pessoalProfile)
@@ -366,14 +395,16 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 await finishBlocked('O seu registo de funcionário municipal foi removido do sistema.', 'deleted', 'direcao_municipal')
                 return true
             }
-            if (!direcao.ativo) {
+            if (direcao.bloqueado || !direcao.ativo) {
                 await finishBlocked(
-                    'A Direção Municipal a que pertence está bloqueada ou inactiva. O acesso do pessoal só é permitido enquanto a Direção Municipal estiver activa.',
+                    direcao.bloqueado_motivo ||
+                        'A Direção Municipal a que pertence está bloqueada ou inactiva. O acesso do pessoal só é permitido enquanto a Direção Municipal estiver activa.',
                     'blocked',
                     'direcao_municipal',
                 )
                 return true
             }
+            if (await denyIfLicenseInvalid('DIRECAO_MUNICIPAL', direcao.id, 'direcao_municipal')) return true
             const pessoalProfile: PessoalDirecaoMunicipalProfile = { ...pessoal, user_profile: profile }
             const direcaoProfile: DirecaoMunicipalProfile = { ...direcao, user_profile: profile }
             setPessoalDirecaoMunicipalProfile(pessoalProfile)
@@ -410,6 +441,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 await finishBlocked(undefined, 'inactive')
                 return true
             }
+            if (await denyIfLicenseInvalid('ESCOLA', aluno.escola.id)) return true
             const alunoProfile: AlunoProfile = {
                 ...aluno,
                 turma: aluno.turma,
@@ -444,6 +476,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 await finishBlocked(undefined, 'inactive')
                 return true
             }
+            if (await denyIfLicenseInvalid('ESCOLA', escola.id)) return true
             const encarregadoProfile: EncarregadoProfile = {
                 alunos_associados: alunos.map((aluno) => ({
                     ...aluno,
@@ -675,6 +708,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                         return
                     }
 
+                    if (escolaData.id && (await denyIfLicenseInvalid('ESCOLA', escolaData.id))) return
+
                     // Create inline aluno profile with escola
                     const alunoProfile = {
                         ...alunoData,
@@ -762,6 +797,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                         setLoading(false)
                         return
                     }
+
+                    if (escolaData.id && (await denyIfLicenseInvalid('ESCOLA', escolaData.id))) return
 
                     // Create inline encarregado profile with escola
                     const encarregadoProfile: EncarregadoProfile = {
@@ -1038,6 +1075,9 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 setLoading(false)
                 return
             }
+
+            if (await denyIfLicenseInvalid('ESCOLA', escola.id)) return
+
             const escolaProfile: EscolaProfile = {
                 ...escola,
                 user_profile: profile
@@ -1139,6 +1179,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 setLoading(false)
                 return
             }
+
+            if (await denyIfLicenseInvalid('ESCOLA', escola.id)) return
 
             const { data: turmasData, error: turmasError } = await supabase
                 .from('turma_professores')
@@ -1250,6 +1292,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                     setLoading(false)
                     return
                 }
+
+                if (await denyIfLicenseInvalid('ESCOLA', aluno.turma.escola.id)) return
             }
 
             // Build aluno profile
@@ -1357,6 +1401,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                     setLoading(false)
                     return
                 }
+
+                if (await denyIfLicenseInvalid('ESCOLA', escola.id)) return
             }
 
             const encarregadoProfileData: EncarregadoProfile = {
@@ -1467,6 +1513,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 return
             }
 
+            if (await denyIfLicenseInvalid('ESCOLA', secretario.escola.id)) return
+
             // Resolve staff cargo (Director Pedagógico / Administrativo / Técnico)
             // Prefer secretarios.cargo; fallback to funcionarios_escola.subcategoria by email
             let resolvedCargo = (secretario as Secretario).cargo
@@ -1572,6 +1620,12 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
             console.log('✅ AuthContext: Direção municipal data loaded:', direcaoData)
             const direcao = direcaoData as DirecaoMunicipal
 
+            if (direcao.bloqueado) {
+                await finishBlocked(direcao.bloqueado_motivo || undefined, 'blocked', 'direcao_municipal')
+                return
+            }
+            if (await denyIfLicenseInvalid('DIRECAO_MUNICIPAL', direcao.id, 'direcao_municipal')) return
+
             // Count escolas in the municipality
             const { count: escolasCount } = await supabase
                 .from('escolas')
@@ -1664,6 +1718,12 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
             const direcao = direcaoData as DirecaoProvincial
 
+            if (direcao.bloqueado) {
+                await finishBlocked(direcao.bloqueado_motivo || undefined, 'blocked', 'direcao_provincial')
+                return
+            }
+            if (await denyIfLicenseInvalid('DIRECAO_PROVINCIAL', direcao.id, 'direcao_provincial')) return
+
             // For now, we don't have a direct "escolas_count" for province in the profile type
             // but we can add it or just ignore. The types/index.ts definition of DirecaoProvincialProfile
             // extends DirecaoProvincial. Let's check if it has extra fields.
@@ -1735,6 +1795,11 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 if (result.success && result.pessoal && result.direcao) {
                     const pessoal = result.pessoal
                     const direcao = result.direcao
+                    if (direcao.bloqueado) {
+                        await finishBlocked(direcao.bloqueado_motivo || undefined, 'blocked', 'direcao_provincial')
+                        return
+                    }
+                    if (await denyIfLicenseInvalid('DIRECAO_PROVINCIAL', direcao.id, 'direcao_provincial')) return
                     const pessoalProfile: PessoalDirecaoProvincialProfile = {
                         ...pessoal,
                         user_profile: profile,
@@ -1806,15 +1871,13 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 direcao = dpData as DirecaoProvincial | null
             }
 
-            if (direcao && direcao.ativo === false) {
-                setBlockedModalData({
-                    reason: 'A Direção Provincial a que pertence está bloqueada ou inactiva. O acesso do pessoal só é permitido enquanto a Direção Provincial estiver activa.',
-                    type: 'blocked',
-                    entityType: 'direcao_provincial',
-                })
-                setShowBlockedModal(true)
-                await supabase.auth.signOut()
-                setUser(null)
+            if (direcao && (direcao.bloqueado || direcao.ativo === false)) {
+                await finishBlocked(
+                    direcao.bloqueado_motivo ||
+                        'A Direção Provincial a que pertence está bloqueada ou inactiva. O acesso do pessoal só é permitido enquanto a Direção Provincial estiver activa.',
+                    'blocked',
+                    'direcao_provincial',
+                )
                 return
             }
 
@@ -1830,6 +1893,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 setUser(null)
                 return
             }
+
+            if (await denyIfLicenseInvalid('DIRECAO_PROVINCIAL', direcao.id, 'direcao_provincial')) return
 
             const pessoalProfile: PessoalDirecaoProvincialProfile = {
                 ...pessoal,
@@ -1899,6 +1964,11 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 if (result.success && result.pessoal && result.direcao) {
                     const pessoal = result.pessoal
                     const direcao = result.direcao
+                    if (direcao.bloqueado) {
+                        await finishBlocked(direcao.bloqueado_motivo || undefined, 'blocked', 'direcao_municipal')
+                        return
+                    }
+                    if (await denyIfLicenseInvalid('DIRECAO_MUNICIPAL', direcao.id, 'direcao_municipal')) return
                     const pessoalProfile: PessoalDirecaoMunicipalProfile = {
                         ...pessoal,
                         user_profile: profile,
@@ -1965,15 +2035,13 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 direcao = dmData as DirecaoMunicipal | null
             }
 
-            if (direcao && direcao.ativo === false) {
-                setBlockedModalData({
-                    reason: 'A Direção Municipal a que pertence está bloqueada ou inactiva. O acesso do pessoal só é permitido enquanto a Direção Municipal estiver activa.',
-                    type: 'blocked',
-                    entityType: 'direcao_municipal',
-                })
-                setShowBlockedModal(true)
-                await supabase.auth.signOut()
-                setUser(null)
+            if (direcao && (direcao.bloqueado || direcao.ativo === false)) {
+                await finishBlocked(
+                    direcao.bloqueado_motivo ||
+                        'A Direção Municipal a que pertence está bloqueada ou inactiva. O acesso do pessoal só é permitido enquanto a Direção Municipal estiver activa.',
+                    'blocked',
+                    'direcao_municipal',
+                )
                 return
             }
 
@@ -1988,6 +2056,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 setUser(null)
                 return
             }
+
+            if (await denyIfLicenseInvalid('DIRECAO_MUNICIPAL', direcao.id, 'direcao_municipal')) return
 
             const pessoalProfile: PessoalDirecaoMunicipalProfile = {
                 ...pessoal,

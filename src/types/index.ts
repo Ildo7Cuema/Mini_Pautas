@@ -558,6 +558,10 @@ export interface DirecaoMunicipal {
     cargo?: string;
     numero_funcionario?: string;
     ativo: boolean;
+    bloqueado?: boolean;
+    bloqueado_motivo?: string;
+    bloqueado_em?: string;
+    bloqueado_por?: string;
     created_at: string;
     updated_at: string;
 }
@@ -581,6 +585,10 @@ export interface DirecaoProvincial {
     cargo?: string;
     numero_funcionario?: string;
     ativo: boolean;
+    bloqueado?: boolean;
+    bloqueado_motivo?: string;
+    bloqueado_em?: string;
+    bloqueado_por?: string;
     created_at: string;
     updated_at: string;
 }

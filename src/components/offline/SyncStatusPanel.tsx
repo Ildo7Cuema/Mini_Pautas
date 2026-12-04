@@ -41,6 +41,7 @@ export function SyncStatusPanel({ isOpen, onClose }: SyncStatusPanelProps) {
         manualSync,
         downloadCatalog,
         isOffline,
+        isDeviceOffline,
         refreshHistory,
         escolaId,
         catalogStats,
@@ -82,9 +83,11 @@ export function SyncStatusPanel({ isOpen, onClose }: SyncStatusPanelProps) {
                         </button>
                     </div>
                     <p className="text-xs text-slate-500 mt-1">
-                        {isOffline
+                        {isDeviceOffline
                             ? 'Sem Internet — a escola e os professores podem continuar a trabalhar neste dispositivo.'
-                            : 'Com Internet — prepare o dispositivo para trabalhar sem rede.'}
+                            : isOffline
+                              ? 'Internet activa, mas o servidor está temporariamente inacessível. Pode continuar com dados locais.'
+                              : 'Com Internet — prepare o dispositivo para trabalhar sem rede.'}
                     </p>
                 </div>
 

@@ -182,9 +182,13 @@ export async function ensureOfflineCatalog(escolaId: string): Promise<SyncEngine
 
     await refreshConnectivity()
     const probe = getConnectivitySnapshot()
-    if (!probe.browserOnline || !probe.serverReachable) {
-        lastError = 'Sem ligação ao servidor — não foi possível descarregar dados offline'
+    if (!probe.browserOnline) {
+        lastError = 'Sem Internet — não foi possível descarregar dados offline'
         return emitState({ status: 'OFFLINE', lastError })
+    }
+    if (!probe.serverReachable) {
+        lastError = 'Sem ligação ao servidor — não foi possível descarregar dados offline'
+        return emitState({ lastError })
     }
 
     if (syncing) {
@@ -282,9 +286,14 @@ export async function syncNow(options?: { escolaId?: string; reason?: 'auto' | '
     // Always re-probe before deciding we are offline
     await refreshConnectivity()
     const probe = getConnectivitySnapshot()
-    if (!probe.browserOnline || !probe.serverReachable) {
+    if (!probe.browserOnline) {
         lastError = null
         return emitState({ status: 'OFFLINE' })
+    }
+    if (!probe.serverReachable) {
+        // Device still has Internet — do not mark the UI as Offline
+        lastError = null
+        return emitState()
     }
 
     syncing = true

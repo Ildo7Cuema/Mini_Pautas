@@ -8,6 +8,9 @@ interface OfflineContextValue {
     probe: ProbeResult
     syncState: SyncEngineState | null
     history: SyncLogEntry[]
+    /** Device has no network (navigator offline). */
+    isDeviceOffline: boolean
+    /** Prefer local paths: device offline OR API unreachable. */
     isOffline: boolean
     escolaId: string | null
     catalogStats: {
