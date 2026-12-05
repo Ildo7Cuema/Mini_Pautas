@@ -83,7 +83,7 @@ const UsageStatCard: React.FC<{
     delay?: number
 }> = ({ icon, title, value, subtitle, gradient, delay = 0 }) => (
     <div
-        className="rounded-3xl p-4 relative overflow-hidden animate-slide-up"
+        className="rounded-3xl p-3.5 md:p-4 relative overflow-hidden animate-slide-up min-w-0"
         style={{
             background: 'rgba(255,255,255,0.05)',
             backdropFilter: 'blur(20px)',
@@ -92,18 +92,24 @@ const UsageStatCard: React.FC<{
         }}
     >
         <div
-            className="absolute -top-6 -right-6 w-20 h-20 rounded-full opacity-30"
+            className="absolute -top-6 -right-6 w-20 h-20 rounded-full opacity-30 pointer-events-none"
             style={{ background: gradient, filter: 'blur(28px)' }}
         />
         <div
-            className="w-11 h-11 rounded-2xl flex items-center justify-center mb-3"
+            className="w-10 h-10 md:w-11 md:h-11 rounded-2xl flex items-center justify-center mb-2.5 md:mb-3 relative"
             style={{ background: gradient }}
         >
-            <span className="text-lg">{icon}</span>
+            <span className="text-base md:text-lg">{icon}</span>
         </div>
-        <p className="text-2xl font-bold text-white tabular-nums">{value}</p>
-        <p className="text-xs text-slate-300 mt-1">{title}</p>
-        {subtitle && <p className="text-[11px] text-slate-500 mt-0.5">{subtitle}</p>}
+        <div className="relative min-w-0">
+            <p className="text-xl md:text-2xl font-bold text-white tabular-nums truncate">{value}</p>
+            <p className="text-[11px] md:text-xs text-slate-300 mt-1 leading-snug break-words">{title}</p>
+            {subtitle && (
+                <p className="text-[10px] md:text-[11px] text-slate-500 mt-0.5 leading-snug break-words">
+                    {subtitle}
+                </p>
+            )}
+        </div>
     </div>
 )
 
@@ -250,27 +256,27 @@ export const SuperAdminUsageStats: React.FC = () => {
                         filter: 'blur(60px)',
                     }}
                 />
-                <div className="relative flex items-center justify-between gap-3">
-                    <div>
-                        <div className="flex items-center gap-3 mb-1">
+                <div className="relative flex items-center justify-between gap-3 min-w-0">
+                    <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-3 mb-1 min-w-0">
                             <div
-                                className="w-10 h-10 rounded-xl flex items-center justify-center"
+                                className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
                                 style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)' }}
                             >
                                 <span className="text-lg">📊</span>
                             </div>
-                            <div>
-                                <h1 className="text-xl font-bold text-white">Uso do Sistema</h1>
-                                <p className="text-slate-400 text-xs">
+                            <div className="min-w-0">
+                                <h1 className="text-xl font-bold text-white truncate">Uso do Sistema</h1>
+                                <p className="text-slate-400 text-xs leading-snug break-words">
                                     Professores · Alunos · Notas · Acessos por escola
                                 </p>
                             </div>
                         </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-shrink-0">
                         <button
                             onClick={() => navigateTo('superadmin-acessos')}
-                            className="hidden sm:flex h-11 px-3 rounded-2xl items-center text-xs font-medium text-slate-200 transition-all active:scale-95"
+                            className="hidden md:flex h-11 px-3 rounded-2xl items-center text-xs font-medium text-slate-200 transition-all active:scale-95"
                             style={{
                                 background: 'rgba(255,255,255,0.08)',
                                 border: '1px solid rgba(255,255,255,0.1)',
@@ -280,7 +286,7 @@ export const SuperAdminUsageStats: React.FC = () => {
                         </button>
                         <button
                             onClick={loadStats}
-                            className="w-12 h-12 rounded-2xl flex items-center justify-center transition-all active:scale-95"
+                            className="w-11 h-11 md:w-12 md:h-12 rounded-2xl flex items-center justify-center transition-all active:scale-95"
                             style={{
                                 background: 'rgba(255,255,255,0.08)',
                                 border: '1px solid rgba(255,255,255,0.1)',
@@ -329,36 +335,36 @@ export const SuperAdminUsageStats: React.FC = () => {
                     />
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
                     <div
-                        className="rounded-2xl p-3 text-center"
+                        className="rounded-2xl p-3 text-center min-w-0 overflow-hidden"
                         style={{ background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.25)' }}
                     >
-                        <p className="text-lg font-bold text-blue-300 tabular-nums">{resumo.acessos_hoje}</p>
-                        <p className="text-[10px] text-blue-200/70">Acessos hoje</p>
+                        <p className="text-lg font-bold text-blue-300 tabular-nums truncate">{resumo.acessos_hoje}</p>
+                        <p className="text-[10px] text-blue-200/70 leading-snug">Acessos hoje</p>
                     </div>
                     <div
-                        className="rounded-2xl p-3 text-center"
+                        className="rounded-2xl p-3 text-center min-w-0 overflow-hidden"
                         style={{ background: 'rgba(96,165,250,0.12)', border: '1px solid rgba(96,165,250,0.25)' }}
                     >
-                        <p className="text-lg font-bold text-sky-300 tabular-nums">{resumo.acessos_7d}</p>
-                        <p className="text-[10px] text-sky-200/70">Acessos 7 dias</p>
+                        <p className="text-lg font-bold text-sky-300 tabular-nums truncate">{resumo.acessos_7d}</p>
+                        <p className="text-[10px] text-sky-200/70 leading-snug">Acessos 7 dias</p>
                     </div>
                     <div
-                        className="rounded-2xl p-3 text-center"
+                        className="rounded-2xl p-3 text-center min-w-0 overflow-hidden"
                         style={{ background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.25)' }}
                     >
-                        <p className="text-lg font-bold text-emerald-300 tabular-nums">
+                        <p className="text-lg font-bold text-emerald-300 tabular-nums truncate">
                             {resumo.escolas_com_notas}
                         </p>
-                        <p className="text-[10px] text-emerald-200/70">Escolas c/ notas</p>
+                        <p className="text-[10px] text-emerald-200/70 leading-snug">Escolas c/ notas</p>
                     </div>
                     <div
-                        className="rounded-2xl p-3 text-center"
+                        className="rounded-2xl p-3 text-center min-w-0 overflow-hidden"
                         style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)' }}
                     >
-                        <p className="text-lg font-bold text-red-300 tabular-nums">{resumo.escolas_sem_uso}</p>
-                        <p className="text-[10px] text-red-200/70">Escolas sem uso</p>
+                        <p className="text-lg font-bold text-red-300 tabular-nums truncate">{resumo.escolas_sem_uso}</p>
+                        <p className="text-[10px] text-red-200/70 leading-snug">Escolas sem uso</p>
                     </div>
                 </div>
 
@@ -369,14 +375,14 @@ export const SuperAdminUsageStats: React.FC = () => {
                         border: '1px solid rgba(255,255,255,0.08)',
                     }}
                 >
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-                        <div>
+                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4 min-w-0">
+                        <div className="min-w-0">
                             <h2 className="text-sm font-semibold text-white">Actividade recente</h2>
                             <p className="text-[11px] text-slate-400">Últimos 14 dias no sistema</p>
                         </div>
                         <div
-                            className="p-1 rounded-2xl flex gap-1 overflow-x-auto"
-                            style={{ background: 'rgba(255,255,255,0.06)' }}
+                            className="p-1 rounded-2xl flex gap-1 overflow-x-auto max-w-full scrollbar-hide"
+                            style={{ background: 'rgba(255,255,255,0.06)', WebkitOverflowScrolling: 'touch' }}
                         >
                             {(Object.keys(metricMeta) as ChartMetric[]).map((key) => (
                                 <button
@@ -456,29 +462,29 @@ export const SuperAdminUsageStats: React.FC = () => {
                         border: '1px solid rgba(255,255,255,0.08)',
                     }}
                 >
-                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                        <div>
+                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 min-w-0">
+                        <div className="min-w-0">
                             <h2 className="text-sm font-semibold text-white">Utilização por escola</h2>
-                            <p className="text-[11px] text-slate-400">
+                            <p className="text-[11px] text-slate-400 leading-snug break-words">
                                 {escolasFiltradas.length} escola{escolasFiltradas.length === 1 ? '' : 's'} ·
                                 quem cadastrou professores/alunos e lançou notas
                             </p>
                         </div>
-                        <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
+                        <div className="flex flex-col gap-2 w-full md:w-auto md:flex-row min-w-0">
                             <input
                                 type="search"
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
                                 placeholder="Pesquisar escola, município…"
-                                className="w-full sm:w-56 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none"
+                                className="w-full md:w-56 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none min-w-0"
                                 style={{
                                     background: 'rgba(15,23,42,0.6)',
                                     border: '1px solid rgba(255,255,255,0.1)',
                                 }}
                             />
                             <div
-                                className="p-1 rounded-xl flex gap-1 overflow-x-auto"
-                                style={{ background: 'rgba(255,255,255,0.06)' }}
+                                className="p-1 rounded-xl flex gap-1 overflow-x-auto max-w-full scrollbar-hide"
+                                style={{ background: 'rgba(255,255,255,0.06)', WebkitOverflowScrolling: 'touch' }}
                             >
                                 {(
                                     [
@@ -537,36 +543,41 @@ const EscolaUsoRow: React.FC<{ escola: SuperAdminEscolaUso }> = ({ escola }) => 
 
     return (
         <div
-            className="rounded-2xl p-3.5 md:p-4"
+            className="rounded-2xl p-3.5 md:p-4 min-w-0 overflow-hidden"
             style={{
                 background: 'rgba(15,23,42,0.45)',
                 border: '1px solid rgba(255,255,255,0.06)',
             }}
         >
-            <div className="flex items-start justify-between gap-3 mb-3">
-                <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm font-semibold text-white truncate">{escola.nome}</h3>
-                        <span
-                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                            style={{ color: meta.color, background: meta.bg, border: `1px solid ${meta.border}` }}
-                        >
-                            {meta.label}
-                        </span>
+            <div className="flex flex-col gap-2 mb-3 min-w-0">
+                <div className="flex items-start gap-2 min-w-0">
+                    <div className="min-w-0 flex-1">
+                        <h3 className="text-sm font-semibold text-white truncate" title={escola.nome}>
+                            {escola.nome}
+                        </h3>
+                        <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                            {[escola.codigo_escola, escola.municipio, escola.provincia]
+                                .filter(Boolean)
+                                .join(' · ')}
+                        </p>
                     </div>
-                    <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                        {[escola.codigo_escola, escola.municipio, escola.provincia]
-                            .filter(Boolean)
-                            .join(' · ')}
-                    </p>
+                    <span
+                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0 whitespace-nowrap"
+                        style={{ color: meta.color, background: meta.bg, border: `1px solid ${meta.border}` }}
+                    >
+                        {meta.label}
+                    </span>
                 </div>
-                <div className="text-right flex-shrink-0">
-                    <p className="text-[10px] text-slate-500">Última actividade</p>
-                    <p className="text-xs text-slate-300">{formatRelative(escola.ultima_actividade)}</p>
-                </div>
+                <p className="text-[10px] text-slate-500">
+                    Última actividade{' '}
+                    <span className="text-slate-300 font-medium">
+                        {formatRelative(escola.ultima_actividade)}
+                    </span>
+                </p>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {/* sm=375px / sidebar em md — 5 colunas só com área útil larga (lg) */}
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
                 <MetricChip label="Professores" value={escola.professores} delta={escola.professores_7d} />
                 <MetricChip label="Alunos" value={escola.alunos} delta={escola.alunos_7d} />
                 <MetricChip label="Turmas" value={escola.turmas} />
@@ -582,9 +593,13 @@ const MetricChip: React.FC<{ label: string; value: number; delta?: number }> = (
     value,
     delta,
 }) => (
-    <div className="rounded-xl px-2.5 py-2" style={{ background: 'rgba(255,255,255,0.04)' }}>
-        <p className="text-[10px] text-slate-500">{label}</p>
-        <p className="text-sm font-semibold text-white tabular-nums">
+    <div
+        className="rounded-xl px-2.5 py-2 min-w-0 overflow-hidden"
+        style={{ background: 'rgba(255,255,255,0.04)' }}
+        title={typeof delta === 'number' && delta > 0 ? `${label}: ${value} (+${delta})` : `${label}: ${value}`}
+    >
+        <p className="text-[10px] text-slate-500 truncate">{label}</p>
+        <p className="text-sm font-semibold text-white tabular-nums truncate">
             {value}
             {typeof delta === 'number' && delta > 0 && (
                 <span className="text-[10px] text-emerald-400 font-medium ml-1">(+{delta})</span>

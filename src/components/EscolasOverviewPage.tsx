@@ -345,7 +345,7 @@ function EscolaDetailsContent({
 
             <div className="border-t border-slate-100 pt-4">
                 <h3 className="font-semibold text-slate-900 mb-3">Indicadores</h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     {[
                         {
                             icon: <Icons.Building className="w-5 h-5 text-blue-600" />,
@@ -372,10 +372,10 @@ function EscolaDetailsContent({
                             bg: 'bg-teal-50',
                         },
                     ].map((stat) => (
-                        <div key={stat.label} className={`${stat.bg} rounded-xl p-3 text-center`}>
+                        <div key={stat.label} className={`${stat.bg} rounded-xl p-3 text-center min-w-0 overflow-hidden`}>
                             <div className="flex justify-center mb-1">{stat.icon}</div>
-                            <p className="text-xl font-bold text-slate-900">{stat.value}</p>
-                            <p className="text-xs text-slate-500">{stat.label}</p>
+                            <p className="text-xl font-bold text-slate-900 tabular-nums truncate">{stat.value}</p>
+                            <p className="text-xs text-slate-500 truncate">{stat.label}</p>
                         </div>
                     ))}
                 </div>

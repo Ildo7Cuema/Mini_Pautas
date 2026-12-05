@@ -548,6 +548,16 @@
     text-wrap: balance;
   }
 
+  /* Hide scrollbars on intentional horizontal carousels (keep swipe) */
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
   /* Truncate */
   .truncate-2 {
     display: -webkit-box;

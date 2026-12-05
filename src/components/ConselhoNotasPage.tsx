@@ -741,16 +741,16 @@ export const ConselhoNotasPage: React.FC<ConselhoNotasPageProps> = ({ initialTur
                         )}
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                         {[
                             ['Transita', snapshot.resumo.transita, 'text-blue-700 bg-blue-50'],
                             ['Não Transita', snapshot.resumo.nao_transita, 'text-red-700 bg-red-50'],
                             ['Condicional', snapshot.resumo.condicional, 'text-amber-700 bg-amber-50'],
                             ['Casos críticos', casosCriticos.length, 'text-slate-700 bg-slate-50'],
                         ].map(([label, value, cls]) => (
-                            <div key={String(label)} className={`rounded-xl border border-slate-100 p-3 ${cls}`}>
-                                <p className="text-xs font-medium opacity-80">{label}</p>
-                                <p className="text-xl font-bold">{value}</p>
+                            <div key={String(label)} className={`rounded-xl border border-slate-100 p-3 min-w-0 overflow-hidden ${cls}`}>
+                                <p className="text-xs font-medium opacity-80 truncate">{label}</p>
+                                <p className="text-xl font-bold tabular-nums truncate">{value}</p>
                             </div>
                         ))}
                     </div>

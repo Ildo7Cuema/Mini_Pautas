@@ -101,17 +101,18 @@ export const GradeStatsCard: React.FC<GradeStatsCardProps> = ({ stats, loading =
             </CardHeader>
             <CardBody className="p-3 md:p-4">
                 {/* Main Stats Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 md:gap-3 mb-4">
+                {/* sm=375px neste projecto — 4 colunas só a partir de md */}
+                <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-2 md:gap-3 mb-4">
                     {statItems.map((item, index) => (
                         <div
                             key={index}
-                            className={`${item.color} border rounded-lg p-3 transition-all duration-200 hover:shadow-md`}
+                            className={`${item.color} border rounded-lg p-3 transition-all duration-200 hover:shadow-md min-w-0 overflow-hidden`}
                         >
-                            <div className="flex items-center justify-between mb-1">
-                                <span className="text-xs text-slate-600 font-medium">{item.label}</span>
-                                <span className="text-lg">{item.icon}</span>
+                            <div className="flex items-center justify-between gap-1 mb-1 min-w-0">
+                                <span className="text-xs text-slate-600 font-medium truncate">{item.label}</span>
+                                <span className="text-lg flex-shrink-0">{item.icon}</span>
                             </div>
-                            <div className={`text-xl md:text-2xl font-bold ${item.textColor}`}>
+                            <div className={`text-xl md:text-2xl font-bold tabular-nums truncate ${item.textColor}`}>
                                 {item.value}
                             </div>
                         </div>
