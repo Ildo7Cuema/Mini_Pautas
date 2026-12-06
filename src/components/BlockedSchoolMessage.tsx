@@ -18,6 +18,8 @@ import {
     type SuperAdminContact,
     type DadosBancarios,
 } from '../utils/license'
+import { activateTrialPeriod, canActivateTrial } from '../utils/trialMode'
+import { seedTrialDemoData } from '../utils/seedTrialDemoData'
 import { PaymentIframeModal } from './PaymentIframeModal'
 
 interface BlockedSchoolMessageProps {
@@ -29,6 +31,8 @@ interface BlockedSchoolMessageProps {
     instituicaoId?: string
     tipoInstituicao?: TipoInstituicaoAssinatura
     canActivateSubscription?: boolean
+    /** Called after trial activation succeeds (default: full page reload). */
+    onTrialStarted?: () => void
     onClose: () => void
 }
 
@@ -41,6 +45,7 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
     instituicaoId,
     tipoInstituicao,
     canActivateSubscription = false,
+    onTrialStarted,
     onClose,
 }) => {
     const [superAdminContact, setSuperAdminContact] = useState<SuperAdminContact | null>(null)
@@ -50,6 +55,8 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
     const [selectedPlano, setSelectedPlano] = useState<PlanoLicenca>('anual')
     const [onlineEnabled, setOnlineEnabled] = useState(false)
     const [processing, setProcessing] = useState(false)
+    const [trialStarting, setTrialStarting] = useState(false)
+    const [trialAvailable, setTrialAvailable] = useState(false)
     const [iframePaymentUrl, setIframePaymentUrl] = useState<string | null>(null)
     const [activationResult, setActivationResult] = useState<{
         success: boolean
@@ -118,6 +125,17 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
                 } finally {
                     setPlansLoading(false)
                 }
+
+                if (
+                    canActivateSubscription &&
+                    resolvedTipo === 'ESCOLA' &&
+                    !isDirecao
+                ) {
+                    const ok = await canActivateTrial(instituicaoId)
+                    setTrialAvailable(ok)
+                } else {
+                    setTrialAvailable(false)
+                }
             }
         }
         void load()
@@ -126,7 +144,7 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
             document.body.style.overflow = 'unset'
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per open with license context
-    }, [instituicaoId, isLicenseIssue, resolvedTipo])
+    }, [instituicaoId, isLicenseIssue, resolvedTipo, canActivateSubscription])
 
     const formatCurrency = (value: number) =>
         new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA' }).format(value)
@@ -151,6 +169,60 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
 
         const cleanPhone = superAdminContact.numero.replace(/[^\d+]/g, '')
         return `https://wa.me/${cleanPhone}?text=${message}`
+    }
+
+    const handleStartTrial = async () => {
+        if (!instituicaoId || !canActivateSubscription || !trialAvailable) return
+        setTrialStarting(true)
+        setActivationResult(null)
+        try {
+            const activated = await activateTrialPeriod(instituicaoId)
+            if (!activated.success) {
+                setActivationResult({
+                    success: false,
+                    message: activated.error || 'Não foi possível iniciar o período de teste',
+                })
+                return
+            }
+
+            setActivationResult({
+                success: true,
+                message: 'Licença de teste activa. A preparar turmas, alunos e professores…',
+            })
+
+            // O seed pode demorar 20–40s — NÃO recarregar antes de terminar
+            let seed = await seedTrialDemoData(instituicaoId)
+            if (!seed.ok) {
+                console.warn('Trial seed 1.ª tentativa:', seed.message)
+                seed = await seedTrialDemoData(instituicaoId)
+            }
+
+            if (!seed.ok) {
+                setActivationResult({
+                    success: true,
+                    message:
+                        'Período de teste activo. Os dados demo ainda estão a ser preparados — a aplicação vai abrir e concluir o carregamento.',
+                })
+            } else {
+                setActivationResult({
+                    success: true,
+                    message: seed.message || 'Dados de demonstração prontos. A abrir a aplicação…',
+                })
+            }
+
+            if (onTrialStarted) {
+                onTrialStarted()
+            } else {
+                window.setTimeout(() => {
+                    window.location.reload()
+                }, 800)
+            }
+        } catch (err) {
+            const message = err instanceof Error ? err.message : 'Erro ao iniciar o período de teste'
+            setActivationResult({ success: false, message })
+        } finally {
+            setTrialStarting(false)
+        }
     }
 
     const handleManualPay = async () => {
@@ -452,33 +524,68 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
                                 )}
 
                                 {canActivateSubscription && instituicaoId ? (
-                                    !plansLoading && plans.length > 0 ? (
+                                    !plansLoading ? (
                                         <div className="space-y-2">
-                                            {onlineEnabled && (
-                                                <button
-                                                    type="button"
-                                                    disabled={processing}
-                                                    onClick={() => void handleOnlinePay()}
-                                                    className="w-full px-4 py-2.5 bg-gradient-to-r from-primary-600 to-primary-700 hover:from-primary-700 hover:to-primary-800 disabled:opacity-50 text-white rounded-xl font-semibold text-sm transition-all"
-                                                >
-                                                    {processing ? 'A processar…' : 'Pagar online'}
-                                                </button>
+                                            {plans.length > 0 && (
+                                                <>
+                                                    {onlineEnabled && (
+                                                        <button
+                                                            type="button"
+                                                            disabled={processing || trialStarting}
+                                                            onClick={() => void handleOnlinePay()}
+                                                            className="w-full px-4 py-2.5 bg-gradient-to-r from-primary-600 to-primary-700 hover:from-primary-700 hover:to-primary-800 disabled:opacity-50 text-white rounded-xl font-semibold text-sm transition-all"
+                                                        >
+                                                            {processing ? 'A processar…' : 'Pagar online'}
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        disabled={processing || trialStarting}
+                                                        onClick={() => void handleManualPay()}
+                                                        className="w-full px-4 py-2.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white rounded-xl font-semibold text-sm transition-all"
+                                                    >
+                                                        {processing
+                                                            ? 'A processar…'
+                                                            : 'Solicitar via transferência'}
+                                                    </button>
+                                                    {!onlineEnabled && (
+                                                        <p className="text-[11px] text-blue-700/80">
+                                                            Pagamento online (GPO) ainda não está configurado — use
+                                                            transferência e envie o comprovativo.
+                                                        </p>
+                                                    )}
+                                                </>
                                             )}
-                                            <button
-                                                type="button"
-                                                disabled={processing}
-                                                onClick={() => void handleManualPay()}
-                                                className="w-full px-4 py-2.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white rounded-xl font-semibold text-sm transition-all"
-                                            >
-                                                {processing
-                                                    ? 'A processar…'
-                                                    : 'Solicitar via transferência'}
-                                            </button>
-                                            {!onlineEnabled && (
-                                                <p className="text-[11px] text-blue-700/80">
-                                                    Pagamento online (GPO) ainda não está configurado — use
-                                                    transferência e envie o comprovativo.
-                                                </p>
+                                            {trialAvailable && (
+                                                <>
+                                                    {plans.length > 0 && (
+                                                        <div className="relative py-1">
+                                                            <div className="absolute inset-0 flex items-center" aria-hidden>
+                                                                <div className="w-full border-t border-blue-200" />
+                                                            </div>
+                                                            <div className="relative flex justify-center">
+                                                                <span className="bg-blue-50 px-2 text-[11px] font-semibold uppercase tracking-wide text-blue-600">
+                                                                    ou
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        disabled={processing || trialStarting}
+                                                        onClick={() => void handleStartTrial()}
+                                                        className="w-full px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 disabled:opacity-50 text-white rounded-xl font-semibold text-sm transition-all shadow-sm"
+                                                    >
+                                                        {trialStarting
+                                                            ? 'A preparar o ambiente de teste…'
+                                                            : 'Entrar para testar (5 dias grátis)'}
+                                                    </button>
+                                                    <p className="text-[11px] text-blue-800/80 leading-snug">
+                                                        Explore o sistema com dados de demonstração. Pode cadastrar
+                                                        no máximo 2 alunos e 2 funcionários no total, e lançar notas
+                                                        de até 5 alunos. Disponível uma única vez.
+                                                    </p>
+                                                </>
                                             )}
                                         </div>
                                     ) : null

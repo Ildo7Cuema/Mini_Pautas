@@ -19,6 +19,32 @@ export interface EscolaConfiguracoes {
     tipo_escola?: string;
     perfil_configurado?: boolean;
     data_configuracao?: string;
+    /** Marca se o período de teste de 5 dias já foi utilizado. */
+    trial_usado?: boolean;
+    /** Estado do período de teste (activo, baseline de dados, limites). */
+    trial?: {
+        ativo?: boolean
+        usado?: boolean
+        iniciado_em?: string
+        data_inicio?: string
+        data_fim?: string
+        licenca_id?: string
+        seed_concluido?: boolean
+        dias?: number
+        baseline?: {
+            alunos?: number
+            professores?: number
+            funcionarios?: number
+        }
+        dados_purgados?: boolean
+        dados_purgados_em?: string
+        limites?: {
+            extra_alunos?: number
+            extra_professores?: number
+            extra_funcionarios?: number
+            alunos_com_notas?: number
+        }
+    };
     [key: string]: unknown;
 }
 

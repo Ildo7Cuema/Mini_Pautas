@@ -13,6 +13,7 @@ import { refreshSyncState, syncNow } from './syncEngine'
 import { assertManualFinanceAllowed } from './financePolicy'
 import { isOfflineCrudTable, type OfflineCrudTable } from './offlinePolicy'
 import { notaMirrorId } from './conflicts'
+import { assertTrialAllowance } from '../utils/trialMode'
 import type { MetodoPagamentoPropina, PagamentoPropina, RegistarPagamentoRequest } from '../types'
 
 export type MutationResult = {
@@ -80,6 +81,12 @@ export async function saveNotasMutation(input: {
     const { escolaId, rows } = input
     if (!escolaId) throw new Error('escolaId em falta')
     if (!rows.length) throw new Error('Nenhuma nota para guardar')
+
+    await assertTrialAllowance({
+        escolaId,
+        kind: 'nota',
+        incomingAlunoIds: rows.map((r) => r.aluno_id),
+    })
 
     await refreshConnectivity()
 
@@ -382,6 +389,16 @@ export async function mutateEntity(input: {
     if (!escolaId) throw new Error('escolaId em falta')
     if (!isOfflineCrudTable(table)) {
         throw new Error(`Tabela não suportada offline: ${table}`)
+    }
+
+    if (operation === 'insert') {
+        if (table === 'alunos') {
+            await assertTrialAllowance({ escolaId, kind: 'aluno' })
+        } else if (table === 'professores') {
+            await assertTrialAllowance({ escolaId, kind: 'professor' })
+        } else if (table === 'funcionarios_escola' || table === 'secretarios') {
+            await assertTrialAllowance({ escolaId, kind: 'funcionario' })
+        }
     }
 
     await refreshConnectivity()

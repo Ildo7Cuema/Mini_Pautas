@@ -15,6 +15,7 @@ import {
     writeOfflineAuthSnapshot,
 } from '../offline/authOffline'
 import { getInstitutionLicenseBlockReason } from '../utils/license'
+import { purgeTrialDemoDataIfNeeded } from '../utils/trialMode'
 import type {
     AuthUser,
     UserProfile,
@@ -1244,6 +1245,14 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 escola: escolaProfile
             })
             console.log('✅ AuthContext: Escola profile set successfully')
+
+            // Assinatura paga → eliminar dados demo do período de teste
+            void purgeTrialDemoDataIfNeeded(escola.id).then((r) => {
+                if (r.purged) {
+                    console.log('🧹 AuthContext: Dados de teste eliminados após assinatura')
+                    void refreshProfile()
+                }
+            })
 
         } catch (error) {
             console.error('❌ AuthContext: Unexpected error in loadEscolaProfile:', error)

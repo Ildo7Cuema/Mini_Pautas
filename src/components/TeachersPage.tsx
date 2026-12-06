@@ -35,6 +35,7 @@ import {
 import { readThroughList } from '../offline'
 import type { ReadSource } from '../offline/readThrough'
 import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
+import { assertTrialAllowance, guardTrialCreate, TrialLimitError } from '../utils/trialMode'
 
 
 interface TeachersPageProps {
@@ -235,6 +236,11 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                 if (updateError) throw updateError
                 setSuccess('Professor atualizado com sucesso!')
             } else {
+                await assertTrialAllowance({
+                    escolaId,
+                    kind: 'professor',
+                    configuracoes: escolaCfg,
+                })
                 // Create new professor
                 const { error: insertError } = await supabase
                     .from('professores')
@@ -257,8 +263,12 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
             loadProfessores()
         } catch (err) {
             console.error('Erro ao salvar professor:', err)
-            const errorMessage = err instanceof Error ? err.message : 'Erro ao salvar professor'
-            setError(translateError(errorMessage))
+            if (err instanceof TrialLimitError) {
+                setError(err.message)
+            } else {
+                const errorMessage = err instanceof Error ? err.message : 'Erro ao salvar professor'
+                setError(translateError(errorMessage))
+            }
         } finally {
             setSubmitting(false)
         }
@@ -458,13 +468,24 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                 </div>
                 <button
                     onClick={() => {
-                        const blocked = blockWrite('adicionar professores')
-                        if (blocked) {
-                            setError(blocked)
-                            return
-                        }
-                        resetForm()
-                        setShowModal(true)
+                        void (async () => {
+                            const blocked = blockWrite('adicionar professores')
+                            if (blocked) {
+                                setError(blocked)
+                                return
+                            }
+                            if (escolaId) {
+                                const allowed = await guardTrialCreate(escolaId, 'professor', escolaCfg)
+                                if (!allowed) {
+                                    setError(
+                                        'Limite do modo teste: não pode cadastrar mais professores. Adquira uma assinatura.',
+                                    )
+                                    return
+                                }
+                            }
+                            resetForm()
+                            setShowModal(true)
+                        })()
                     }}
                     title={isOffline ? 'Disponível apenas com Internet' : undefined}
                     className="flex items-center justify-center gap-2 px-4 h-10 md:px-5 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-all duration-200 shadow-md shadow-blue-500/25 touch-feedback w-full md:w-auto"
@@ -509,7 +530,24 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                         </p>
                         {!searchQuery && (
                             <button
-                                onClick={() => setShowModal(true)}
+                                onClick={() => {
+                                    void (async () => {
+                                        if (escolaId) {
+                                            const allowed = await guardTrialCreate(
+                                                escolaId,
+                                                'professor',
+                                                escolaCfg,
+                                            )
+                                            if (!allowed) {
+                                                setError(
+                                                    'Limite do modo teste: não pode cadastrar mais professores. Adquira uma assinatura.',
+                                                )
+                                                return
+                                            }
+                                        }
+                                        setShowModal(true)
+                                    })()
+                                }}
                                 className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-medium rounded-xl transition-all duration-200 shadow-md shadow-blue-500/25 min-h-touch touch-feedback"
                             >
                                 <Icons.UserPlus className="w-5 h-5" />

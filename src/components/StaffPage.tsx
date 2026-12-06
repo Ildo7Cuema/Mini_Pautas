@@ -41,6 +41,7 @@ import {
     type StaffLoginCargo,
 } from '../utils/staffAccess'
 import { isHigherEdInstituicao } from '../utils/tipoInstituicao'
+import { assertTrialAllowance, guardTrialCreate, TrialLimitError } from '../utils/trialMode'
 
 interface StaffPageProps {
     onNavigate?: (page: string) => void
@@ -491,6 +492,14 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
         setSubmitting(true)
 
         try {
+            if (!editMode) {
+                await assertTrialAllowance({
+                    escolaId: escolaProfile.id,
+                    kind: 'funcionario',
+                    configuracoes: escolaCfg,
+                })
+            }
+
             const cfg = resolvePerfilConfig(tipoPerfil, escolaCfg)
             const isLoginStaff =
                 (editMode && (
@@ -673,8 +682,12 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
             loadStaff()
         } catch (err) {
             console.error('Erro ao salvar funcionário:', err)
-            const errorMessage = err instanceof Error ? err.message : 'Erro ao salvar funcionário'
-            setError(translateError(errorMessage))
+            if (err instanceof TrialLimitError) {
+                setError(err.message)
+            } else {
+                const errorMessage = err instanceof Error ? err.message : 'Erro ao salvar funcionário'
+                setError(translateError(errorMessage))
+            }
         } finally {
             setSubmitting(false)
         }
@@ -941,13 +954,28 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                 </div>
                 <button
                     onClick={() => {
-                        const blocked = blockWrite('adicionar funcionários')
-                        if (blocked) {
-                            setError(blocked)
-                            return
-                        }
-                        resetForm()
-                        setShowModal(true)
+                        void (async () => {
+                            const blocked = blockWrite('adicionar funcionários')
+                            if (blocked) {
+                                setError(blocked)
+                                return
+                            }
+                            if (escolaProfile?.id) {
+                                const allowed = await guardTrialCreate(
+                                    escolaProfile.id,
+                                    'funcionario',
+                                    escolaCfg,
+                                )
+                                if (!allowed) {
+                                    setError(
+                                        'Limite do modo teste: não pode cadastrar mais funcionários. Adquira uma assinatura.',
+                                    )
+                                    return
+                                }
+                            }
+                            resetForm()
+                            setShowModal(true)
+                        })()
                     }}
                     className="flex items-center justify-center gap-2 px-4 h-10 md:px-5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-all duration-200 shadow-md shadow-indigo-500/25 touch-feedback w-full md:w-auto"
                 >

@@ -19,6 +19,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { getEntity, listEntities, readThroughList } from '../offline'
 import type { ReadSource } from '../offline/readThrough'
 import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
+import { assertTrialAllowance, guardTrialCreate, TrialLimitError } from '../utils/trialMode'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { HeaderConfig, loadHeaderConfig, getOrgaoEducacao } from '../utils/headerConfigUtils'
@@ -420,6 +421,14 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
         }
 
         try {
+            if (escolaId) {
+                await assertTrialAllowance({
+                    escolaId,
+                    kind: 'aluno',
+                    configuracoes: escolaProfile?.configuracoes as Record<string, unknown>,
+                })
+            }
+
             // Prepare data for the alunos table (exclude account-related fields)
             const {
                 criar_conta_aluno,
@@ -485,6 +494,11 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                 loadStudents()
             }
         } catch (err) {
+            if (err instanceof TrialLimitError) {
+                setShowAddStudentModal(false)
+                setError(err.message)
+                throw err
+            }
             const errorMessage = err instanceof Error ? err.message : 'Erro ao adicionar aluno'
             setError(translateError(errorMessage))
             throw err // Re-throw to keep modal open
@@ -695,7 +709,7 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
         )
     }
 
-    if (error || !turma) {
+    if (!turma) {
         return (
             <div className="space-y-4 animate-fade-in">
                 <button
@@ -715,7 +729,7 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                             </svg>
                         </div>
                         <h3 className="text-lg font-bold text-slate-900 mb-2">Erro ao carregar turma</h3>
-                        <p className="text-slate-500 mb-6 max-w-md mx-auto">{error}</p>
+                        <p className="text-slate-500 mb-6 max-w-md mx-auto">{error || 'Turma não encontrada'}</p>
                         <Button variant="primary" onClick={handleBack}>
                             Voltar para Turmas
                         </Button>
@@ -911,7 +925,24 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
                         {!isProfessor && (
                             <button
-                                onClick={() => setShowAddStudentModal(true)}
+                                onClick={() => {
+                                    void (async () => {
+                                        if (escolaId) {
+                                            const allowed = await guardTrialCreate(
+                                                escolaId,
+                                                'aluno',
+                                                escolaProfile?.configuracoes as Record<string, unknown>,
+                                            )
+                                            if (!allowed) {
+                                                setError(
+                                                    'Limite do modo teste: não pode cadastrar mais alunos em nenhuma turma/classe. Adquira uma assinatura.',
+                                                )
+                                                return
+                                            }
+                                        }
+                                        setShowAddStudentModal(true)
+                                    })()
+                                }}
                                 className="group p-4 bg-white border border-slate-100 shadow-sm hover:shadow-lg hover:shadow-primary-500/10 rounded-2xl text-center transition-all duration-300 hover:-translate-y-1"
                             >
                                 <div className="w-12 h-12 mx-auto mb-3 bg-gradient-to-br from-primary-500 to-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-primary-500/30 group-hover:scale-110 transition-transform">

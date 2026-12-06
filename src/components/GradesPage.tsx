@@ -7,7 +7,7 @@ component-meta:
   tested-on: [360x800, 768x1024, 1440x900]
 */
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { Card, CardBody, CardHeader } from './ui/Card'
 import { Button } from './ui/Button'
@@ -47,6 +47,13 @@ import {
     getEscolaNaturezaFromConfig,
     validateGradeAgainstPolicy,
 } from '../utils/angolaGradeScale'
+import {
+    TrialLimitError,
+    getTrialQuota,
+    isTrialActive,
+    TRIAL_MAX_ALUNOS_COM_NOTAS,
+} from '../utils/trialMode'
+import { useTrialUiStore } from '../stores/trialUiStore'
 import {
     labelEstudante,
     labelEstudantes,
@@ -118,6 +125,14 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
     const [showActionsSheet, setShowActionsSheet] = useState(false)
     const [filtersExpanded, setFiltersExpanded] = useState(true)
     const [hasChanges, setHasChanges] = useState(false)
+    /** Alunos já com notas na escola (modo teste) — limite global a todas as turmas */
+    const [trialGradedAlunoIds, setTrialGradedAlunoIds] = useState<Set<string> | null>(null)
+    const [trialNotesQuota, setTrialNotesQuota] = useState<{
+        active: boolean
+        max: number
+        remaining: number
+        message: string
+    } | null>(null)
 
     // Auto-save timer
     const [autoSaveTimer, setAutoSaveTimer] = useState<NodeJS.Timeout | null>(null)
@@ -139,6 +154,51 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
     useEffect(() => {
         setEscolaNatureza(getEscolaNaturezaFromConfig(escolaProfile?.configuracoes as Record<string, unknown>))
     }, [escolaProfile?.configuracoes])
+
+    useEffect(() => {
+        const escolaId = resolveEscolaId()
+        if (!escolaId || !isTrialActive(escolaCfg)) {
+            setTrialGradedAlunoIds(null)
+            setTrialNotesQuota(null)
+            return
+        }
+        void (async () => {
+            try {
+                const quota = await getTrialQuota(escolaId, 'nota', escolaCfg)
+                setTrialNotesQuota({
+                    active: quota.active,
+                    max: quota.max === Number.POSITIVE_INFINITY ? TRIAL_MAX_ALUNOS_COM_NOTAS : quota.max,
+                    remaining: quota.remaining === Number.POSITIVE_INFINITY ? TRIAL_MAX_ALUNOS_COM_NOTAS : quota.remaining,
+                    message: quota.message,
+                })
+                const { data: turmasData } = await supabase
+                    .from('turmas')
+                    .select('id')
+                    .eq('escola_id', escolaId)
+                const turmaIds = (turmasData || []).map((t) => t.id)
+                if (!turmaIds.length) {
+                    setTrialGradedAlunoIds(new Set())
+                    return
+                }
+                const { data: notasData } = await supabase
+                    .from('notas')
+                    .select('aluno_id')
+                    .in('turma_id', turmaIds)
+                setTrialGradedAlunoIds(
+                    new Set((notasData || []).map((n) => String(n.aluno_id)).filter(Boolean)),
+                )
+            } catch (err) {
+                console.warn('trial notes quota:', err)
+            }
+        })()
+    }, [
+        escolaProfile?.id,
+        professorProfile?.escola_id,
+        secretarioProfile?.escola_id,
+        escolaProfile?.configuracoes,
+        selectedTurma,
+        selectedComponente,
+    ])
 
     const loadEscolaNatureza = async () => {
         const fromProfile = getEscolaNaturezaFromConfig(escolaProfile?.configuracoes as Record<string, unknown>)
@@ -1023,6 +1083,20 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
             return
         }
 
+        // Modo teste: bloquear lançamento a novos alunos quando o máximo global já foi atingido
+        if (trialNotesQuota?.active && trialGradedAlunoIds) {
+            const alreadyGraded =
+                trialGradedAlunoIds.has(alunoId) || originalNotas[alunoId] !== undefined
+            if (!alreadyGraded && trialGradedAlunoIds.size >= trialNotesQuota.max) {
+                const msg =
+                    trialNotesQuota.message ||
+                    `Limite do modo teste: já lançou notas para ${trialNotesQuota.max} alunos. Não pode lançar a mais alunos em nenhuma turma/classe.`
+                useTrialUiStore.getState().openPlansModal(msg)
+                setError(msg)
+                return
+            }
+        }
+
         const policy = validateGradeAgainstPolicy(numericValue, {
             natureza: escolaNatureza,
             nivelEnsino: getTurmaNivelEnsino(),
@@ -1181,8 +1255,12 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                 setTimeout(() => setSuccess(null), 4000)
             }
         } catch (err) {
-            const errorMessage = err instanceof Error ? err.message : 'Erro ao salvar notas'
             console.error('❌ SAVE GRADES ERROR:', err)
+            if (err instanceof TrialLimitError) {
+                if (!silent) setError(err.message)
+                return
+            }
+            const errorMessage = err instanceof Error ? err.message : 'Erro ao salvar notas'
             if (!silent) setError(translateError(errorMessage))
         } finally {
             setSaving(false)
@@ -1309,6 +1387,19 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
             </div>
 
             {/* Messages */}
+            {trialNotesQuota?.active && trialNotesQuota.remaining <= 0 && (
+                <div className="alert bg-amber-50 border-amber-200 text-amber-900 animate-slide-down !py-2 md:!py-3">
+                    <span className="text-xs md:text-sm">
+                        Limite do modo teste: já lançou notas para {trialNotesQuota.max} alunos no total da escola.
+                        Pode actualizar esses alunos, mas não lançar a novos em nenhuma turma/classe.
+                    </span>
+                </div>
+            )}
+            {trialNotesQuota?.active && trialNotesQuota.remaining > 0 && (
+                <div className="alert bg-sky-50 border-sky-200 text-sky-900 animate-slide-down !py-2 md:!py-3">
+                    <span className="text-xs md:text-sm">{trialNotesQuota.message}</span>
+                </div>
+            )}
             {error && (
                 <div className="alert alert-error animate-slide-down !py-2 md:!py-3">
                     <span className="text-xs md:text-sm">{error}</span>

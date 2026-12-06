@@ -31,6 +31,7 @@ import {
 import { mutateEntity, readThroughList, updateAlunoMutation } from '../offline'
 import type { ReadSource } from '../offline/readThrough'
 import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
+import { guardTrialCreate, TrialLimitError } from '../utils/trialMode'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
@@ -421,6 +422,16 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
 
             if (!escolaId) throw new Error('Escola não identificada')
 
+            // Limite global do modo teste (qualquer turma/classe)
+            const allowed = await guardTrialCreate(escolaId, 'aluno', escolaConfig)
+            if (!allowed) {
+                setShowModal(false)
+                setError(
+                    `Limite do modo teste: não pode cadastrar mais alunos em nenhuma turma/classe. Adquira uma assinatura.`,
+                )
+                return
+            }
+
             const result = await mutateEntity({
                 escolaId,
                 table: 'alunos',
@@ -450,6 +461,11 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
             setActiveTab('pessoal')
             loadAlunos()
         } catch (err) {
+            if (err instanceof TrialLimitError) {
+                setShowModal(false)
+                setError(err.message)
+                return
+            }
             const errorMessage = err instanceof Error ? err.message : String(err)
             setError(translateError(errorMessage))
         }
@@ -1470,7 +1486,20 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
                     size="sm"
                     icon={<Icons.UserPlus className="!w-4 !h-4" />}
                     onClick={() => {
-                        setShowModal(true)
+                        void (async () => {
+                            if (!escolaId) {
+                                setShowModal(true)
+                                return
+                            }
+                            const allowed = await guardTrialCreate(escolaId, 'aluno', escolaConfig)
+                            if (!allowed) {
+                                setError(
+                                    `Limite do modo teste: não pode cadastrar mais alunos em nenhuma turma/classe. Adquira uma assinatura.`,
+                                )
+                                return
+                            }
+                            setShowModal(true)
+                        })()
                     }}
                     className="!w-full md:!w-auto !min-h-[40px] h-10 px-4 text-sm"
                 >

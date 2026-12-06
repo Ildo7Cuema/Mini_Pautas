@@ -29,6 +29,10 @@ import { getStaffAreaLabel, getStaffCargoLabel } from '../utils/staffAccess'
 import { ConnectivityBadge, OfflineBanner } from './offline/ConnectivityBadge'
 import { LogoutPrepModal } from './offline/LogoutPrepModal'
 import { PWAInstallButton } from './PWAInstallButton'
+import { TrialBanner, TrialHeaderBadge } from './TrialBanner'
+import { BlockedSchoolMessage } from './BlockedSchoolMessage'
+import { useTrialUiStore } from '../stores/trialUiStore'
+import { MOTIVO_SEM_LICENCA } from '../utils/license'
 
 interface SidebarProps {
     children: ReactNode
@@ -59,6 +63,12 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
     const isHigherEdNav = tipoInstituicaoRaw === 'IES' || tipoInstituicaoRaw === 'CFP'
 
     const isSuperAdminUser = profile ? isSuperAdmin(profile) : false
+    const trialPlansOpen = useTrialUiStore((s) => s.plansModalOpen)
+    const trialPlansReason = useTrialUiStore((s) => s.plansModalReason)
+    const closeTrialPlans = useTrialUiStore((s) => s.closePlansModal)
+
+    const trialEscola =
+        escolaProfile || professorProfile?.escola || secretarioProfile?.escola || null
 
     // Notification state
     const [notificationPanelOpen, setNotificationPanelOpen] = useState(false)
@@ -1415,6 +1425,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                             </svg>
                         </div>
                         <h1 className="text-xl font-bold text-slate-800 tracking-tight">{getPageTitle()}</h1>
+                        <TrialHeaderBadge />
                     </div>
 
                     <div className="flex items-center gap-3 md:gap-6">
@@ -1510,10 +1521,25 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                 <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-8 scroll-smooth pb-[calc(1.25rem+env(safe-area-inset-bottom)+var(--bottom-nav-height))] md:pb-8">
                     <div className="page-enter max-w-7xl mx-auto w-full">
                         <OfflineBanner />
+                        <TrialBanner onNavigate={onNavigate} />
                         {children}
                     </div>
                 </div>
             </main>
+
+            {trialPlansOpen && trialEscola && (
+                <BlockedSchoolMessage
+                    type="blocked"
+                    reason={trialPlansReason || MOTIVO_SEM_LICENCA}
+                    entityType="escola"
+                    escolaNome={trialEscola.nome}
+                    escolaCodigo={trialEscola.codigo_escola}
+                    instituicaoId={trialEscola.id}
+                    tipoInstituicao="ESCOLA"
+                    canActivateSubscription={Boolean(isEscola)}
+                    onClose={closeTrialPlans}
+                />
+            )}
 
             {/* Mobile Bottom Navigation - Glassmorphism */}
             <nav
