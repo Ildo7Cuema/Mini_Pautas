@@ -6,7 +6,7 @@
 import { supabase } from '../lib/supabaseClient'
 import { getMeta, setMeta } from './db'
 import { addSyncLog } from './outbox'
-import { replaceTableSnapshot } from './entityStore'
+import { countEntities, replaceTableSnapshot } from './entityStore'
 import { OFFLINE_META_KEYS } from './types'
 import { getConnectivitySnapshot, refreshConnectivity } from './connectivity'
 import { mergeCriticalTable, notaMirrorId } from './conflicts'
@@ -70,6 +70,19 @@ export async function pullSchoolCatalog(
         return { ok: false, escolaId, counts, error: 'Sem ligação ao servidor' }
     }
 
+    const {
+        data: { session },
+    } = await supabase.auth.getSession()
+    if (!session) {
+        return {
+            ok: false,
+            escolaId,
+            counts,
+            error:
+                'Sessão necessária para descarregar o catálogo. Sem JWT o servidor devolve listas vazias e os dados offline locais seriam apagados.',
+        }
+    }
+
     try {
         await report('A preparar descarregamento…')
 
@@ -116,11 +129,24 @@ export async function pullSchoolCatalog(
                 console.warn('[offline] pull professores:', profErr.message)
                 counts.professores = 0
             } else {
-                counts.professores = await replaceTableSnapshot(
-                    escolaId,
-                    'professores',
-                    toMirrorRows(asRows(professores)),
-                )
+                const profRows = asRows(professores)
+                if (profRows.length === 0) {
+                    const localProf = await countEntities(escolaId, 'professores')
+                    if (localProf > 0) {
+                        console.warn(
+                            '[offline] pull professores vazio com catálogo local — a preservar dados locais',
+                        )
+                        counts.professores = localProf
+                    } else {
+                        counts.professores = await replaceTableSnapshot(escolaId, 'professores', [])
+                    }
+                } else {
+                    counts.professores = await replaceTableSnapshot(
+                        escolaId,
+                        'professores',
+                        toMirrorRows(profRows),
+                    )
+                }
             }
         }
 
@@ -133,12 +159,22 @@ export async function pullSchoolCatalog(
             .order('nome')
         if (turmasErr) throw turmasErr
         const turmaRows = asRows(turmas)
+        // Guard: empty remote + existing local usually means RLS/auth glitch — never wipe
+        if (turmaRows.length === 0) {
+            const localTurmas = await countEntities(escolaId, 'turmas')
+            if (localTurmas > 0) {
+                throw new Error(
+                    'Servidor devolveu 0 turmas mas este dispositivo já tem catálogo local — download abortado para não apagar dados offline',
+                )
+            }
+        }
         counts.turmas = await replaceTableSnapshot(escolaId, 'turmas', toMirrorRows(turmaRows))
         const turmaIds = turmaRows.map((t) => String(t.id)).filter(Boolean)
 
         // 4) Disciplinas + alunos + turma_professores via turma ids
         await report('A descarregar alunos e disciplinas…')
         if (turmaIds.length === 0) {
+            // Genuinely empty school (no local turmas either) — clear dependents
             counts.disciplinas = await replaceTableSnapshot(escolaId, 'disciplinas', [])
             counts.alunos = await replaceTableSnapshot(escolaId, 'alunos', [])
             counts.turma_professores = await replaceTableSnapshot(escolaId, 'turma_professores', [])

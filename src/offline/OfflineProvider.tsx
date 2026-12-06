@@ -44,7 +44,11 @@ function resolveEscolaId(auth: ReturnType<typeof useAuth>): string | null {
 export function OfflineProvider({ children }: { children: ReactNode }) {
     const auth = useAuth()
     const escolaId = resolveEscolaId(auth)
-    const value = useConnectivity({ escolaId })
+    // Soft-logout resume has profile but no JWT — never auto-pull (would wipe IndexedDB via empty RLS results)
+    const value = useConnectivity({
+        escolaId,
+        suspendRemoteSync: Boolean(auth.isOfflineResume),
+    })
     return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>
 }
 

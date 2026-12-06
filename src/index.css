@@ -299,6 +299,52 @@
     color: rgb(148 163 184);
   }
 
+  /* Mobile grade entry — rectangular, room for values like 9.5 / 10.0 */
+  .grade-input-mobile {
+    -moz-appearance: textfield;
+    appearance: textfield;
+    box-sizing: border-box;
+    width: 4.75rem !important;
+    min-width: 4.75rem;
+    height: 2.25rem !important;
+    padding: 0.25rem 0.4rem !important;
+    border-radius: 4px !important;
+    font-size: 0.9375rem !important;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .grade-input-mobile::-webkit-outer-spin-button,
+  .grade-input-mobile::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  /* Compact list toolbar filters (search / sort / status) */
+  .grades-list-filter {
+    box-sizing: border-box;
+    height: 2.25rem;
+    min-height: 2.25rem;
+    border-radius: 4px !important;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+  }
+
+  .grades-list-filter-select {
+    padding: 0 1.15rem 0 0.35rem;
+    text-overflow: clip;
+    white-space: nowrap;
+    overflow: hidden;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2394a3b8'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.25rem center;
+    background-size: 0.75rem;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
   /* Badge */
   .badge {
     @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;

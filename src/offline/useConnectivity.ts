@@ -17,8 +17,13 @@ import { listRecentSyncLog } from './outbox'
 import { setMeta } from './db'
 import { OFFLINE_META_KEYS, type SyncEngineState, type SyncLogEntry } from './types'
 
-export function useConnectivity(options?: { escolaId?: string | null }) {
+export function useConnectivity(options?: {
+    escolaId?: string | null
+    /** When true (offline resume without JWT), skip auto catalog pull / sync */
+    suspendRemoteSync?: boolean
+}) {
     const escolaId = options?.escolaId || undefined
+    const suspendRemoteSync = Boolean(options?.suspendRemoteSync)
     const [probe, setProbe] = useState<ProbeResult>(() => getConnectivitySnapshot())
     const [syncState, setSyncState] = useState<SyncEngineState | null>(null)
     const [history, setHistory] = useState<SyncLogEntry[]>([])
@@ -63,9 +68,10 @@ export function useConnectivity(options?: { escolaId?: string | null }) {
         void refreshCatalogStats(escolaId)
     }, [escolaId])
 
-    // Single coordinated pull+sync when online + escola known
+    // Single coordinated pull+sync when online + escola known (+ live JWT)
     useEffect(() => {
         if (!escolaId) return
+        if (suspendRemoteSync) return
         if (!(probe.browserOnline && probe.serverReachable)) return
         if (pullInFlight.current) return
 
@@ -95,7 +101,7 @@ export function useConnectivity(options?: { escolaId?: string | null }) {
         }
 
         void run()
-    }, [escolaId, probe.browserOnline, probe.serverReachable])
+    }, [escolaId, probe.browserOnline, probe.serverReachable, suspendRemoteSync])
 
     const refreshHistory = async () => {
         setHistory(await listRecentSyncLog(15))

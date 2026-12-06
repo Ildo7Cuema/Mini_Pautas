@@ -180,6 +180,16 @@ export async function ensureOfflineCatalog(escolaId: string): Promise<SyncEngine
         return emitState({ status: 'ERROR', lastError })
     }
 
+    // Without a live JWT, PostgREST often returns empty arrays (RLS) — replacing would wipe IndexedDB
+    const {
+        data: { session },
+    } = await supabase.auth.getSession()
+    if (!session) {
+        lastError =
+            'Sessão necessária para descarregar dados offline. Inicie sessão com Internet e tente novamente.'
+        return emitState({ status: 'ERROR', lastError })
+    }
+
     await refreshConnectivity()
     const probe = getConnectivitySnapshot()
     if (!probe.browserOnline) {
