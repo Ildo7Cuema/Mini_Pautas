@@ -63,6 +63,13 @@ interface Turma {
     nivel_ensino?: string
 }
 
+/** Supabase tipa joins !inner como array; em runtime many-to-one vem objecto. */
+function entityFromJoin<T extends { id: string }>(raw: T | T[] | null | undefined): T | null {
+    if (!raw) return null
+    const entity = Array.isArray(raw) ? raw[0] : raw
+    return entity?.id ? entity : null
+}
+
 interface GradesPageProps {
     searchQuery?: string
 }
@@ -285,8 +292,8 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                     console.log('✅ GradesPage: Using NEW model (turma_professores)')
                     const turmasMap = new Map<string, Turma>()
                     turmaProfsData.forEach((tp) => {
-                        const turma = tp.turmas as Turma
-                        if (!turmasMap.has(turma.id)) {
+                        const turma = entityFromJoin(tp.turmas as Turma | Turma[])
+                        if (turma && !turmasMap.has(turma.id)) {
                             turmasMap.set(turma.id, {
                                 id: turma.id,
                                 nome: turma.nome,
@@ -320,8 +327,8 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                     // Extract unique turmas
                     const turmasMap = new Map<string, Turma>()
                     data?.forEach((disc) => {
-                        const turma = disc.turmas as Turma
-                        if (!turmasMap.has(turma.id)) {
+                        const turma = entityFromJoin(disc.turmas as Turma | Turma[])
+                        if (turma && !turmasMap.has(turma.id)) {
                             turmasMap.set(turma.id, {
                                 id: turma.id,
                                 nome: turma.nome,
@@ -484,7 +491,9 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                 if (!turmaProfsError && turmaProfsData && turmaProfsData.length > 0) {
                     // NEW MODEL: Extract disciplinas from turma_professores
                     console.log('✅ GradesPage: Using NEW model (turma_professores)')
-                    disciplinasData = turmaProfsData.map((tp) => tp.disciplinas as Disciplina)
+                    disciplinasData = turmaProfsData
+                        .map((tp) => entityFromJoin(tp.disciplinas as Disciplina | Disciplina[]))
+                        .filter((d): d is Disciplina => d != null)
                 } else {
                     // OLD MODEL fallback: Query disciplinas directly
                     console.log('⚠️ GradesPage: Falling back to OLD model (disciplinas.professor_id)')
