@@ -239,11 +239,11 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
         setShowLogoutPrep(true)
     }
 
-    const handleConfirmLogout = () => {
+    const handleConfirmLogout = (mode: 'soft' | 'hard') => {
         setShowLogoutPrep(false)
         setMobileMenuOpen(false)
         void setAppIconBadge(0)
-        void signOut()
+        void signOut({ mode })
     }
 
     const getOrgSubtitle = (): string | null => {
@@ -499,6 +499,16 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
             showInMobile: true,
         },
         {
+            name: 'Horários',
+            icon: (
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+            ),
+            path: 'horarios',
+            showInMobile: true,
+        },
+        {
             name: 'Pagamentos',
             icon: (
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -654,6 +664,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
         if (item.path === 'teachers') return isEscola // Only show teachers menu for School Admins
         if (item.path === 'staff') return isEscola // Only show staff menu for School Admins
         if (item.path === 'classes' || item.path === 'propinas') return isEscola // Hide for professors
+            if (item.path === 'horarios') return isEscola || isProfessor // Escola gere; docente vê publicados
         if (item.path === 'subscription') return isEscola || isDirecaoMunicipalRole || isDirecaoProvincialRole
         if (item.path === 'matriculas') return isEscola && !isHigherEdNav // Progressão MED — ocultar em IES/CFP
         if (item.path === 'censo-escolar') return isEscola && !isHigherEdNav // Censo MED only
@@ -683,6 +694,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
         'he-inscricoes',
         'he-trabalhos-finais',
         'classes',
+        'horarios',
         'teachers',
         'staff',
         'reforma-previsao',
@@ -1247,8 +1259,12 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
     const finalNavItems = getFinalNavItems()
 
     // Items for mobile bottom nav (max 5)
-    const mobileNavItems = finalNavItems.filter(item => item.showInMobile)
-    // Add "More" button for mobile
+    // Barra inferior: no máximo 4 atalhos + «Mais» (1 linha). O resto vai para o sheet «Mais».
+    const PRIMARY_MOBILE_SLOTS = 4
+    const preferredMobile = finalNavItems.filter(item => item.showInMobile)
+    const mobileNavItems = preferredMobile.slice(0, PRIMARY_MOBILE_SLOTS)
+    const mobilePrimaryPaths = new Set(mobileNavItems.map(item => item.path))
+    const mobileMoreItems = finalNavItems.filter(item => !mobilePrimaryPaths.has(item.path))
     const moreIcon = (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
@@ -1388,7 +1404,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
             </aside>
 
             {/* Main Content */}
-            <main className="flex-1 flex flex-col overflow-hidden pb-[calc(env(safe-area-inset-bottom)+60px)] md:pb-0 z-10">
+            <main className="flex-1 flex flex-col overflow-hidden z-10">
                 {/* Header - Responsive */}
                 <header className="h-16 bg-white/80 backdrop-blur-md border-b border-slate-200/60 flex items-center justify-between px-4 md:px-8 z-20 sticky top-0 overflow-visible">
                     <div className="flex items-center gap-4">
@@ -1491,7 +1507,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                 </header>
 
                 {/* Content Area with Page Transition */}
-                <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-8 scroll-smooth">
+                <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-8 scroll-smooth pb-[calc(1.25rem+env(safe-area-inset-bottom)+var(--bottom-nav-height))] md:pb-8">
                     <div className="page-enter max-w-7xl mx-auto w-full">
                         <OfflineBanner />
                         {children}
@@ -1500,23 +1516,19 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
             </main>
 
             {/* Mobile Bottom Navigation - Glassmorphism */}
-            <nav className="mobile-bottom-nav md:hidden fixed bottom-4 left-4 right-4 bg-white/90 backdrop-blur-xl border border-white/20 shadow-lg shadow-black/5 rounded-2xl z-40 overflow-hidden isolate"
+            <nav
+                className="mobile-bottom-nav md:hidden fixed bottom-3 left-3 right-3 bg-white/95 backdrop-blur-xl border border-white/20 shadow-lg shadow-black/10 rounded-2xl z-40 overflow-hidden isolate"
                 style={{
                     paddingBottom: 'max(env(safe-area-inset-bottom), 0px)',
                     boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06), 0 0 0 1px rgba(0, 0, 0, 0.05)'
                 }}
             >
-                {/* Active Indicator Background */}
-                <div className="absolute inset-0 z-0 pointer-events-none">
-                    {/* We could add a sliding pill here if we calculated position, but simpler to style the buttons */}
-                </div>
-
-                <div className="grid grid-cols-5 items-center relative z-10">
+                <div className="grid grid-cols-5 items-stretch relative z-10">
                     {mobileNavItems.map((item) => (
                         <button
                             key={item.path}
                             onClick={() => handleMobileNav(item.path)}
-                            className={`relative flex flex-col items-center justify-center py-3 px-1 transition-all duration-300 ${currentPage === item.path
+                            className={`relative flex flex-col items-center justify-center py-2.5 px-1 min-h-[52px] transition-all duration-300 ${currentPage === item.path
                                 ? 'text-primary-600'
                                 : 'text-slate-400 hover:text-slate-600'
                                 }`}
@@ -1526,20 +1538,22 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                             <div className={`transition-transform duration-200 ${currentPage === item.path ? 'scale-110 -translate-y-0.5' : ''}`}>
                                 {item.icon}
                             </div>
-                            <span className={`text-[10px] mt-1 font-medium leading-none transition-all duration-200 ${currentPage === item.path ? 'opacity-100 font-bold' : 'opacity-70'}`}>
+                            <span className={`text-[10px] mt-0.5 font-medium leading-none truncate max-w-full px-0.5 transition-all duration-200 ${currentPage === item.path ? 'opacity-100 font-bold' : 'opacity-70'}`}>
                                 {item.name}
                             </span>
                         </button>
                     ))}
-                    {/* More Button */}
                     <button
                         onClick={() => handleMobileNav('more')}
-                        className="relative flex flex-col items-center justify-center py-3 px-1 transition-all duration-200 text-slate-400 active:text-slate-600"
+                        className={`relative flex flex-col items-center justify-center py-2.5 px-1 min-h-[52px] transition-all duration-200 ${mobileMenuOpen || mobileMoreItems.some(i => i.path === currentPage)
+                            ? 'text-primary-600'
+                            : 'text-slate-400 active:text-slate-600'
+                            }`}
                     >
                         <div className="transition-transform active:scale-95">
                             {moreIcon}
                         </div>
-                        <span className="text-[10px] mt-1 font-medium leading-none opacity-70">Mais</span>
+                        <span className="text-[10px] mt-0.5 font-medium leading-none opacity-70">Mais</span>
                     </button>
                 </div>
             </nav>
@@ -1553,16 +1567,16 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                         onClick={() => setMobileMenuOpen(false)}
                     />
 
-                    {/* Menu Panel */}
-                    <div className="absolute bottom-4 left-4 right-4 bg-white/95 backdrop-blur-xl rounded-2xl p-2 pb-6 animate-slide-up shadow-2xl safe-area-inset-bottom ring-1 ring-slate-200">
-                        <div className="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-6 mt-2" />
+                    {/* Menu Panel — sobe acima da bottom bar */}
+                    <div className="absolute bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] left-3 right-3 max-h-[min(70vh,28rem)] overflow-y-auto bg-white/95 backdrop-blur-xl rounded-2xl p-2 pb-4 animate-slide-up shadow-2xl ring-1 ring-slate-200">
+                        <div className="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mb-4 mt-2" />
 
                         <div className="space-y-1">
-                            {finalNavItems.filter(item => !item.showInMobile).map((item) => (
+                            {mobileMoreItems.map((item) => (
                                 <button
                                     key={item.path}
                                     onClick={() => handleMobileNav(item.path)}
-                                    className={`w-full flex items-center gap-4 px-4 py-3.5 rounded-xl transition-all ${currentPage === item.path
+                                    className={`w-full flex items-center gap-4 px-4 py-3 rounded-xl transition-all ${currentPage === item.path
                                         ? 'bg-primary-50 text-primary-600 font-semibold'
                                         : 'text-slate-700 hover:bg-slate-50'
                                         }`}
@@ -1579,7 +1593,7 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                             {/* Logout */}
                             <button
                                 onClick={handleSignOut}
-                                className="w-full flex items-center gap-4 px-4 py-3.5 rounded-xl text-red-600 hover:bg-red-50 transition-all active:scale-[0.98]"
+                                className="w-full flex items-center gap-4 px-4 py-3 rounded-xl text-red-600 hover:bg-red-50 transition-all active:scale-[0.98]"
                             >
                                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />

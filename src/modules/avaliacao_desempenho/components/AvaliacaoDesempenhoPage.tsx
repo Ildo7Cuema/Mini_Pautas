@@ -170,18 +170,24 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
     }
 
     return (
-        <div className="space-y-6 pb-24 md:pb-8 animate-fade-in">
-            <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
-                        Avaliação de Desempenho
-                    </h1>
-                    <p className="text-sm text-slate-500 mt-1 max-w-2xl">
-                        Regime Jurídico dos Agentes de Educação — Decreto Presidencial n.º 28/22.
-                        Modelos oficiais DP 28/22: Anexos II–IV (p. 977+) e mapa geral (Art. 32.º).
-                    </p>
+        <div className="space-y-4 md:space-y-6 pb-8 animate-fade-in">
+            <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 md:w-12 md:h-12 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0">
+                        <svg className="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                        </svg>
+                    </div>
+                    <div className="min-w-0">
+                        <h1 className="text-xl md:text-2xl font-semibold text-slate-900 tracking-tight truncate">
+                            Avaliação de Desempenho
+                        </h1>
+                        <p className="text-sm text-slate-500 leading-snug mt-0.5">
+                            DP n.º 28/22 · Anexos II–IV e mapa geral (Art. 32.º)
+                        </p>
+                    </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex gap-2 w-full md:w-auto">
                     <button
                         type="button"
                         onClick={() => {
@@ -190,26 +196,26 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                             setTipoPeriodo('ANO_LECTIVO')
                             setShowNovoCiclo(true)
                         }}
-                        className="min-h-[44px] px-4 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
+                        className="flex-1 md:flex-none h-10 px-4 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
                     >
                         Novo ciclo
                     </button>
                     <button
                         type="button"
                         onClick={() => onNavigate?.('avaliacao-desempenho-mapa')}
-                        className="min-h-[44px] px-4 rounded-xl border border-slate-200 text-slate-700 text-sm font-medium hover:bg-slate-50"
+                        className="flex-1 md:flex-none h-10 px-4 rounded-xl border border-slate-200 text-slate-700 text-sm font-medium hover:bg-slate-50"
                     >
                         Mapa geral
                     </button>
                 </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 md:p-5 space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 md:p-5 space-y-3 md:space-y-4 overflow-hidden">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div>
+                    <div className="min-w-0">
                         <label className="block text-xs font-medium text-slate-500 mb-1">Ciclo</label>
                         <select
-                            className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm min-h-[44px]"
+                            className="w-full rounded-xl border border-slate-200 px-3 h-11 text-sm"
                             value={effectiveCicloId || ''}
                             onChange={e => setCicloId(e.target.value)}
                             disabled={loadingCiclos}
@@ -223,12 +229,12 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                             ))}
                         </select>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                         <label className="block text-xs font-medium text-slate-500 mb-1">
                             Período
                         </label>
                         <select
-                            className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm min-h-[44px]"
+                            className="w-full rounded-xl border border-slate-200 px-3 h-11 text-sm"
                             value={periodo}
                             onChange={e => setPeriodo(e.target.value as PeriodoAvaliacao | '')}
                         >
@@ -244,7 +250,7 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                         {cicloActivo?.estado === 'ABERTO' && (
                             <button
                                 type="button"
-                                className="min-h-[44px] px-3 rounded-xl border border-slate-200 text-sm text-slate-700 hover:bg-slate-50"
+                                className="w-full md:w-auto h-11 px-3 rounded-xl border border-slate-200 text-sm text-slate-700 hover:bg-slate-50"
                                 disabled={busy || !cicloActivo}
                                 onClick={async () => {
                                     if (!cicloActivo) return
@@ -263,7 +269,7 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                         {cicloActivo?.estado === 'ENCERRADO' && (
                             <button
                                 type="button"
-                                className="min-h-[44px] px-3 rounded-xl border border-slate-200 text-sm text-slate-700 hover:bg-slate-50"
+                                className="w-full md:w-auto h-11 px-3 rounded-xl border border-slate-200 text-sm text-slate-700 hover:bg-slate-50"
                                 disabled={busy || !cicloActivo}
                                 onClick={async () => {
                                     if (!cicloActivo) return
@@ -282,12 +288,12 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                     </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row flex-wrap gap-2 pt-1">
+                <div className="flex flex-col md:flex-row gap-2 pt-1">
                     <button
                         type="button"
                         disabled={busy || !periodo || cicloActivo?.tipo_periodo !== 'ANO_LECTIVO'}
                         onClick={() => handleGerar('PROFESSOR')}
-                        className="min-h-[44px] px-4 rounded-xl bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-40"
+                        className="w-full md:w-auto h-11 px-4 rounded-xl bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-40"
                         title="Requer ciclo ANO_LECTIVO e período seleccionado"
                     >
                         Gerar fichas docentes
@@ -296,7 +302,7 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                         type="button"
                         disabled={busy || !periodo || cicloActivo?.tipo_periodo !== 'ANO_CIVIL'}
                         onClick={() => handleGerar('FUNCIONARIO')}
-                        className="min-h-[44px] px-4 rounded-xl bg-teal-700 text-white text-sm font-medium hover:bg-teal-800 disabled:opacity-40"
+                        className="w-full md:w-auto h-11 px-4 rounded-xl bg-teal-700 text-white text-sm font-medium hover:bg-teal-800 disabled:opacity-40"
                         title="Requer ciclo ANO_CIVIL e período seleccionado"
                     >
                         Gerar fichas funcionários
@@ -304,10 +310,10 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                 </div>
 
                 {msg && (
-                    <p className="text-sm text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2">{msg}</p>
+                    <p className="text-sm text-emerald-700 bg-emerald-50 rounded-xl px-3 py-2">{msg}</p>
                 )}
                 {err && (
-                    <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{err}</p>
+                    <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{err}</p>
                 )}
             </div>
 
@@ -318,7 +324,7 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                     </h2>
                 </div>
 
-                <div className="hidden md:block overflow-x-auto">
+                <div className="hidden lg:block overflow-x-auto">
                     <table className="w-full text-sm">
                         <thead className="bg-slate-50 text-slate-500 text-left">
                             <tr>
@@ -391,7 +397,10 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                     </table>
                 </div>
 
-                <div className="md:hidden divide-y divide-slate-100">
+                <div className="lg:hidden divide-y divide-slate-100">
+                    {loadingAval && (
+                        <p className="px-4 py-8 text-center text-slate-400 text-sm">A carregar…</p>
+                    )}
                     {!loadingAval && filtered.length === 0 && (
                         <p className="px-4 py-8 text-center text-slate-400 text-sm">
                             Sem fichas neste ciclo.
@@ -402,25 +411,51 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                             a.avaliado_tipo === 'PROFESSOR'
                                 ? a.professor?.nome_completo
                                 : a.funcionario?.nome_completo
+                        const initials = (nome || '?')
+                            .split(' ')
+                            .filter(Boolean)
+                            .map(n => n[0])
+                            .join('')
+                            .slice(0, 2)
+                            .toUpperCase()
                         return (
                             <button
                                 key={a.id}
                                 type="button"
                                 onClick={() => setFichaId(a.id)}
-                                className="w-full text-left px-4 py-4 hover:bg-slate-50 active:bg-slate-100"
+                                className="w-full text-left px-3 py-2.5 flex items-center gap-2.5 min-w-0 hover:bg-slate-50 active:bg-slate-100 touch-feedback"
                             >
-                                <p className="font-medium text-slate-900">{nome || '—'}</p>
-                                <p className="text-xs text-slate-500 mt-1">
-                                    {a.avaliado_tipo === 'PROFESSOR' ? 'Docente' : 'Funcionário'} ·{' '}
-                                    {PERIODO_LABELS[a.periodo]} · {ESTADO_AVALIACAO_LABELS[a.estado]}
-                                </p>
-                                <p className="text-sm text-slate-700 mt-1">
-                                    CF:{' '}
-                                    {a.classificacao_final != null
-                                        ? a.classificacao_final.toFixed(2)
-                                        : '—'}{' '}
-                                    · {labelMencao(a.mencao)}
-                                </p>
+                                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold shrink-0">
+                                    {initials}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <p className="text-[15px] font-semibold text-slate-900 truncate" title={nome || undefined}>
+                                        {nome || '—'}
+                                    </p>
+                                    <p className="text-xs text-slate-500 mt-0.5 truncate">
+                                        {a.avaliado_tipo === 'PROFESSOR' ? 'Docente' : 'Funcionário'}
+                                        <span className="text-slate-300 mx-1">·</span>
+                                        {PERIODO_LABELS[a.periodo]}
+                                        <span className="text-slate-300 mx-1">·</span>
+                                        CF{' '}
+                                        {a.classificacao_final != null
+                                            ? a.classificacao_final.toFixed(2)
+                                            : '—'}
+                                    </p>
+                                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                                        <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600">
+                                            {ESTADO_AVALIACAO_LABELS[a.estado]}
+                                        </span>
+                                        {labelMencao(a.mencao) !== '—' && (
+                                            <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-medium bg-blue-50 text-blue-700">
+                                                {labelMencao(a.mencao)}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                                <svg className="w-5 h-5 text-slate-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                                </svg>
                             </button>
                         )
                     })}
@@ -555,7 +590,7 @@ export const AvaliacaoDesempenhoPage: React.FC<AvaliacaoDesempenhoPageProps> = (
                         )}
                     </div>
 
-                    <div className="flex-shrink-0 px-5 py-3.5 border-t border-slate-100 bg-slate-50/80 flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
+                    <div className="flex-shrink-0 px-5 py-3.5 border-t border-slate-100 bg-slate-50/80 flex flex-col-reverse md:flex-row gap-2 md:justify-end">
                         <button
                             type="button"
                             disabled={busy}

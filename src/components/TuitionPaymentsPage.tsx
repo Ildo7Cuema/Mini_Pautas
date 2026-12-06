@@ -1185,24 +1185,22 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
     }
 
     return (
-        <div className="space-y-6 pb-24 md:pb-0">
+        <div className="space-y-5 md:space-y-6 pb-8 md:pb-0">
             <OfflineDataNotice
                 source={dataSource}
                 entityLabel="propinas"
                 emptyLocal={Boolean(dataSource === 'local' && turmas.length === 0 && pagamentos.length === 0)}
             />
             {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900">Gestão de Propinas</h1>
-                    <div className="flex items-center gap-2 mt-1">
-                        <p className="text-slate-500">Controlo de pagamentos - Ano Lectivo:</p>
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
+                <div className="min-w-0">
+                    <h1 className="text-xl md:text-2xl font-bold text-slate-900 truncate">Gestão de Propinas</h1>
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                        <p className="text-sm text-slate-500">Ano lectivo</p>
                         <select
                             value={currentYear}
                             onChange={(e) => {
                                 setCurrentYear(Number(e.target.value))
-                                // Trigger data reload is handled by useEffect on escolaId/currentYear dependencies
-                                // But we verify dependency array below
                             }}
                             className="bg-slate-100 border-none rounded-lg text-slate-700 font-bold py-0.5 px-2 text-sm focus:ring-2 focus:ring-primary-500 cursor-pointer"
                         >
@@ -1212,59 +1210,49 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                         </select>
                     </div>
                 </div>
-                <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-                    {/* Current configured tuition value — always visible, editable by school admin */}
-                    <div className="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center w-full md:w-auto">
+                    <div className="inline-flex items-center gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl min-w-0 flex-1 md:flex-none">
                         <div className="min-w-0">
-                            <p className="text-[11px] uppercase tracking-wide text-slate-500 font-medium">Mensalidade</p>
-                            <p className="text-sm font-bold text-slate-900 tabular-nums">
+                            <p className="text-[10px] uppercase tracking-wide text-slate-500 font-medium">Mensalidade</p>
+                            <p className="text-sm font-bold text-slate-900 tabular-nums truncate">
                                 {config?.valor_mensalidade
                                     ? formatarValor(config.valor_mensalidade)
                                     : 'Não configurada'}
                             </p>
-                            {config?.valor_mensalidade ? (
-                                <p className="text-[11px] text-slate-500">
-                                    {mesesLectivos.length === 1
-                                        ? '1 mês lectivo'
-                                        : `${mesesLectivos.length} meses lectivos`}
-                                </p>
-                            ) : null}
                         </div>
                         {!secretarioProfile && (
                             <button
                                 onClick={() => setShowConfigModal(true)}
-                                className="ml-1 inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-100 hover:border-slate-300 transition-colors"
+                                className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-100 shrink-0"
                                 title={config ? 'Editar valor e meses lectivos' : 'Configurar valor e meses lectivos'}
                             >
-                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                </svg>
                                 {config ? 'Editar' : 'Definir'}
                             </button>
                         )}
                     </div>
-                    <button
-                        onClick={() => setShowExportModal(true)}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors font-medium"
-                    >
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                        </svg>
-                        Imprimir Lista
-                    </button>
-                    {/* Hide Configurar button for secretário - they cannot configure tuition values */}
-                    {!secretarioProfile && (
+                    <div className="flex gap-2">
                         <button
-                            onClick={() => setShowConfigModal(true)}
-                            className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200 transition-colors font-medium"
+                            onClick={() => setShowExportModal(true)}
+                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 h-10 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors text-sm font-medium"
                         >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                             </svg>
-                            Configurar
+                            Imprimir
                         </button>
-                    )}
+                        {!secretarioProfile && (
+                            <button
+                                onClick={() => setShowConfigModal(true)}
+                                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 h-10 bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200 transition-colors text-sm font-medium"
+                            >
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                </svg>
+                                Configurar
+                            </button>
+                        )}
+                    </div>
                 </div>
             </div>
 
@@ -1457,18 +1445,16 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                                     const pendentes = pagamentosVisiveis.filter(p => p.status !== 'pago' && isMesCobravel(p.mes)).length
 
                                     return (
-                                        <div key={aluno.id} className="tuition-student-card">
-                                            <div className="flex items-center justify-between mb-3">
-                                                <div className="flex items-center gap-3">
-                                                    <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-indigo-500 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-sm">
-                                                        {aluno.nome_completo.split(' ').map(n => n[0]).join('').substring(0, 2)}
-                                                    </div>
-                                                    <div>
-                                                        <p className="font-semibold text-slate-900">{aluno.nome_completo}</p>
-                                                        <p className="text-xs text-slate-500">{aluno.numero_processo}</p>
-                                                    </div>
+                                        <div key={aluno.id} className="tuition-student-card overflow-hidden">
+                                            <div className="flex items-center gap-2.5 mb-2.5 min-w-0">
+                                                <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-indigo-500 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-sm shrink-0">
+                                                    {aluno.nome_completo.split(' ').map(n => n[0]).join('').substring(0, 2)}
                                                 </div>
-                                                <span className={`payment-status ${pendentes === 0 ? 'payment-status-paid' : pendentes <= 2 ? 'payment-status-pending' : 'payment-status-overdue'}`}>
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="font-semibold text-slate-900 text-[15px] truncate">{aluno.nome_completo}</p>
+                                                    <p className="text-xs text-slate-500 truncate">{aluno.numero_processo}</p>
+                                                </div>
+                                                <span className={`payment-status shrink-0 ${pendentes === 0 ? 'payment-status-paid' : pendentes <= 2 ? 'payment-status-pending' : 'payment-status-overdue'}`}>
                                                     {pendentes === 0 ? '✓ Em dia' : `${pendentes} pend.`}
                                                 </span>
                                             </div>
@@ -1592,31 +1578,22 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                                 const totalPendente = pagamentosVisiveis.filter(p => p.status !== 'pago' && isMesCobravel(p.mes)).length
 
                                 return (
-                                    <div key={aluno.id} className="tuition-student-card">
-                                        <div className="flex items-center justify-between mb-3">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-11 h-11 bg-gradient-to-br from-primary-500 to-indigo-500 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-sm">
-                                                    {aluno.nome_completo.split(' ').map(n => n[0]).join('').substring(0, 2)}
-                                                </div>
-                                                <div>
-                                                    <p className="font-semibold text-slate-900">{aluno.nome_completo}</p>
-                                                    <p className="text-sm text-slate-500">{aluno.numero_processo} • {(aluno as any).turma?.nome || 'Sem turma'}</p>
-                                                </div>
+                                    <div key={aluno.id} className="tuition-student-card overflow-hidden">
+                                        <div className="flex items-center gap-2.5 mb-2.5 min-w-0">
+                                            <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-indigo-500 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-sm shrink-0">
+                                                {aluno.nome_completo.split(' ').map(n => n[0]).join('').substring(0, 2)}
                                             </div>
-                                            <span className={`payment-status ${totalPendente === 0
+                                            <div className="flex-1 min-w-0">
+                                                <p className="font-semibold text-slate-900 text-[15px] truncate">{aluno.nome_completo}</p>
+                                                <p className="text-xs text-slate-500 truncate">{aluno.numero_processo} · {(aluno as any).turma?.nome || 'Sem turma'}</p>
+                                            </div>
+                                            <span className={`payment-status shrink-0 ${totalPendente === 0
                                                 ? 'payment-status-paid'
                                                 : totalPendente <= 2
                                                     ? 'payment-status-pending'
                                                     : 'payment-status-overdue'
                                                 }`}>
-                                                {totalPendente === 0 ? (
-                                                    <>
-                                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                                        </svg>
-                                                        Em dia
-                                                    </>
-                                                ) : `${totalPendente} pend.`}
+                                                {totalPendente === 0 ? '✓ Em dia' : `${totalPendente} pend.`}
                                             </span>
                                         </div>
                                         {/* Month Pills — only lective months */}
@@ -1660,47 +1637,38 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                             {/* Mobile: Card View */}
                             <div className="md:hidden space-y-3">
                                 {pagamentos.map(pag => (
-                                    <div key={pag.id} className="tuition-student-card">
-                                        <div className="flex items-start justify-between mb-3">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 bg-gradient-to-br from-emerald-500 to-green-600 rounded-xl flex items-center justify-center text-white shadow-sm">
-                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                                    </svg>
-                                                </div>
-                                                <div>
-                                                    <p className="font-semibold text-slate-900">{pag.aluno?.nome_completo || '-'}</p>
-                                                    <p className="text-xs text-slate-500">{pag.aluno?.numero_processo}</p>
-                                                </div>
+                                    <div key={pag.id} className="tuition-student-card overflow-hidden">
+                                        <div className="flex items-center gap-2.5 mb-2 min-w-0">
+                                            <div className="w-10 h-10 bg-gradient-to-br from-emerald-500 to-green-600 rounded-xl flex items-center justify-center text-white shadow-sm shrink-0">
+                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                                </svg>
                                             </div>
-                                            <span className="text-lg font-bold text-emerald-600">{formatarValor(pag.valor)}</span>
+                                            <div className="flex-1 min-w-0">
+                                                <p className="font-semibold text-slate-900 text-[15px] truncate">{pag.aluno?.nome_completo || '-'}</p>
+                                                <p className="text-xs text-slate-500 truncate">
+                                                    {pag.aluno?.numero_processo}
+                                                    <span className="text-slate-300 mx-1">·</span>
+                                                    {getNomeMes(pag.mes_referencia)} {pag.ano_referencia}
+                                                </p>
+                                            </div>
+                                            <span className="text-sm font-bold text-emerald-600 tabular-nums shrink-0">{formatarValor(pag.valor)}</span>
                                         </div>
-                                        <div className="flex items-center justify-between text-sm">
-                                            <span className="text-slate-500">
-                                                {getNomeMes(pag.mes_referencia)} {pag.ano_referencia}
-                                            </span>
-                                            <span className="text-slate-500">
-                                                {new Date(pag.data_pagamento).toLocaleDateString('pt-AO')}
-                                            </span>
-                                        </div>
-                                        <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-100">
-                                            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-mono ${estadoPagamento(pag) === 'anulado' ? 'bg-red-100 text-red-700 line-through' : 'bg-slate-100 text-slate-700'}`}>
+                                        <div className="flex items-center justify-between gap-2 mt-2.5 pt-2.5 border-t border-slate-100">
+                                            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-mono truncate max-w-[45%] ${estadoPagamento(pag) === 'anulado' ? 'bg-red-100 text-red-700 line-through' : 'bg-slate-100 text-slate-700'}`}>
                                                 {pag.numero_recibo}
                                                 {estadoPagamento(pag) === 'anulado' && (
                                                     <span className="ml-1 no-underline font-sans font-semibold text-[10px]">ANULADO</span>
                                                 )}
                                             </span>
-                                            <div className="flex items-center gap-2" data-testid="pagamento-acoes">
+                                            <div className="flex items-center gap-1.5 shrink-0" data-testid="pagamento-acoes">
                                                 <button
                                                     type="button"
                                                     onClick={() => handleViewReceipt(pag)}
                                                     title="Ver factura-recibo"
                                                     aria-label="Ver recibo"
-                                                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-primary-50 text-primary-700 rounded-xl text-sm font-semibold hover:bg-primary-100 transition-colors min-h-touch"
+                                                    className="inline-flex items-center gap-1 px-2.5 h-9 bg-primary-50 text-primary-700 rounded-xl text-xs font-semibold hover:bg-primary-100 transition-colors"
                                                 >
-                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                                                    </svg>
                                                     Recibo
                                                 </button>
                                                 {estadoPagamento(pag) !== 'anulado' ? (
@@ -1714,11 +1682,8 @@ export const TuitionPaymentsPage: React.FC<TuitionPaymentsPageProps> = ({ search
                                                         }
                                                         aria-label="Anular recibo"
                                                         data-testid="btn-anular-recibo-lista"
-                                                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-red-600 text-white rounded-xl text-sm font-semibold hover:bg-red-700 transition-colors min-h-touch"
+                                                        className="inline-flex items-center gap-1 px-2.5 h-9 bg-red-600 text-white rounded-xl text-xs font-semibold hover:bg-red-700 transition-colors"
                                                     >
-                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                        </svg>
                                                         Anular
                                                     </button>
                                                 ) : (

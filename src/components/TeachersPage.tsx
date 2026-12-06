@@ -12,6 +12,13 @@ import { supabase } from '../lib/supabaseClient'
 import { Card, CardBody } from './ui/Card'
 import { Input } from './ui/Input'
 import { Icons } from './ui/Icons'
+import {
+    NativeAvatar,
+    NativeIconButton,
+    NativeListRow,
+    nativeEntityCardClass,
+    nativeEntityGridClass,
+} from './ui/NativeListRow'
 import { translateError } from '../utils/translations'
 import { ConfirmModal } from './ui/ConfirmModal'
 import { FormModal } from './ui/FormModal'
@@ -397,23 +404,33 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                     <div className="skeleton h-10 w-36 rounded-xl"></div>
                 </div>
                 {/* Grid Skeleton */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className={nativeEntityGridClass}>
                     {[1, 2, 3, 4, 5, 6].map((i) => (
-                        <div key={i} className="card p-4">
-                            <div className="flex items-start gap-3 mb-4">
-                                <div className="skeleton w-12 h-12 rounded-xl"></div>
-                                <div className="flex-1">
-                                    <div className="skeleton h-5 w-32 mb-2 rounded"></div>
-                                    <div className="skeleton h-3 w-40 rounded"></div>
+                        <div key={i} className="card p-3.5 lg:p-4 overflow-hidden">
+                            <div className="flex items-center gap-3 lg:hidden">
+                                <div className="skeleton w-11 h-11 rounded-2xl shrink-0"></div>
+                                <div className="flex-1 min-w-0">
+                                    <div className="skeleton h-4 w-28 mb-2 rounded"></div>
+                                    <div className="skeleton h-3 w-36 rounded"></div>
                                 </div>
+                                <div className="skeleton h-8 w-16 rounded-lg shrink-0"></div>
                             </div>
-                            <div className="space-y-2 mb-4">
-                                <div className="skeleton h-10 w-full rounded-lg"></div>
-                                <div className="skeleton h-10 w-full rounded-lg"></div>
-                            </div>
-                            <div className="flex gap-2">
-                                <div className="skeleton h-10 flex-1 rounded-xl"></div>
-                                <div className="skeleton h-10 w-10 rounded-xl"></div>
+                            <div className="hidden lg:block">
+                                <div className="flex items-start gap-3 mb-4">
+                                    <div className="skeleton w-12 h-12 rounded-xl"></div>
+                                    <div className="flex-1">
+                                        <div className="skeleton h-5 w-32 mb-2 rounded"></div>
+                                        <div className="skeleton h-3 w-40 rounded"></div>
+                                    </div>
+                                </div>
+                                <div className="space-y-2 mb-4">
+                                    <div className="skeleton h-10 w-full rounded-lg"></div>
+                                    <div className="skeleton h-10 w-full rounded-lg"></div>
+                                </div>
+                                <div className="flex gap-2">
+                                    <div className="skeleton h-10 flex-1 rounded-xl"></div>
+                                    <div className="skeleton h-10 w-10 rounded-xl"></div>
+                                </div>
                             </div>
                         </div>
                     ))}
@@ -425,14 +442,14 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
     return (
         <div className="space-y-4 md:space-y-6 pb-24 md:pb-6">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-500/25">
-                        <Icons.User className="w-6 h-6 text-white" />
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 md:w-12 md:h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center shadow-md shadow-blue-500/25 shrink-0">
+                        <Icons.User className="w-5 h-5 md:w-6 md:h-6 text-white" />
                     </div>
-                    <div>
-                        <h2 className="text-xl md:text-2xl font-bold text-slate-900">{docentesLabel}</h2>
-                        <p className="text-sm text-slate-500">
+                    <div className="min-w-0">
+                        <h2 className="text-xl md:text-2xl font-bold text-slate-900 truncate">{docentesLabel}</h2>
+                        <p className="text-sm text-slate-500 leading-snug">
                             {isHigherEd
                                 ? `Gira o corpo de ${docentesLabel.toLowerCase()} d${instituicaoLabel === 'Instituição' ? 'a' : 'o'} ${instituicaoLabel.toLowerCase()}`
                                 : 'Gerencie o corpo docente da escola'}
@@ -450,9 +467,9 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                         setShowModal(true)
                     }}
                     title={isOffline ? 'Disponível apenas com Internet' : undefined}
-                    className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-xl transition-all duration-200 shadow-md shadow-blue-500/25 min-h-touch touch-feedback w-full sm:w-auto"
+                    className="flex items-center justify-center gap-2 px-4 h-10 md:px-5 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-all duration-200 shadow-md shadow-blue-500/25 touch-feedback w-full md:w-auto"
                 >
-                    <Icons.UserPlus className="w-5 h-5" />
+                    <Icons.UserPlus className="!w-4 !h-4" />
                     <span>Novo {docenteLabel}</span>
                 </button>
             </div>
@@ -502,94 +519,143 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                     </CardBody>
                 </Card>
             ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 stagger-children">
-                    {filteredProfessores.map((prof, index) => (
-                        <Card key={prof.id} className="hover:shadow-lg transition-all duration-300 touch-feedback">
-                            <CardBody className="p-4">
-                                {/* Header with Avatar and Status */}
-                                <div className="flex items-start gap-3 mb-4">
-                                    <div className="w-12 h-12 bg-gradient-to-br from-slate-100 to-slate-200 rounded-xl flex items-center justify-center text-lg font-bold text-slate-600 flex-shrink-0">
-                                        {prof.nome_completo.charAt(0).toUpperCase()}
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <h3 className="text-base font-semibold text-slate-900 truncate">{prof.nome_completo}</h3>
-                                        <p className="text-xs text-slate-500 truncate">{prof.email}</p>
-                                        <div className="flex items-center gap-1.5 mt-1.5">
-                                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${prof.ativo ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                                                {prof.ativo ? 'Ativo' : 'Inativo'}
-                                            </span>
-                                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${prof.user_id ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'}`}>
-                                                {prof.user_id ? 'Registado' : 'Pendente'}
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Info */}
-                                <div className="space-y-2 mb-4">
-                                    {prof.categoria_docente && (
-                                        <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
-                                            <Icons.Award className="w-4 h-4 text-amber-500 flex-shrink-0" />
-                                            <span className="text-sm text-slate-700 truncate">{prof.categoria_docente.replace(/_/g, ' ')}</span>
-                                        </div>
-                                    )}
-                                    {prof.especialidade && (
-                                        <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
-                                            <svg className="w-4 h-4 text-purple-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                                            </svg>
-                                            <span className="text-sm text-slate-700 truncate">{prof.especialidade}</span>
-                                        </div>
-                                    )}
-                                    {prof.telefone && (
-                                        <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
-                                            <Icons.Phone className="w-4 h-4 text-blue-500 flex-shrink-0" />
-                                            <span className="text-sm text-slate-700">{prof.telefone}</span>
-                                        </div>
-                                    )}
-                                    {prof.numero_agente && (
-                                        <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
-                                            <svg className="w-4 h-4 text-green-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2M9 14a3.001 3.001 0 00-2.83 2M15 11h3m-3 4h2" />
-                                            </svg>
-                                            <span className="text-sm text-slate-700">Nº {prof.numero_agente}</span>
-                                        </div>
-                                    )}
-                                    <TempoServicoReformaInfo
-                                        dataNascimento={prof.data_nascimento}
-                                        dataInicioServico={prof.data_inicio_funcoes}
-                                        genero={prof.genero}
-                                        numeroFilhos={prof.numero_filhos}
-                                        variant="compact"
+                <div className={nativeEntityGridClass}>
+                    {filteredProfessores.map((prof) => (
+                        <Card key={prof.id} className={nativeEntityCardClass}>
+                            <CardBody className="p-3.5 lg:p-4 min-w-0">
+                                {/* Mobile / tablet — list row nativa */}
+                                <div className="lg:hidden">
+                                    <NativeListRow
+                                        avatar={
+                                            <NativeAvatar tone="slate">
+                                                {prof.nome_completo.charAt(0).toUpperCase()}
+                                            </NativeAvatar>
+                                        }
+                                        title={prof.nome_completo}
+                                        subtitle={
+                                            <>
+                                                <span className={prof.ativo ? 'text-green-600' : 'text-red-600'}>
+                                                    {prof.ativo ? 'Ativo' : 'Inativo'}
+                                                </span>
+                                                <span className="text-slate-300 mx-1">·</span>
+                                                <span>{prof.user_id ? 'Registado' : 'Pendente'}</span>
+                                                {prof.especialidade ? (
+                                                    <>
+                                                        <span className="text-slate-300 mx-1">·</span>
+                                                        <span>{prof.especialidade}</span>
+                                                    </>
+                                                ) : null}
+                                            </>
+                                        }
+                                        onOpen={() => handleEdit(prof)}
+                                        openLabel={`Editar ${prof.nome_completo}`}
+                                        actions={
+                                            <>
+                                                {!prof.user_id && (
+                                                    <NativeIconButton
+                                                        onClick={() => handleCopyInvite(prof)}
+                                                        label="Copiar link de convite"
+                                                        variant="primary"
+                                                    >
+                                                        <Icons.Link className="w-4 h-4" />
+                                                    </NativeIconButton>
+                                                )}
+                                                <NativeIconButton
+                                                    onClick={() => handleDeleteClick(prof.id)}
+                                                    label="Excluir"
+                                                    variant="danger"
+                                                >
+                                                    <Icons.Trash className="w-4 h-4" />
+                                                </NativeIconButton>
+                                            </>
+                                        }
                                     />
                                 </div>
 
-                                {/* Actions */}
-                                <div className="flex gap-2 pt-3 border-t border-slate-100">
-                                    <button
-                                        onClick={() => handleEdit(prof)}
-                                        className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition-all duration-200 touch-feedback min-h-touch"
-                                    >
-                                        <Icons.Edit className="w-4 h-4" />
-                                        <span>Editar</span>
-                                    </button>
+                                {/* Desktop — card clássico */}
+                                <div className="hidden lg:block">
+                                    <div className="flex items-start gap-3 mb-4">
+                                        <div className="w-12 h-12 bg-gradient-to-br from-slate-100 to-slate-200 rounded-xl flex items-center justify-center text-lg font-bold text-slate-600 flex-shrink-0">
+                                            {prof.nome_completo.charAt(0).toUpperCase()}
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                            <h3 className="text-base font-semibold text-slate-900 truncate">{prof.nome_completo}</h3>
+                                            <p className="text-xs text-slate-500 truncate">{prof.email}</p>
+                                            <div className="flex items-center gap-1.5 mt-1.5">
+                                                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${prof.ativo ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                                                    {prof.ativo ? 'Ativo' : 'Inativo'}
+                                                </span>
+                                                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${prof.user_id ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'}`}>
+                                                    {prof.user_id ? 'Registado' : 'Pendente'}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
 
-                                    {!prof.user_id && (
+                                    <div className="space-y-2 mb-4">
+                                        {prof.categoria_docente && (
+                                            <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
+                                                <Icons.Award className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                                                <span className="text-sm text-slate-700 truncate">{prof.categoria_docente.replace(/_/g, ' ')}</span>
+                                            </div>
+                                        )}
+                                        {prof.especialidade && (
+                                            <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
+                                                <svg className="w-4 h-4 text-purple-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                                                </svg>
+                                                <span className="text-sm text-slate-700 truncate">{prof.especialidade}</span>
+                                            </div>
+                                        )}
+                                        {prof.telefone && (
+                                            <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
+                                                <Icons.Phone className="w-4 h-4 text-blue-500 flex-shrink-0" />
+                                                <span className="text-sm text-slate-700">{prof.telefone}</span>
+                                            </div>
+                                        )}
+                                        {prof.numero_agente && (
+                                            <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
+                                                <svg className="w-4 h-4 text-green-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2M9 14a3.001 3.001 0 00-2.83 2M15 11h3m-3 4h2" />
+                                                </svg>
+                                                <span className="text-sm text-slate-700">Nº {prof.numero_agente}</span>
+                                            </div>
+                                        )}
+                                        <TempoServicoReformaInfo
+                                            dataNascimento={prof.data_nascimento}
+                                            dataInicioServico={prof.data_inicio_funcoes}
+                                            genero={prof.genero}
+                                            numeroFilhos={prof.numero_filhos}
+                                            variant="compact"
+                                        />
+                                    </div>
+
+                                    <div className="flex gap-2 pt-3 border-t border-slate-100">
                                         <button
-                                            onClick={() => handleCopyInvite(prof)}
-                                            className="flex items-center justify-center px-3 py-2.5 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-xl transition-all duration-200 touch-feedback min-h-touch"
-                                            title="Copiar link de convite"
+                                            onClick={() => handleEdit(prof)}
+                                            className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition-all duration-200 touch-feedback min-h-touch"
                                         >
-                                            <Icons.Link className="w-4 h-4" />
+                                            <Icons.Edit className="w-4 h-4" />
+                                            <span>Editar</span>
                                         </button>
-                                    )}
 
-                                    <button
-                                        onClick={() => handleDeleteClick(prof.id)}
-                                        className="flex items-center justify-center px-3 py-2.5 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl transition-all duration-200 touch-feedback min-h-touch"
-                                    >
-                                        <Icons.Trash className="w-4 h-4" />
-                                    </button>
+                                        {!prof.user_id && (
+                                            <button
+                                                onClick={() => handleCopyInvite(prof)}
+                                                className="flex items-center justify-center px-3 py-2.5 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-xl transition-all duration-200 touch-feedback min-h-touch"
+                                                title="Copiar link de convite"
+                                            >
+                                                <Icons.Link className="w-4 h-4" />
+                                            </button>
+                                        )}
+
+                                        <button
+                                            onClick={() => handleDeleteClick(prof.id)}
+                                            className="flex items-center justify-center px-3 py-2.5 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl transition-all duration-200 touch-feedback min-h-touch"
+                                        >
+                                            <Icons.Trash className="w-4 h-4" />
+                                        </button>
+                                    </div>
                                 </div>
                             </CardBody>
                         </Card>

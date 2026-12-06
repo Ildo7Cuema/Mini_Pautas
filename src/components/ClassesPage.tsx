@@ -13,6 +13,13 @@ import { Card, CardBody, CardHeader } from './ui/Card'
 import { Button } from './ui/Button'
 import { Input } from './ui/Input'
 import { Icons } from './ui/Icons'
+import {
+    NativeAvatar,
+    NativeIconButton,
+    NativeListRow,
+    nativeEntityCardClass,
+    nativeEntityGridClass,
+} from './ui/NativeListRow'
 import { translateError } from '../utils/translations'
 import { ConfirmModal } from './ui/ConfirmModal'
 import { useAuth } from '../contexts/AuthContext'
@@ -604,31 +611,45 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
 
     if (loading) {
         return (
-            <div className="space-y-8 animate-fade-in">
+            <div className="space-y-5 md:space-y-8 animate-fade-in">
                 {/* Header Skeleton */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                        <div className="skeleton h-8 w-40 mb-2 rounded-lg"></div>
-                        <div className="skeleton h-4 w-56 rounded"></div>
+                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
+                    <div className="min-w-0">
+                        <div className="skeleton h-7 w-36 mb-2 rounded-lg"></div>
+                        <div className="skeleton h-4 w-48 max-w-full rounded"></div>
                     </div>
-                    <div className="skeleton h-10 w-32 rounded-xl"></div>
+                    <div className="flex gap-2 w-full md:w-auto">
+                        <div className="skeleton h-10 flex-1 md:w-32 rounded-xl"></div>
+                        <div className="skeleton h-10 flex-1 md:w-32 rounded-xl"></div>
+                    </div>
                 </div>
-                {/* Grid Skeleton */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {/* Grid Skeleton — 1 col no telemóvel (sm=375px neste projecto) */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-2.5 lg:gap-6">
                     {[1, 2, 3, 4, 5, 6].map((i) => (
-                        <div key={i} className="card p-6">
-                            <div className="flex items-start justify-between mb-4">
-                                <div className="skeleton w-12 h-12 rounded-xl"></div>
-                                <div className="skeleton h-6 w-20 rounded-lg"></div>
+                        <div key={i} className="card p-3.5 lg:p-6 overflow-hidden">
+                            <div className="flex items-center gap-3 lg:hidden">
+                                <div className="skeleton w-11 h-11 rounded-2xl shrink-0"></div>
+                                <div className="flex-1 min-w-0">
+                                    <div className="skeleton h-4 w-28 mb-2 rounded"></div>
+                                    <div className="skeleton h-3 w-20 rounded"></div>
+                                </div>
+                                <div className="skeleton h-8 w-16 rounded-lg shrink-0"></div>
                             </div>
-                            <div className="mb-6">
-                                <div className="skeleton h-6 w-32 mb-2 rounded"></div>
-                                <div className="skeleton h-4 w-24 rounded"></div>
-                            </div>
-                            <div className="skeleton h-10 w-full rounded-lg mb-4"></div>
-                            <div className="flex gap-2">
-                                <div className="skeleton h-10 flex-1 rounded-lg"></div>
-                                <div className="skeleton h-10 w-10 rounded-lg"></div>
+                            <div className="hidden lg:block">
+                                <div className="flex items-start justify-between gap-2 mb-4">
+                                    <div className="skeleton w-12 h-12 rounded-xl shrink-0"></div>
+                                    <div className="skeleton h-5 w-16 rounded-lg shrink-0"></div>
+                                </div>
+                                <div className="mb-6 min-w-0">
+                                    <div className="skeleton h-5 w-28 mb-2 rounded"></div>
+                                    <div className="skeleton h-4 w-20 rounded"></div>
+                                </div>
+                                <div className="skeleton h-9 w-full rounded-lg mb-3"></div>
+                                <div className="flex gap-2">
+                                    <div className="skeleton h-10 flex-1 rounded-lg"></div>
+                                    <div className="skeleton h-10 w-10 rounded-lg shrink-0"></div>
+                                    <div className="skeleton h-10 w-10 rounded-lg shrink-0"></div>
+                                </div>
                             </div>
                         </div>
                     ))}
@@ -638,37 +659,40 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
     }
 
     return (
-        <div className="space-y-8 pb-8 animate-fade-in">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                    <h2 className="text-2xl md:text-3xl font-bold text-slate-900 tracking-tight">
+        <div className="space-y-5 md:space-y-8 pb-8 animate-fade-in">
+            {/* Header — compacto e enquadrado em mobile */}
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
+                <div className="min-w-0">
+                    <h2 className="text-xl md:text-2xl lg:text-3xl font-bold text-slate-900 tracking-tight truncate">
                         {isHigherEd ? 'Turmas / Cadastro' : 'Minhas Turmas'}
                     </h2>
-                    <p className="text-slate-500 mt-1">
+                    <p className="text-sm text-slate-500 mt-0.5 md:mt-1 leading-snug">
                         {isHigherEd
                             ? `Gira turmas de cadastro e ${estudantePlural.toLowerCase()} antes das inscrições académicas.`
                             : 'Gerencie suas turmas, alunos e pautas.'}
                     </p>
                 </div>
-                <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+                <div className="flex gap-2 w-full md:w-auto">
                     <Button
                         variant="secondary"
+                        size="sm"
                         onClick={handlePrintAllListas}
                         loading={printingListas}
                         disabled={printingListas || filteredTurmas.length === 0}
-                        className="w-full sm:w-auto"
+                        className="!w-auto flex-1 md:flex-none !min-h-[40px] h-10 px-3 text-sm shadow-none"
                         icon={
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                             </svg>
                         }
                     >
-                        Imprimir Listas
+                        <span className="md:hidden truncate">Imprimir</span>
+                        <span className="hidden md:inline">Imprimir Listas</span>
                     </Button>
                     <Button
                         variant="primary"
-                        icon={<Icons.UserPlus />}
+                        size="sm"
+                        icon={<Icons.UserPlus className="!w-4 !h-4" />}
                         onClick={() => {
                             const blocked = blockWrite('criar turmas')
                             if (blocked) {
@@ -677,7 +701,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                             }
                             handleNewTurma()
                         }}
-                        className="w-full sm:w-auto btn-premium shadow-lg shadow-primary-500/20"
+                        className="!w-auto flex-1 md:flex-none !min-h-[40px] h-10 px-3 text-sm btn-premium shadow-md shadow-primary-500/15"
                     >
                         Nova Turma
                     </Button>
@@ -709,24 +733,24 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                         </div>
                         <h3 className="text-lg font-bold text-slate-900 mb-2">Erro ao carregar turmas</h3>
                         <p className="text-slate-500 mb-6 max-w-md mx-auto">{error}</p>
-                        <Button variant="primary" onClick={loadTurmas} className="w-full sm:w-auto">
+                        <Button variant="primary" size="sm" onClick={loadTurmas} className="w-full md:w-auto !min-h-[40px] h-10">
                             Tentar Novamente
                         </Button>
                     </CardBody>
                 </Card>
             ) : filteredTurmas.length === 0 ? (
-                <Card className="border-dashed border-2 border-slate-200 bg-slate-50/50">
-                    <CardBody className="text-center py-16 px-6">
-                        <div className="w-20 h-20 bg-white rounded-2xl shadow-sm flex items-center justify-center mx-auto mb-6 relative">
+                <Card className="border-dashed border-2 border-slate-200 bg-slate-50/50 overflow-hidden">
+                    <CardBody className="text-center py-10 md:py-16 px-4 md:px-6">
+                        <div className="w-14 h-14 md:w-20 md:h-20 bg-white rounded-2xl shadow-sm flex items-center justify-center mx-auto mb-4 md:mb-6 relative">
                             <div className="absolute inset-0 bg-gradient-to-tr from-indigo-50 to-purple-50 rounded-2xl opacity-50"></div>
-                            <svg className="w-10 h-10 text-indigo-300 relative z-10" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg className="w-7 h-7 md:w-10 md:h-10 text-indigo-300 relative z-10" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                             </svg>
                         </div>
-                        <h3 className="text-xl font-bold text-slate-900 mb-2">
+                        <h3 className="text-lg md:text-xl font-bold text-slate-900 mb-2">
                             {searchQuery ? 'Nenhuma turma encontrada' : 'Nenhuma turma criada'}
                         </h3>
-                        <p className="text-slate-500 mb-8 max-w-sm mx-auto">
+                        <p className="text-sm text-slate-500 mb-6 md:mb-8 max-w-sm mx-auto leading-relaxed">
                             {searchQuery
                                 ? 'Tente ajustar seus termos de pesquisa para encontrar o que procura.'
                                 : isHigherEd
@@ -736,8 +760,9 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                         {!searchQuery && (
                             <Button
                                 variant="primary"
+                                size="sm"
                                 onClick={handleNewTurma}
-                                className="btn-premium shadow-lg shadow-primary-500/20"
+                                className="w-full max-w-xs !min-h-[40px] h-10 btn-premium shadow-md shadow-primary-500/15"
                             >
                                 <Icons.UserPlus className="mr-2" />
                                 Criar Primeira Turma
@@ -746,86 +771,134 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                     </CardBody>
                 </Card>
             ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 animate-slide-up">
+                <div className={`${nativeEntityGridClass} lg:gap-6 animate-slide-up`}>
                     {filteredTurmas.map((turma, index) => (
                         <Card
                             key={turma.id}
-                            className="group hover:shadow-xl hover:shadow-slate-300/30 transition-all duration-300 border-0 shadow-md shadow-slate-200/50 overflow-hidden relative"
+                            className={`group ${nativeEntityCardClass} lg:border-0 lg:shadow-md hover:shadow-xl hover:shadow-slate-300/30 relative`}
                             style={{ animationDelay: `${index * 50}ms` }}
                         >
-                            {/* Decorative Gradient Background */}
-                            <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-indigo-50 to-purple-50 rounded-bl-[100px] -mr-8 -mt-8 transition-transform duration-500 group-hover:scale-110 opacity-60" />
+                            {/* Decorative Gradient Background (desktop) */}
+                            <div className="hidden lg:block absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-indigo-50 to-purple-50 rounded-bl-[100px] -mr-8 -mt-8 transition-transform duration-500 group-hover:scale-110 opacity-60 pointer-events-none" />
 
-                            <CardBody className="p-6 relative z-10">
-                                <div className="flex items-start justify-between mb-4">
-                                    <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-500 to-primary-600 text-white flex items-center justify-center text-lg font-bold shadow-lg shadow-indigo-500/20 group-hover:scale-110 transition-transform duration-300">
-                                        {turma.nome.substring(0, 2).toUpperCase()}
-                                    </div>
-                                    <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-white shadow-sm text-slate-600 border border-slate-100">
-                                        {labelPeriodo(turma.trimestre, escolaCfg)}
-                                    </span>
+                            <CardBody className="p-3.5 lg:p-6 relative z-10 min-w-0">
+                                {/* ——— Mobile / tablet: list row nativa ——— */}
+                                <div className="lg:hidden">
+                                    <NativeListRow
+                                        avatar={
+                                            <NativeAvatar tone="primary">
+                                                {turma.nome.substring(0, 2).toUpperCase()}
+                                            </NativeAvatar>
+                                        }
+                                        title={turma.nome}
+                                        subtitle={
+                                            <>
+                                                <span>{labelPeriodo(turma.trimestre, escolaCfg)}</span>
+                                                <span className="text-slate-300 mx-1">·</span>
+                                                <span>{turma.ano_lectivo}</span>
+                                                <span className="text-slate-300 mx-1">·</span>
+                                                <span className="tabular-nums">{turma.total_alunos ?? 0}</span>
+                                                <span> {estudantePlural.toLowerCase()}</span>
+                                            </>
+                                        }
+                                        onOpen={() => handleViewDetails(turma.id)}
+                                        openLabel={`Abrir detalhes de ${turma.nome}`}
+                                        actions={
+                                            !isProfessor ? (
+                                                <>
+                                                    <NativeIconButton
+                                                        onClick={() => handleEdit(turma)}
+                                                        label="Editar Turma"
+                                                    >
+                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                                        </svg>
+                                                    </NativeIconButton>
+                                                    <NativeIconButton
+                                                        onClick={() => handleDeleteClick(turma.id)}
+                                                        label="Excluir Turma"
+                                                        variant="danger"
+                                                    >
+                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                        </svg>
+                                                    </NativeIconButton>
+                                                </>
+                                            ) : undefined
+                                        }
+                                    />
                                 </div>
 
-                                <div className="mb-6">
-                                    <h3 className="text-xl font-bold text-slate-900 mb-1 group-hover:text-primary-600 transition-colors truncate" title={turma.nome}>
-                                        {turma.nome}
-                                    </h3>
-                                    <p className="text-sm text-slate-500 font-medium">Ano Lectivo: {turma.ano_lectivo}</p>
-                                </div>
-
-                                <div className="flex items-center gap-4 text-sm text-slate-600 mb-6 bg-slate-50/80 p-3 rounded-lg border border-slate-100/50">
-                                    <div className="flex items-center gap-2">
-                                        <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-                                        </svg>
-                                        <span className="font-semibold">{turma.total_alunos}</span>{' '}
-                                        <span className="text-slate-400">{estudantePlural.toLowerCase()}</span>
+                                {/* ——— Desktop: card clássico ——— */}
+                                <div className="hidden lg:block min-w-0">
+                                    <div className="flex items-start justify-between gap-2 mb-4">
+                                        <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-500 to-primary-600 text-white flex items-center justify-center text-lg font-bold shadow-lg shadow-indigo-500/20 group-hover:scale-110 transition-transform duration-300 shrink-0">
+                                            {turma.nome.substring(0, 2).toUpperCase()}
+                                        </div>
+                                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-white shadow-sm text-slate-600 border border-slate-100 shrink-0 max-w-[50%] truncate">
+                                            {labelPeriodo(turma.trimestre, escolaCfg)}
+                                        </span>
                                     </div>
-                                    <div className="w-px h-4 bg-slate-200"></div>
-                                    <div className="flex items-center gap-2">
-                                        <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                        </svg>
-                                        <span className="font-semibold text-slate-400">--</span> <span className="text-slate-400">média</span>
-                                    </div>
-                                </div>
 
-                                <div className="flex gap-2">
-                                    <Button
-                                        variant="primary"
-                                        onClick={() => handleViewDetails(turma.id)}
-                                        className="min-h-touch min-w-[44px] sm:flex-1 shadow-md shadow-primary-500/10 group-hover:shadow-primary-500/20 whitespace-nowrap"
-                                    >
-                                        <span className="hidden sm:inline">Ver Detalhes</span>
-                                        <svg className="w-5 h-5 sm:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                                        </svg>
-                                    </Button>
-                                    {!isProfessor && (
-                                        <>
-                                            <Button
-                                                variant="ghost"
-                                                onClick={() => handleEdit(turma)}
-                                                className="min-h-touch min-w-[44px] px-3 hover:bg-slate-100 text-slate-400 hover:text-slate-600"
-                                                title="Editar Turma"
-                                            >
-                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                                                </svg>
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                onClick={() => handleDeleteClick(turma.id)}
-                                                className="min-h-touch min-w-[44px] px-3 hover:bg-red-50 text-slate-400 hover:text-red-500"
-                                                title="Excluir Turma"
-                                            >
-                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                </svg>
-                                            </Button>
-                                        </>
-                                    )}
+                                    <div className="mb-5 min-w-0">
+                                        <h3 className="text-xl font-bold text-slate-900 mb-1 group-hover:text-primary-600 transition-colors truncate" title={turma.nome}>
+                                            {turma.nome}
+                                        </h3>
+                                        <p className="text-sm text-slate-500 font-medium">Ano Lectivo: {turma.ano_lectivo}</p>
+                                    </div>
+
+                                    <div className="flex items-center gap-3 text-sm text-slate-600 mb-5 bg-slate-50/80 p-3 rounded-lg border border-slate-100/50 min-w-0">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <svg className="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+                                            </svg>
+                                            <span className="font-semibold tabular-nums">{turma.total_alunos}</span>{' '}
+                                            <span className="text-slate-400 truncate">{estudantePlural.toLowerCase()}</span>
+                                        </div>
+                                        <div className="w-px h-4 bg-slate-200 shrink-0"></div>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                            </svg>
+                                            <span className="font-semibold text-slate-400">--</span> <span className="text-slate-400">média</span>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <Button
+                                            variant="primary"
+                                            onClick={() => handleViewDetails(turma.id)}
+                                            className="flex-1 shadow-md shadow-primary-500/10 group-hover:shadow-primary-500/20"
+                                        >
+                                            Ver Detalhes
+                                        </Button>
+                                        {!isProfessor && (
+                                            <>
+                                                <Button
+                                                    variant="ghost"
+                                                    onClick={() => handleEdit(turma)}
+                                                    className="!w-11 !min-w-[44px] px-3 hover:bg-slate-100 text-slate-400 hover:text-slate-600"
+                                                    title="Editar Turma"
+                                                    aria-label="Editar Turma"
+                                                >
+                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                                    </svg>
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    onClick={() => handleDeleteClick(turma.id)}
+                                                    className="!w-11 !min-w-[44px] px-3 hover:bg-red-50 text-slate-400 hover:text-red-500"
+                                                    title="Excluir Turma"
+                                                    aria-label="Excluir Turma"
+                                                >
+                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                    </svg>
+                                                </Button>
+                                            </>
+                                        )}
+                                    </div>
                                 </div>
                             </CardBody>
                         </Card>

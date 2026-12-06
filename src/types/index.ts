@@ -1569,12 +1569,73 @@ export interface ResumoMatriculas {
 }
 
 // ============================================
+// HORÁRIOS SEMANAIS (MED + IES/CFP)
+// ============================================
+
+export type Turno = 'manhã' | 'tarde' | 'noite';
+export type HorarioAmbito = 'MED' | 'HE';
+export type HorarioGrelhaEstado = 'RASCUNHO' | 'PUBLICADO';
+/** 1=Seg … 6=Sáb */
+export type DiaLectivo = 1 | 2 | 3 | 4 | 5 | 6;
+
+export interface HorarioEscolaConfig {
+    id: string;
+    escola_id: string;
+    dias_lectivos: DiaLectivo[];
+    duracao_bloco_minutos: 45 | 50;
+    intervalo_minutos: number;
+    inicio_manha: string;
+    fim_manha: string;
+    inicio_tarde: string;
+    fim_tarde: string;
+    inicio_noite: string;
+    fim_noite: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface HorarioGrelha {
+    id: string;
+    escola_id: string;
+    ano_lectivo: string;
+    periodo: number;
+    ambito: HorarioAmbito;
+    turma_id?: string | null;
+    pacote_id?: string | null;
+    turno: Turno;
+    estado: HorarioGrelhaEstado;
+    ordem_disciplinas: string[];
+    created_at: string;
+    updated_at: string;
+    turmas?: Pick<Turma, 'id' | 'nome' | 'codigo_turma' | 'turno'> | null;
+    he_pacotes?: { id: string; nome: string; ano_lectivo: string; periodo: number } | null;
+}
+
+export interface HorarioSlot {
+    id: string;
+    grelha_id: string;
+    dia_semana: DiaLectivo;
+    indice_bloco: number;
+    hora_inicio: string;
+    hora_fim: string;
+    disciplina_id?: string | null;
+    pacote_item_id?: string | null;
+    professor_id: string;
+    /** Célula protegida — não é apagada/alterada na regeneração automática. */
+    trancado?: boolean;
+    created_at: string;
+    updated_at: string;
+    disciplinas?: { id: string; nome: string; codigo_disciplina: string } | null;
+    he_pacote_itens?: { id: string; nome: string; codigo_uc: string } | null;
+    professores?: { id: string; nome_completo: string } | null;
+}
+
+// ============================================
 // UTILITY TYPES
 // ============================================
 
 export type Trimestre = 1 | 2 | 3;
 export type Genero = 'M' | 'F' | 'Outro';
-export type Turno = 'manhã' | 'tarde' | 'noite';
 export type Classificacao = 'Excelente' | 'Bom' | 'Suficiente' | 'Insuficiente';
 export type OperacaoAuditoria = 'INSERT' | 'UPDATE' | 'DELETE';
 

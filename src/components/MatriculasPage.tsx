@@ -523,23 +523,23 @@ export const MatriculasPage: React.FC = () => {
     const prontidao = ciclo?.prontidao_pautas
 
     return (
-        <div className="space-y-5 md:space-y-6 animate-fade-in pb-6">
+        <div className="space-y-4 md:space-y-6 animate-fade-in pb-8">
             <OfflineDataNotice
                 source={dataSource}
                 entityLabel="matrículas"
                 emptyLocal={Boolean(dataSource === 'local' && matriculas.length === 0)}
             />
-            <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-800 p-5 md:p-6 shadow-lg">
-                <div className="relative flex items-start gap-4">
-                    <div className="hidden sm:flex h-14 w-14 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
+            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-800 p-4 md:p-6 shadow-lg">
+                <div className="relative flex items-start gap-3 md:gap-4">
+                    <div className="hidden md:flex h-14 w-14 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm shrink-0">
                         <svg className="h-7 w-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                         </svg>
                     </div>
-                    <div className="flex-1">
-                        <h2 className="text-xl md:text-2xl font-bold text-white mb-1">Confirmação de Matrículas</h2>
-                        <p className="text-sm md:text-base text-indigo-100/90">
-                            Só após encerrar o ano lectivo (com pautas finais completas) e abrir o novo ano é possível gerar matrículas e listas de alunos matriculados/confirmados.
+                    <div className="flex-1 min-w-0">
+                        <h2 className="text-lg md:text-2xl font-bold text-white mb-0.5 md:mb-1">Confirmação de Matrículas</h2>
+                        <p className="text-xs md:text-base text-indigo-100/90 leading-snug">
+                            Só após encerrar o ano lectivo e abrir o novo ano é possível gerar e confirmar matrículas.
                         </p>
                     </div>
                 </div>
@@ -564,9 +564,9 @@ export const MatriculasPage: React.FC = () => {
                     <h3 className="text-base md:text-lg font-semibold text-slate-800">Ciclo do Ano Lectivo</h3>
                 </CardHeader>
                 <CardBody className="p-4 md:p-5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
                         <div>
-                            <label className="block text-sm font-medium text-slate-700 mb-2">Ano de origem (a encerrar)</label>
+                            <label className="block text-sm font-medium text-slate-700 mb-1.5">Ano de origem (a encerrar)</label>
                             <select
                                 value={anoOrigem}
                                 onChange={(e) => {
@@ -575,7 +575,7 @@ export const MatriculasPage: React.FC = () => {
                                     setAnoDestino(calcularProximoAnoLectivo(v))
                                     setSelectedTurma('')
                                 }}
-                                className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 bg-white shadow-sm"
+                                className="w-full px-3 py-2.5 md:px-4 md:py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 bg-white shadow-sm text-sm"
                             >
                                 <option value="">Seleccione o ano</option>
                                 {anosDisponiveis.map(ano => (
@@ -584,16 +584,16 @@ export const MatriculasPage: React.FC = () => {
                             </select>
                         </div>
                         <div>
-                            <label className="block text-sm font-medium text-slate-700 mb-2">Ano de destino (a abrir)</label>
+                            <label className="block text-sm font-medium text-slate-700 mb-1.5">Ano de destino (a abrir)</label>
                             <input
                                 type="text"
                                 value={anoDestino}
                                 onChange={(e) => setAnoDestino(e.target.value.trim())}
                                 placeholder="Ex: 2027"
-                                className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 bg-white shadow-sm"
+                                className="w-full px-3 py-2.5 md:px-4 md:py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 bg-white shadow-sm text-sm"
                             />
                         </div>
-                        <div className="flex flex-col justify-end gap-2">
+                        <div className="flex flex-row md:flex-col justify-between md:justify-end gap-2 py-1">
                             <div className="flex items-center gap-2 text-sm">
                                 <span className="text-slate-500">Origem:</span>
                                 <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${estadoBadge(ciclo?.origem_estado)}`}>
@@ -611,14 +611,14 @@ export const MatriculasPage: React.FC = () => {
                             <button
                                 type="button"
                                 onClick={() => setViewMode('ciclo')}
-                                className={`flex-1 px-3 py-3 rounded-xl text-sm font-medium border ${viewMode === 'ciclo' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200'}`}
+                                className={`flex-1 px-3 h-10 rounded-xl text-sm font-medium border ${viewMode === 'ciclo' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200'}`}
                             >
-                                Ciclo / Pautas
+                                Ciclo
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setViewMode('lista')}
-                                className={`flex-1 px-3 py-3 rounded-xl text-sm font-medium border ${viewMode === 'lista' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200'}`}
+                                className={`flex-1 px-3 h-10 rounded-xl text-sm font-medium border ${viewMode === 'lista' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200'}`}
                             >
                                 Listas
                             </button>
@@ -631,46 +631,64 @@ export const MatriculasPage: React.FC = () => {
                 <>
                     <Card className="overflow-hidden border-0 shadow-lg">
                         <CardHeader className="bg-gradient-to-r from-slate-50 to-slate-100 border-b border-slate-200/50">
-                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                                <div>
+                            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                                <div className="min-w-0">
                                     <h3 className="text-base font-semibold text-slate-800">Prontidão das pautas finais</h3>
-                                    <p className="text-sm text-slate-500">
-                                        Todas as turmas/classes do ano {anoOrigem || '—'} devem ter MF/MFD lançadas.
+                                    <p className="text-sm text-slate-500 leading-snug">
+                                        Todas as turmas do ano {anoOrigem || '—'} devem ter MF/MFD lançadas.
                                     </p>
                                 </div>
                                 <button
                                     type="button"
                                     onClick={() => void loadCiclo()}
                                     disabled={loadingCiclo || !anoOrigem}
-                                    className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                                    className="px-4 h-10 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 shrink-0 self-start md:self-auto"
                                 >
-                                    {loadingCiclo ? 'A verificar…' : 'Actualizar verificação'}
+                                    {loadingCiclo ? 'A verificar…' : 'Actualizar'}
                                 </button>
                             </div>
                         </CardHeader>
                         <CardBody className="p-4 md:p-5 space-y-4">
                             {prontidao ? (
                                 <>
-                                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                        <div className="rounded-xl border border-slate-200 p-3 bg-white">
-                                            <div className="text-xl font-bold text-slate-800">{prontidao.total_turmas}</div>
+                                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3">
+                                        <div className="rounded-xl border border-slate-200 p-3 bg-white overflow-hidden">
+                                            <div className="text-xl font-bold text-slate-800 tabular-nums">{prontidao.total_turmas}</div>
                                             <div className="text-xs text-slate-500">Turmas</div>
                                         </div>
-                                        <div className="rounded-xl border border-emerald-200 p-3 bg-emerald-50">
-                                            <div className="text-xl font-bold text-emerald-700">{prontidao.turmas_prontas}</div>
+                                        <div className="rounded-xl border border-emerald-200 p-3 bg-emerald-50 overflow-hidden">
+                                            <div className="text-xl font-bold text-emerald-700 tabular-nums">{prontidao.turmas_prontas}</div>
                                             <div className="text-xs text-emerald-600">Prontas</div>
                                         </div>
-                                        <div className="rounded-xl border border-amber-200 p-3 bg-amber-50">
-                                            <div className="text-xl font-bold text-amber-700">{prontidao.turmas_incompletas}</div>
+                                        <div className="rounded-xl border border-amber-200 p-3 bg-amber-50 overflow-hidden">
+                                            <div className="text-xl font-bold text-amber-700 tabular-nums">{prontidao.turmas_incompletas}</div>
                                             <div className="text-xs text-amber-600">Incompletas</div>
                                         </div>
-                                        <div className="rounded-xl border border-red-200 p-3 bg-red-50">
-                                            <div className="text-xl font-bold text-red-700">{prontidao.turmas_sem_mf}</div>
+                                        <div className="rounded-xl border border-red-200 p-3 bg-red-50 overflow-hidden">
+                                            <div className="text-xl font-bold text-red-700 tabular-nums">{prontidao.turmas_sem_mf}</div>
                                             <div className="text-xs text-red-600">Sem MF/MFD</div>
                                         </div>
                                     </div>
 
-                                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                                    {/* Mobile list */}
+                                    <div className="lg:hidden space-y-2">
+                                        {(prontidao.turmas || []).map(t => (
+                                            <div key={t.turma_id} className="flex items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3 overflow-hidden min-w-0">
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="text-[15px] font-semibold text-slate-900 truncate">{t.turma_nome}</p>
+                                                    <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                                                        {t.alunos_completos}/{t.alunos_ativos} completos
+                                                    </p>
+                                                </div>
+                                                <span className={`shrink-0 inline-flex px-2 py-0.5 rounded-md text-[10px] font-medium border ${t.pronta ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+                                                    {t.pronta ? 'Pronta' : t.motivo}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    {/* Desktop table */}
+                                    <div className="hidden lg:block overflow-x-auto rounded-xl border border-slate-200">
                                         <table className="w-full text-sm">
                                             <thead className="bg-slate-50 border-b border-slate-200">
                                                 <tr>
@@ -701,12 +719,12 @@ export const MatriculasPage: React.FC = () => {
                                 <p className="text-sm text-slate-500">Seleccione o ano de origem para verificar as pautas finais.</p>
                             )}
 
-                            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                            <div className="flex flex-col md:flex-row gap-2.5 md:gap-3 pt-2">
                                 <button
                                     type="button"
                                     onClick={() => void handleEncerrarAno()}
                                     disabled={!anoOrigem || closingYear || ciclo?.origem_estado === 'fechado' || !prontidao?.pronta}
-                                    className="px-5 py-3 rounded-xl bg-slate-800 text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-900"
+                                    className="w-full md:w-auto px-5 h-11 rounded-xl bg-slate-800 text-white text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-900"
                                 >
                                     {closingYear ? 'A encerrar…' : ciclo?.origem_estado === 'fechado' ? `Ano ${anoOrigem} já encerrado` : `Encerrar ano ${anoOrigem || ''}`}
                                 </button>
@@ -714,7 +732,7 @@ export const MatriculasPage: React.FC = () => {
                                     type="button"
                                     onClick={() => void handleAbrirAnoDestino()}
                                     disabled={!anoDestino || openingYear || ciclo?.destino_estado === 'aberto'}
-                                    className="px-5 py-3 rounded-xl bg-emerald-600 text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-700"
+                                    className="w-full md:w-auto px-5 h-11 rounded-xl bg-emerald-600 text-white text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-emerald-700"
                                 >
                                     {openingYear ? 'A abrir…' : ciclo?.destino_estado === 'aberto' ? `Ano ${anoDestino} já aberto` : `Abrir ano ${anoDestino || ''}`}
                                 </button>
@@ -722,7 +740,7 @@ export const MatriculasPage: React.FC = () => {
                                     type="button"
                                     onClick={() => void handleGenerarTodas()}
                                     disabled={!podeGerar || generating}
-                                    className="px-5 py-3 rounded-xl bg-indigo-600 text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-indigo-700 flex-1"
+                                    className="w-full md:flex-1 px-5 h-11 rounded-xl bg-indigo-600 text-white text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-indigo-700"
                                 >
                                     {generating ? 'A gerar…' : 'Gerar matrículas de toda a escola'}
                                 </button>
@@ -747,13 +765,13 @@ export const MatriculasPage: React.FC = () => {
                                 <h3 className="text-base font-semibold text-slate-800">Gerar por turma (opcional)</h3>
                             </CardHeader>
                             <CardBody className="p-4 md:p-5">
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                    <div className="sm:col-span-2">
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
+                                    <div className="md:col-span-2 min-w-0">
                                         <label className="block text-sm font-medium text-slate-700 mb-2">Turma de origem</label>
                                         <select
                                             value={selectedTurma}
                                             onChange={(e) => setSelectedTurma(e.target.value)}
-                                            className="w-full px-4 py-3 border border-slate-200 rounded-xl bg-white"
+                                            className="w-full px-3 md:px-4 h-11 border border-slate-200 rounded-xl bg-white text-sm"
                                         >
                                             <option value="">Todas (use o botão da escola)</option>
                                             {turmasDoAno.map(t => (
@@ -766,7 +784,7 @@ export const MatriculasPage: React.FC = () => {
                                             type="button"
                                             onClick={() => void handleGenerarTurma()}
                                             disabled={!selectedTurma || generating}
-                                            className="w-full px-5 py-3 bg-indigo-600 text-white font-medium rounded-xl disabled:opacity-50"
+                                            className="w-full h-11 px-4 bg-indigo-600 text-white text-sm font-medium rounded-xl disabled:opacity-50"
                                         >
                                             Gerar desta turma
                                         </button>
@@ -780,34 +798,34 @@ export const MatriculasPage: React.FC = () => {
 
             {viewMode === 'lista' && (
                 <>
-                    <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-                        <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
-                            <div className="text-2xl font-bold text-slate-800">{resumo.total}</div>
-                            <div className="text-xs text-slate-500">Total</div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2 md:gap-3">
+                        <div className="bg-white rounded-xl p-3 md:p-4 shadow-sm border border-slate-200">
+                            <div className="text-xl md:text-2xl font-bold text-slate-800 tabular-nums">{resumo.total}</div>
+                            <div className="text-[11px] md:text-xs text-slate-500">Total</div>
                         </div>
-                        <div className="bg-green-50 rounded-xl p-4 shadow-sm border border-green-200">
-                            <div className="text-2xl font-bold text-green-700">{resumo.transitados}</div>
-                            <div className="text-xs text-green-600">Transitados</div>
+                        <div className="bg-green-50 rounded-xl p-3 md:p-4 shadow-sm border border-green-200">
+                            <div className="text-xl md:text-2xl font-bold text-green-700 tabular-nums">{resumo.transitados}</div>
+                            <div className="text-[11px] md:text-xs text-green-600">Transitados</div>
                         </div>
-                        <div className="bg-red-50 rounded-xl p-4 shadow-sm border border-red-200">
-                            <div className="text-2xl font-bold text-red-700">{resumo.naoTransitados}</div>
-                            <div className="text-xs text-red-600">Não Transitados</div>
+                        <div className="bg-red-50 rounded-xl p-3 md:p-4 shadow-sm border border-red-200">
+                            <div className="text-xl md:text-2xl font-bold text-red-700 tabular-nums">{resumo.naoTransitados}</div>
+                            <div className="text-[11px] md:text-xs text-red-600">Não Transitados</div>
                         </div>
-                        <div className="bg-yellow-50 rounded-xl p-4 shadow-sm border border-yellow-200">
-                            <div className="text-2xl font-bold text-yellow-700">{resumo.condicionais}</div>
-                            <div className="text-xs text-yellow-600">Condicionais</div>
+                        <div className="bg-yellow-50 rounded-xl p-3 md:p-4 shadow-sm border border-yellow-200">
+                            <div className="text-xl md:text-2xl font-bold text-yellow-700 tabular-nums">{resumo.condicionais}</div>
+                            <div className="text-[11px] md:text-xs text-yellow-600">Condicionais</div>
                         </div>
-                        <div className="bg-amber-50 rounded-xl p-4 shadow-sm border border-amber-200">
-                            <div className="text-2xl font-bold text-amber-700">{resumo.pendentes}</div>
-                            <div className="text-xs text-amber-600">Pendentes</div>
+                        <div className="bg-amber-50 rounded-xl p-3 md:p-4 shadow-sm border border-amber-200">
+                            <div className="text-xl md:text-2xl font-bold text-amber-700 tabular-nums">{resumo.pendentes}</div>
+                            <div className="text-[11px] md:text-xs text-amber-600">Pendentes</div>
                         </div>
-                        <div className="bg-blue-50 rounded-xl p-4 shadow-sm border border-blue-200">
-                            <div className="text-2xl font-bold text-blue-700">{resumo.confirmadas}</div>
-                            <div className="text-xs text-blue-600">Confirmadas</div>
+                        <div className="bg-blue-50 rounded-xl p-3 md:p-4 shadow-sm border border-blue-200">
+                            <div className="text-xl md:text-2xl font-bold text-blue-700 tabular-nums">{resumo.confirmadas}</div>
+                            <div className="text-[11px] md:text-xs text-blue-600">Confirmadas</div>
                         </div>
-                        <div className="bg-purple-50 rounded-xl p-4 shadow-sm border border-purple-200">
-                            <div className="text-2xl font-bold text-purple-700">{resumo.aguardandoExame}</div>
-                            <div className="text-xs text-purple-600">Aguardando Exame</div>
+                        <div className="bg-purple-50 rounded-xl p-3 md:p-4 shadow-sm border border-purple-200 col-span-2 md:col-span-1">
+                            <div className="text-xl md:text-2xl font-bold text-purple-700 tabular-nums">{resumo.aguardandoExame}</div>
+                            <div className="text-[11px] md:text-xs text-purple-600">Aguardando Exame</div>
                         </div>
                     </div>
 
@@ -906,110 +924,200 @@ export const MatriculasPage: React.FC = () => {
                             </svg>
                         </div>
                     ) : filteredMatriculas.length > 0 ? (
-                        <Card className="overflow-hidden border-0 shadow-lg">
-                            <div className="overflow-x-auto">
-                                <table className="w-full">
-                                    <thead className="bg-slate-50 border-b border-slate-200">
-                                        <tr>
-                                            <th className="px-4 py-3 text-left">
+                        <>
+                            {/* Mobile list */}
+                            <div className="lg:hidden space-y-2">
+                                <div className="flex items-center gap-2 px-1">
+                                    <input
+                                        type="checkbox"
+                                        checked={selectedIds.size === filteredMatriculas.length && filteredMatriculas.length > 0}
+                                        onChange={toggleSelectAll}
+                                        className="rounded border-slate-300"
+                                        aria-label="Seleccionar todos"
+                                    />
+                                    <span className="text-xs text-slate-500">Seleccionar todos</span>
+                                </div>
+                                {filteredMatriculas.map((matricula) => {
+                                    const destino = (() => {
+                                        const d = resolverDestinoPorObservacaoPauta(matricula)
+                                        if (d.observacao === 'Transita') return d.classeEsperada || matricula.classe_destino || '—'
+                                        if (d.observacao === 'Não Transita') return d.classeEsperada || matricula.classe_origem || '—'
+                                        return matricula.classe_destino || '—'
+                                    })()
+                                    return (
+                                        <div key={matricula.id} className="bg-white border border-slate-200 rounded-2xl p-3 shadow-sm overflow-hidden">
+                                            <div className="flex items-start gap-2.5 min-w-0">
                                                 <input
                                                     type="checkbox"
-                                                    checked={selectedIds.size === filteredMatriculas.length && filteredMatriculas.length > 0}
-                                                    onChange={toggleSelectAll}
-                                                    className="rounded border-slate-300"
+                                                    checked={selectedIds.has(matricula.id)}
+                                                    onChange={() => toggleSelection(matricula.id)}
+                                                    className="mt-1 rounded border-slate-300 shrink-0"
                                                 />
-                                            </th>
-                                            <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Aluno</th>
-                                            <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Turma origem</th>
-                                            <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Nº Processo</th>
-                                            <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 uppercase">Média</th>
-                                            <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 uppercase">Status</th>
-                                            <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 uppercase">Estado</th>
-                                            <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 uppercase">Destino</th>
-                                            <th className="px-4 py-3 text-right text-xs font-semibold text-slate-600 uppercase">Ações</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100">
-                                        {filteredMatriculas.map((matricula) => (
-                                            <tr key={matricula.id} className="hover:bg-slate-50 transition-colors">
-                                                <td className="px-4 py-3">
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="font-semibold text-slate-900 text-[15px] truncate">
+                                                        {matricula.aluno?.nome_completo}
+                                                    </p>
+                                                    <p className="text-xs text-slate-500 truncate mt-0.5">
+                                                        {matricula.turma_origem?.nome || '—'}
+                                                        <span className="text-slate-300 mx-1">·</span>
+                                                        Nº {matricula.aluno?.numero_processo}
+                                                        <span className="text-slate-300 mx-1">·</span>
+                                                        Média {matricula.media_geral?.toFixed(1) || '-'}
+                                                    </p>
+                                                    <div className="flex flex-wrap gap-1.5 mt-2">
+                                                        <span className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-medium border ${getStatusColor(matricula.status_transicao)}`}>
+                                                            {matricula.status_transicao}
+                                                        </span>
+                                                        <span className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-medium border ${getEstadoColor(matricula.estado_matricula)}`}>
+                                                            {matricula.estado_matricula === 'aguardando_exame' ? 'Aguarda exame' :
+                                                                matricula.estado_matricula.charAt(0).toUpperCase() + matricula.estado_matricula.slice(1)}
+                                                        </span>
+                                                        <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-600">
+                                                            Destino: {destino}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center justify-end gap-2 mt-2.5 pt-2 border-t border-slate-100">
+                                                {matricula.estado_matricula === 'pendente' && resolverDestinoPorObservacaoPauta(matricula).observacao && (
+                                                    <button
+                                                        onClick={() => handleConfirmarClick(matricula)}
+                                                        className="px-3 h-9 bg-indigo-600 text-white text-xs font-medium rounded-xl hover:bg-indigo-700"
+                                                        title={resolverDestinoPorObservacaoPauta(matricula).mensagem}
+                                                    >
+                                                        Confirmar
+                                                    </button>
+                                                )}
+                                                {matricula.estado_matricula === 'pendente' && !resolverDestinoPorObservacaoPauta(matricula).observacao && (
+                                                    <span className="text-xs text-slate-500">
+                                                        {matricula.status_transicao === 'Condicional' || matricula.estado_matricula === 'aguardando_exame'
+                                                            ? 'Aguarda exame'
+                                                            : 'Sem observação definitiva'}
+                                                    </span>
+                                                )}
+                                                {matricula.estado_matricula === 'aguardando_exame' && (
+                                                    <button
+                                                        onClick={() => handleExameClick(matricula)}
+                                                        className="px-3 h-9 bg-purple-600 text-white text-xs font-medium rounded-xl hover:bg-purple-700"
+                                                    >
+                                                        Registar Exame
+                                                    </button>
+                                                )}
+                                                {matricula.estado_matricula === 'confirmada' && (
+                                                    <span className="text-xs text-green-600 font-medium">✓ Confirmada</span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+
+                            {/* Desktop table */}
+                            <Card className="hidden lg:block overflow-hidden border-0 shadow-lg">
+                                <div className="overflow-x-auto">
+                                    <table className="w-full">
+                                        <thead className="bg-slate-50 border-b border-slate-200">
+                                            <tr>
+                                                <th className="px-4 py-3 text-left">
                                                     <input
                                                         type="checkbox"
-                                                        checked={selectedIds.has(matricula.id)}
-                                                        onChange={() => toggleSelection(matricula.id)}
+                                                        checked={selectedIds.size === filteredMatriculas.length && filteredMatriculas.length > 0}
+                                                        onChange={toggleSelectAll}
                                                         className="rounded border-slate-300"
                                                     />
-                                                </td>
-                                                <td className="px-4 py-3">
-                                                    <div className="font-medium text-slate-800">{matricula.aluno?.nome_completo}</div>
-                                                </td>
-                                                <td className="px-4 py-3 text-sm text-slate-600">
-                                                    {matricula.turma_origem?.nome || '—'}
-                                                </td>
-                                                <td className="px-4 py-3 text-sm text-slate-600">
-                                                    {matricula.aluno?.numero_processo}
-                                                </td>
-                                                <td className="px-4 py-3 text-center">
-                                                    <span className="font-semibold text-slate-800">
-                                                        {matricula.media_geral?.toFixed(1) || '-'}
-                                                    </span>
-                                                </td>
-                                                <td className="px-4 py-3 text-center">
-                                                    <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusColor(matricula.status_transicao)}`}>
-                                                        {matricula.status_transicao}
-                                                    </span>
-                                                </td>
-                                                <td className="px-4 py-3 text-center">
-                                                    <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium border ${getEstadoColor(matricula.estado_matricula)}`}>
-                                                        {matricula.estado_matricula === 'aguardando_exame' ? 'Aguardando Exame' :
-                                                            matricula.estado_matricula.charAt(0).toUpperCase() + matricula.estado_matricula.slice(1)}
-                                                    </span>
-                                                </td>
-                                                <td className="px-4 py-3 text-center text-sm text-slate-600">
-                                                    {(() => {
-                                                        const d = resolverDestinoPorObservacaoPauta(matricula)
-                                                        if (d.observacao === 'Transita') return d.classeEsperada || matricula.classe_destino || '—'
-                                                        if (d.observacao === 'Não Transita') return d.classeEsperada || matricula.classe_origem || '—'
-                                                        return matricula.classe_destino || '—'
-                                                    })()}
-                                                </td>
-                                                <td className="px-4 py-3 text-right">
-                                                    <div className="flex items-center justify-end gap-2">
-                                                        {matricula.estado_matricula === 'pendente' && resolverDestinoPorObservacaoPauta(matricula).observacao && (
-                                                            <button
-                                                                onClick={() => handleConfirmarClick(matricula)}
-                                                                className="px-3 py-1.5 bg-indigo-600 text-white text-xs font-medium rounded-lg hover:bg-indigo-700 transition-colors"
-                                                                title={resolverDestinoPorObservacaoPauta(matricula).mensagem}
-                                                            >
-                                                                Confirmar
-                                                            </button>
-                                                        )}
-                                                        {matricula.estado_matricula === 'pendente' && !resolverDestinoPorObservacaoPauta(matricula).observacao && (
-                                                            <span className="text-xs text-slate-500">
-                                                                {matricula.status_transicao === 'Condicional' || matricula.estado_matricula === 'aguardando_exame'
-                                                                    ? 'Aguarda exame'
-                                                                    : 'Sem observação definitiva'}
-                                                            </span>
-                                                        )}
-                                                        {matricula.estado_matricula === 'aguardando_exame' && (
-                                                            <button
-                                                                onClick={() => handleExameClick(matricula)}
-                                                                className="px-3 py-1.5 bg-purple-600 text-white text-xs font-medium rounded-lg hover:bg-purple-700 transition-colors"
-                                                            >
-                                                                Registar Exame
-                                                            </button>
-                                                        )}
-                                                        {matricula.estado_matricula === 'confirmada' && (
-                                                            <span className="text-xs text-green-600 font-medium">✓ Confirmada</span>
-                                                        )}
-                                                    </div>
-                                                </td>
+                                                </th>
+                                                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Aluno</th>
+                                                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Turma origem</th>
+                                                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase">Nº Processo</th>
+                                                <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 uppercase">Média</th>
+                                                <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 uppercase">Status</th>
+                                                <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 uppercase">Estado</th>
+                                                <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 uppercase">Destino</th>
+                                                <th className="px-4 py-3 text-right text-xs font-semibold text-slate-600 uppercase">Ações</th>
                                             </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </Card>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100">
+                                            {filteredMatriculas.map((matricula) => (
+                                                <tr key={matricula.id} className="hover:bg-slate-50 transition-colors">
+                                                    <td className="px-4 py-3">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={selectedIds.has(matricula.id)}
+                                                            onChange={() => toggleSelection(matricula.id)}
+                                                            className="rounded border-slate-300"
+                                                        />
+                                                    </td>
+                                                    <td className="px-4 py-3">
+                                                        <div className="font-medium text-slate-800">{matricula.aluno?.nome_completo}</div>
+                                                    </td>
+                                                    <td className="px-4 py-3 text-sm text-slate-600">
+                                                        {matricula.turma_origem?.nome || '—'}
+                                                    </td>
+                                                    <td className="px-4 py-3 text-sm text-slate-600">
+                                                        {matricula.aluno?.numero_processo}
+                                                    </td>
+                                                    <td className="px-4 py-3 text-center">
+                                                        <span className="font-semibold text-slate-800">
+                                                            {matricula.media_geral?.toFixed(1) || '-'}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-4 py-3 text-center">
+                                                        <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusColor(matricula.status_transicao)}`}>
+                                                            {matricula.status_transicao}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-4 py-3 text-center">
+                                                        <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium border ${getEstadoColor(matricula.estado_matricula)}`}>
+                                                            {matricula.estado_matricula === 'aguardando_exame' ? 'Aguardando Exame' :
+                                                                matricula.estado_matricula.charAt(0).toUpperCase() + matricula.estado_matricula.slice(1)}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-4 py-3 text-center text-sm text-slate-600">
+                                                        {(() => {
+                                                            const d = resolverDestinoPorObservacaoPauta(matricula)
+                                                            if (d.observacao === 'Transita') return d.classeEsperada || matricula.classe_destino || '—'
+                                                            if (d.observacao === 'Não Transita') return d.classeEsperada || matricula.classe_origem || '—'
+                                                            return matricula.classe_destino || '—'
+                                                        })()}
+                                                    </td>
+                                                    <td className="px-4 py-3 text-right">
+                                                        <div className="flex items-center justify-end gap-2">
+                                                            {matricula.estado_matricula === 'pendente' && resolverDestinoPorObservacaoPauta(matricula).observacao && (
+                                                                <button
+                                                                    onClick={() => handleConfirmarClick(matricula)}
+                                                                    className="px-3 py-1.5 bg-indigo-600 text-white text-xs font-medium rounded-lg hover:bg-indigo-700 transition-colors"
+                                                                    title={resolverDestinoPorObservacaoPauta(matricula).mensagem}
+                                                                >
+                                                                    Confirmar
+                                                                </button>
+                                                            )}
+                                                            {matricula.estado_matricula === 'pendente' && !resolverDestinoPorObservacaoPauta(matricula).observacao && (
+                                                                <span className="text-xs text-slate-500">
+                                                                    {matricula.status_transicao === 'Condicional' || matricula.estado_matricula === 'aguardando_exame'
+                                                                        ? 'Aguarda exame'
+                                                                        : 'Sem observação definitiva'}
+                                                                </span>
+                                                            )}
+                                                            {matricula.estado_matricula === 'aguardando_exame' && (
+                                                                <button
+                                                                    onClick={() => handleExameClick(matricula)}
+                                                                    className="px-3 py-1.5 bg-purple-600 text-white text-xs font-medium rounded-lg hover:bg-purple-700 transition-colors"
+                                                                >
+                                                                    Registar Exame
+                                                                </button>
+                                                            )}
+                                                            {matricula.estado_matricula === 'confirmada' && (
+                                                                <span className="text-xs text-green-600 font-medium">✓ Confirmada</span>
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </Card>
+                        </>
                     ) : (
                         <div className="text-center py-12 text-slate-500">
                             <p className="text-lg font-medium text-slate-600">Nenhuma matrícula encontrada</p>

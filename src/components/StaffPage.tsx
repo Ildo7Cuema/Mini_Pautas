@@ -12,6 +12,13 @@ import { supabase } from '../lib/supabaseClient'
 import { Card, CardBody } from './ui/Card'
 import { Input } from './ui/Input'
 import { Icons } from './ui/Icons'
+import {
+    NativeAvatar,
+    NativeIconButton,
+    NativeListRow,
+    nativeEntityCardClass,
+    nativeEntityGridClass,
+} from './ui/NativeListRow'
 import { translateError } from '../utils/translations'
 import { ConfirmModal } from './ui/ConfirmModal'
 import { FormModal } from './ui/FormModal'
@@ -918,14 +925,14 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
 
     return (
         <div className="space-y-4 md:space-y-6 pb-24 md:pb-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 bg-gradient-to-br from-indigo-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg shadow-indigo-500/25">
-                        <Icons.Users className="w-6 h-6 text-white" />
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 md:w-12 md:h-12 bg-gradient-to-br from-indigo-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-md shadow-indigo-500/25 shrink-0">
+                        <Icons.Users className="w-5 h-5 md:w-6 md:h-6 text-white" />
                     </div>
-                    <div>
-                        <h2 className="text-xl md:text-2xl font-bold text-slate-900">Funcionários</h2>
-                        <p className="text-sm text-slate-500">
+                    <div className="min-w-0">
+                        <h2 className="text-xl md:text-2xl font-bold text-slate-900 truncate">Funcionários</h2>
+                        <p className="text-sm text-slate-500 leading-snug">
                             {isHigherEd
                                 ? 'Direcção académica/administrativa e secretaria — com acesso de login por área'
                                 : 'Direcção Pedagógica/Administrativa e Secretaria — com acesso de login por área'}
@@ -942,9 +949,9 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                         resetForm()
                         setShowModal(true)
                     }}
-                    className="flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-xl transition-all duration-200 shadow-md shadow-indigo-500/25 min-h-touch touch-feedback w-full sm:w-auto"
+                    className="flex items-center justify-center gap-2 px-4 h-10 md:px-5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-all duration-200 shadow-md shadow-indigo-500/25 touch-feedback w-full md:w-auto"
                 >
-                    <Icons.UserPlus className="w-5 h-5" />
+                    <Icons.UserPlus className="!w-4 !h-4" />
                     <span>Novo Funcionário</span>
                 </button>
             </div>
@@ -985,7 +992,7 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                     </CardBody>
                 </Card>
             ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 stagger-children">
+                <div className={nativeEntityGridClass}>
                     {filteredStaff.map((item) => {
                         const isLoginProfile =
                             item.subcategoria === 'TECNICO_SECRETARIA' ||
@@ -994,98 +1001,152 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                             item.subcategoria === 'DIRECTOR_ADMINISTRATIVO'
                         const hasSystemAccess = item.source === 'secretario' || !!item.secretarioId
                         return (
-                            <Card key={`${item.source}-${item.id}`} className="hover:shadow-lg transition-all duration-300 touch-feedback">
-                                <CardBody className="p-4">
-                                    <div className="flex items-start gap-3 mb-4">
-                                        <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-lg font-bold flex-shrink-0 ${
-                                            hasSystemAccess
-                                                ? 'bg-gradient-to-br from-emerald-100 to-teal-200 text-emerald-700'
-                                                : 'bg-gradient-to-br from-slate-100 to-slate-200 text-slate-600'
-                                        }`}>
-                                            {item.nome_completo.charAt(0).toUpperCase()}
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                            <h3 className="text-base font-semibold text-slate-900 truncate">{item.nome_completo}</h3>
-                                            <p className="text-xs text-slate-500 truncate">{item.perfilLabel}</p>
-                                            {isLoginProfile && (
-                                                <p className="text-[11px] text-indigo-600 font-medium truncate mt-0.5">
-                                                    {getStaffAreaLabel(normalizeStaffCargo(item.subcategoria), escolaCfg)}
-                                                </p>
-                                            )}
-                                            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">
-                                                    {item.categoria}
-                                                </span>
-                                                {isLoginProfile && (
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">
-                                                        Login
-                                                    </span>
-                                                )}
-                                                {hasSystemAccess && (
-                                                    <>
-                                                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${item.ativo ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                                                            {item.ativo ? 'Ativo' : 'Inativo'}
-                                                        </span>
-                                                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${item.user_id ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                                                            {item.user_id ? 'Registado' : 'Pendente'}
-                                                        </span>
-                                                    </>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div className="space-y-2 mb-4">
-                                        {item.email && (
-                                            <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
-                                                <Icons.Email className="w-4 h-4 text-slate-500 flex-shrink-0" />
-                                                <span className="text-sm text-slate-700 truncate">{item.email}</span>
-                                            </div>
-                                        )}
-                                        {item.telefone && (
-                                            <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
-                                                <Icons.Phone className="w-4 h-4 text-slate-500 flex-shrink-0" />
-                                                <span className="text-sm text-slate-700">{item.telefone}</span>
-                                            </div>
-                                        )}
-                                        {item.numero_funcionario && (
-                                            <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
-                                                <Icons.Briefcase className="w-4 h-4 text-slate-500 flex-shrink-0" />
-                                                <span className="text-sm text-slate-700">Nº {item.numero_funcionario}</span>
-                                            </div>
-                                        )}
-                                        <TempoServicoReformaInfo
-                                            dataNascimento={item.data_nascimento}
-                                            dataInicioServico={item.data_admissao}
-                                            genero={item.genero}
-                                            numeroFilhos={item.numero_filhos}
-                                            variant="compact"
+                            <Card key={`${item.source}-${item.id}`} className={nativeEntityCardClass}>
+                                <CardBody className="p-3.5 lg:p-4 min-w-0">
+                                    <div className="lg:hidden">
+                                        <NativeListRow
+                                            avatar={
+                                                <NativeAvatar tone={hasSystemAccess ? 'emerald' : 'slate'}>
+                                                    {item.nome_completo.charAt(0).toUpperCase()}
+                                                </NativeAvatar>
+                                            }
+                                            title={item.nome_completo}
+                                            subtitle={
+                                                <>
+                                                    <span>{item.perfilLabel}</span>
+                                                    {hasSystemAccess && (
+                                                        <>
+                                                            <span className="text-slate-300 mx-1">·</span>
+                                                            <span className={item.ativo ? 'text-green-600' : 'text-red-600'}>
+                                                                {item.ativo ? 'Ativo' : 'Inativo'}
+                                                            </span>
+                                                        </>
+                                                    )}
+                                                    {isLoginProfile && (
+                                                        <>
+                                                            <span className="text-slate-300 mx-1">·</span>
+                                                            <span className="text-indigo-600">Login</span>
+                                                        </>
+                                                    )}
+                                                </>
+                                            }
+                                            onOpen={() => handleEdit(item)}
+                                            openLabel={`Editar ${item.nome_completo}`}
+                                            actions={
+                                                <>
+                                                    {isLoginProfile && !item.user_id && item.email && (
+                                                        <NativeIconButton
+                                                            onClick={() => ensureLoginAccountAndCopyInvite(item)}
+                                                            label="Copiar link de convite"
+                                                            variant="success"
+                                                        >
+                                                            <Icons.Link className="w-4 h-4" />
+                                                        </NativeIconButton>
+                                                    )}
+                                                    <NativeIconButton
+                                                        onClick={() => handleDeleteClick(item)}
+                                                        label="Excluir"
+                                                        variant="danger"
+                                                    >
+                                                        <Icons.Trash className="w-4 h-4" />
+                                                    </NativeIconButton>
+                                                </>
+                                            }
                                         />
                                     </div>
 
-                                    <div className="flex gap-2 pt-3 border-t border-slate-100">
-                                        <button
-                                            onClick={() => handleEdit(item)}
-                                            className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition-all duration-200 touch-feedback min-h-touch"
-                                        >
-                                            <Icons.Edit className="w-4 h-4" />
-                                            <span>Editar</span>
-                                        </button>
-                                        {isLoginProfile && !item.user_id && item.email && (
+                                    <div className="hidden lg:block">
+                                        <div className="flex items-start gap-3 mb-4">
+                                            <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-lg font-bold flex-shrink-0 ${
+                                                hasSystemAccess
+                                                    ? 'bg-gradient-to-br from-emerald-100 to-teal-200 text-emerald-700'
+                                                    : 'bg-gradient-to-br from-slate-100 to-slate-200 text-slate-600'
+                                            }`}>
+                                                {item.nome_completo.charAt(0).toUpperCase()}
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <h3 className="text-base font-semibold text-slate-900 truncate">{item.nome_completo}</h3>
+                                                <p className="text-xs text-slate-500 truncate">{item.perfilLabel}</p>
+                                                {isLoginProfile && (
+                                                    <p className="text-[11px] text-indigo-600 font-medium truncate mt-0.5">
+                                                        {getStaffAreaLabel(normalizeStaffCargo(item.subcategoria), escolaCfg)}
+                                                    </p>
+                                                )}
+                                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">
+                                                        {item.categoria}
+                                                    </span>
+                                                    {isLoginProfile && (
+                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">
+                                                            Login
+                                                        </span>
+                                                    )}
+                                                    {hasSystemAccess && (
+                                                        <>
+                                                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${item.ativo ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                                                                {item.ativo ? 'Ativo' : 'Inativo'}
+                                                            </span>
+                                                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${item.user_id ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                                                                {item.user_id ? 'Registado' : 'Pendente'}
+                                                            </span>
+                                                        </>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-2 mb-4">
+                                            {item.email && (
+                                                <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
+                                                    <Icons.Email className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                                                    <span className="text-sm text-slate-700 truncate">{item.email}</span>
+                                                </div>
+                                            )}
+                                            {item.telefone && (
+                                                <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
+                                                    <Icons.Phone className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                                                    <span className="text-sm text-slate-700">{item.telefone}</span>
+                                                </div>
+                                            )}
+                                            {item.numero_funcionario && (
+                                                <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg">
+                                                    <Icons.Briefcase className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                                                    <span className="text-sm text-slate-700">Nº {item.numero_funcionario}</span>
+                                                </div>
+                                            )}
+                                            <TempoServicoReformaInfo
+                                                dataNascimento={item.data_nascimento}
+                                                dataInicioServico={item.data_admissao}
+                                                genero={item.genero}
+                                                numeroFilhos={item.numero_filhos}
+                                                variant="compact"
+                                            />
+                                        </div>
+
+                                        <div className="flex gap-2 pt-3 border-t border-slate-100">
                                             <button
-                                                onClick={() => ensureLoginAccountAndCopyInvite(item)}
-                                                className="flex items-center justify-center px-3 py-2.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-xl transition-all duration-200 touch-feedback min-h-touch"
-                                                title="Copiar link de convite"
+                                                onClick={() => handleEdit(item)}
+                                                className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition-all duration-200 touch-feedback min-h-touch"
                                             >
-                                                <Icons.Link className="w-4 h-4" />
+                                                <Icons.Edit className="w-4 h-4" />
+                                                <span>Editar</span>
                                             </button>
-                                        )}
-                                        <button
-                                            onClick={() => handleDeleteClick(item)}
-                                            className="flex items-center justify-center px-3 py-2.5 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl transition-all duration-200 touch-feedback min-h-touch"
-                                        >
-                                            <Icons.Trash className="w-4 h-4" />
-                                        </button>
+                                            {isLoginProfile && !item.user_id && item.email && (
+                                                <button
+                                                    onClick={() => ensureLoginAccountAndCopyInvite(item)}
+                                                    className="flex items-center justify-center px-3 py-2.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-xl transition-all duration-200 touch-feedback min-h-touch"
+                                                    title="Copiar link de convite"
+                                                >
+                                                    <Icons.Link className="w-4 h-4" />
+                                                </button>
+                                            )}
+                                            <button
+                                                onClick={() => handleDeleteClick(item)}
+                                                className="flex items-center justify-center px-3 py-2.5 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl transition-all duration-200 touch-feedback min-h-touch"
+                                            >
+                                                <Icons.Trash className="w-4 h-4" />
+                                            </button>
+                                        </div>
                                     </div>
                                 </CardBody>
                             </Card>

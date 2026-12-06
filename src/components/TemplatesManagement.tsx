@@ -1019,40 +1019,47 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
     }
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-5 md:space-y-6 pb-8">
             {/* Header */}
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-500 to-purple-600 text-white flex items-center justify-center shadow-lg shadow-violet-500/20">
-                        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 md:w-12 md:h-12 rounded-2xl bg-gradient-to-br from-violet-500 to-purple-600 text-white flex items-center justify-center shadow-md shadow-violet-500/20 shrink-0">
+                        <svg className="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z" />
                         </svg>
                     </div>
-                    <div>
-                        <h2 className="text-xl md:text-2xl font-bold text-slate-900">Templates de Disciplinas</h2>
-                        <p className="text-sm text-slate-500">Configure disciplinas padrão por classe</p>
+                    <div className="min-w-0">
+                        <h2 className="text-xl md:text-2xl font-bold text-slate-900 truncate">Templates de Disciplinas</h2>
+                        <p className="text-sm text-slate-500 leading-snug">Configure disciplinas padrão por classe</p>
                     </div>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-2 w-full md:w-auto">
                     {tipoEscola !== 'desconhecido' && (
                         <Button
                             type="button"
                             variant="secondary"
+                            size="sm"
                             loading={loadingMedCurriculum}
                             onClick={handleLoadMedCurriculum}
-                            className="whitespace-nowrap"
+                            className="!w-auto flex-1 md:flex-none !min-h-[40px] h-10 px-3 text-sm whitespace-nowrap"
                         >
-                            {totalTemplatesCount === 0
-                                ? 'Carregar currículo oficial MED'
-                                : 'Completar disciplinas oficiais'}
+                            <span className="md:hidden truncate">
+                                {totalTemplatesCount === 0 ? 'Currículo MED' : 'Completar MED'}
+                            </span>
+                            <span className="hidden md:inline">
+                                {totalTemplatesCount === 0
+                                    ? 'Carregar currículo oficial MED'
+                                    : 'Completar disciplinas oficiais'}
+                            </span>
                         </Button>
                     )}
                     {onClose && (
                         <button
                             onClick={onClose}
-                            className="min-h-touch min-w-touch flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-all"
+                            className="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-all shrink-0"
+                            aria-label="Fechar"
                         >
-                            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                             </svg>
                         </button>
@@ -1093,8 +1100,8 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
             {/* Class Selection — só classes do subsistema da escola */}
             <Card>
                 <CardHeader>
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                        <h3 className="text-lg font-semibold text-slate-900">Seleccione a Classe</h3>
+                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+                        <h3 className="text-base md:text-lg font-semibold text-slate-900">Seleccione a Classe</h3>
                         {tipoEscola !== 'desconhecido' && (
                             <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">
                                 {tipoEscola === 'primario'
@@ -1111,14 +1118,14 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
                         {classGroups.map((group) => (
                             <div key={group.id}>
                                 <h4 className="text-sm font-medium text-slate-600 mb-2">{group.title}</h4>
-                                <div className="flex flex-wrap gap-2">
+                                <div className="flex flex-wrap gap-1.5 md:gap-2">
                                     {group.classes.map((classe) => (
                                         <button
                                             key={classe}
                                             type="button"
                                             onClick={() => setSelectedClasse(classe)}
-                                            className={`px-4 py-2 rounded-xl font-medium transition-all ${selectedClasse === classe
-                                                ? 'bg-primary-600 text-white shadow-lg shadow-primary-500/20'
+                                            className={`px-3 py-1.5 md:px-4 md:py-2 rounded-xl text-sm font-medium transition-all ${selectedClasse === classe
+                                                ? 'bg-primary-600 text-white shadow-md shadow-primary-500/20'
                                                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                                                 }`}
                                         >
@@ -1146,94 +1153,113 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
             {selectedClasse && (
                 <Card>
                     <CardHeader>
-                        <div className="flex items-center justify-between">
-                            <h3 className="text-lg font-semibold text-slate-900">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <h3 className="text-base md:text-lg font-semibold text-slate-900 truncate">
                                 Templates para {selectedClasse}
                             </h3>
-                            <Button onClick={() => setShowAddModal(true)}>
-                                <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <Button
+                                size="sm"
+                                onClick={() => setShowAddModal(true)}
+                                className="!w-auto !min-h-[40px] h-10 px-3 text-sm self-start sm:self-auto"
+                            >
+                                <svg className="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
                                 </svg>
-                                Adicionar Disciplina
+                                Adicionar
                             </Button>
                         </div>
                     </CardHeader>
-                    <CardBody>
+                    <CardBody className="p-3 md:p-6">
                         {loading ? (
                             <div className="flex items-center justify-center py-12">
                                 <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600"></div>
                             </div>
                         ) : templates.length === 0 ? (
-                            <div className="text-center py-12">
-                                <div className="w-16 h-16 mx-auto mb-4 bg-slate-100 rounded-full flex items-center justify-center">
-                                    <svg className="w-8 h-8 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <div className="text-center py-10 md:py-12">
+                                <div className="w-14 h-14 md:w-16 md:h-16 mx-auto mb-4 bg-slate-100 rounded-full flex items-center justify-center">
+                                    <svg className="w-7 h-7 md:w-8 md:h-8 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
                                     </svg>
                                 </div>
-                                <h4 className="text-lg font-semibold text-slate-700 mb-2">Nenhum template definido</h4>
-                                <p className="text-slate-500 mb-4">Comece por adicionar as disciplinas padrão para a {selectedClasse}</p>
+                                <h4 className="text-base md:text-lg font-semibold text-slate-700 mb-2">Nenhum template definido</h4>
+                                <p className="text-sm text-slate-500 mb-4">Comece por adicionar as disciplinas padrão para a {selectedClasse}</p>
                             </div>
                         ) : (
-                            <div className="space-y-4">
+                            <div className="space-y-2.5 md:space-y-4">
                                 {templates.map(template => (
-                                    <div key={template.id} className="border border-slate-200 rounded-xl overflow-hidden">
-                                        {/* Template Header */}
+                                    <div key={template.id} className="border border-slate-200 rounded-2xl overflow-hidden">
+                                        {/* Template Header — compacto em mobile */}
                                         <div
-                                            className="flex items-center justify-between p-4 bg-slate-50 cursor-pointer hover:bg-slate-100 transition-colors"
+                                            className="flex items-center gap-2 p-3 md:p-4 bg-slate-50 cursor-pointer hover:bg-slate-100 transition-colors min-w-0"
                                             onClick={() => toggleTemplate(template.id)}
                                         >
-                                            <div className="flex items-center gap-3">
-                                                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${template.is_obrigatoria
-                                                    ? 'bg-amber-100 text-amber-600'
-                                                    : 'bg-primary-100 text-primary-600'
-                                                    }`}>
-                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                                                    </svg>
-                                                </div>
-                                                <div>
-                                                    <h4 className="font-semibold text-slate-900 flex items-center gap-2">
-                                                        {template.nome}
-                                                        {template.is_obrigatoria && (
-                                                            <span className="px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-700 rounded-full">
-                                                                Obrigatória
-                                                            </span>
-                                                        )}
-                                                    </h4>
-                                                    <p className="text-sm text-slate-500">
-                                                        {template.codigo_disciplina} • {template.componentes_count || 0} componentes • {template.turmas_count || 0} turmas
-                                                    </p>
-                                                </div>
+                                            <div className={`w-10 h-10 md:w-11 md:h-11 rounded-xl flex items-center justify-center shrink-0 ${template.is_obrigatoria
+                                                ? 'bg-amber-100 text-amber-600'
+                                                : 'bg-primary-100 text-primary-600'
+                                                }`}>
+                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                                                </svg>
                                             </div>
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex-1 min-w-0">
+                                                <h4 className="font-semibold text-slate-900 text-[15px] md:text-base truncate flex items-center gap-1.5">
+                                                    <span className="truncate">{template.nome}</span>
+                                                    {template.is_obrigatoria && (
+                                                        <span className="px-1.5 py-0.5 text-[10px] font-medium bg-amber-100 text-amber-700 rounded-md shrink-0">
+                                                            Obr.
+                                                        </span>
+                                                    )}
+                                                </h4>
+                                                <p className="text-xs md:text-sm text-slate-500 truncate mt-0.5">
+                                                    {template.codigo_disciplina}
+                                                    <span className="text-slate-300 mx-1">·</span>
+                                                    {template.componentes_count || 0} comp.
+                                                    <span className="text-slate-300 mx-1">·</span>
+                                                    {template.turmas_count || 0} turmas
+                                                </p>
+                                            </div>
+                                            <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                                                 <button
-                                                    onClick={(e) => { e.stopPropagation(); openApplyModal(template); }}
-                                                    className="px-3 py-1.5 text-xs font-medium bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-100 transition-colors"
+                                                    onClick={() => openApplyModal(template)}
+                                                    className="hidden md:inline-flex px-2.5 py-1.5 text-xs font-medium bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-100 transition-colors"
                                                     title="Aplicar template a uma turma"
                                                 >
-                                                    Aplicar a Turma
+                                                    Aplicar
                                                 </button>
                                                 <button
-                                                    onClick={(e) => { e.stopPropagation(); openEditModal(template); }}
-                                                    className="p-2 text-slate-400 hover:text-primary-600 hover:bg-white rounded-lg transition-colors"
+                                                    onClick={() => openApplyModal(template)}
+                                                    className="md:hidden w-9 h-9 flex items-center justify-center text-emerald-600 hover:bg-emerald-50 rounded-xl"
+                                                    title="Aplicar a turma"
+                                                    aria-label="Aplicar a turma"
                                                 >
-                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                                    </svg>
+                                                </button>
+                                                <button
+                                                    onClick={() => openEditModal(template)}
+                                                    className="w-9 h-9 md:w-10 md:h-10 flex items-center justify-center text-slate-400 hover:text-primary-600 hover:bg-white rounded-xl transition-colors"
+                                                    aria-label="Editar"
+                                                >
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                                                     </svg>
                                                 </button>
                                                 <button
-                                                    onClick={(e) => { e.stopPropagation(); openDeleteModal(template); }}
-                                                    className="p-2 text-slate-400 hover:text-red-600 hover:bg-white rounded-lg transition-colors"
+                                                    onClick={() => openDeleteModal(template)}
+                                                    className="w-9 h-9 md:w-10 md:h-10 flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-white rounded-xl transition-colors"
+                                                    aria-label="Eliminar"
                                                 >
-                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                                                     </svg>
                                                 </button>
                                                 <svg
-                                                    className={`w-5 h-5 text-slate-400 transition-transform ${expandedTemplate === template.id ? 'rotate-180' : ''}`}
+                                                    className={`w-5 h-5 text-slate-300 transition-transform shrink-0 ${expandedTemplate === template.id ? 'rotate-180' : ''}`}
                                                     fill="none"
                                                     stroke="currentColor"
                                                     viewBox="0 0 24 24"
+                                                    aria-hidden
                                                 >
                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                                                 </svg>

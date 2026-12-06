@@ -414,8 +414,8 @@
 
   /* Tuition Mobile Card */
   .tuition-student-card {
-    @apply bg-white rounded-2xl p-4 shadow-sm border border-slate-100;
-    @apply transition-all duration-200 active:scale-[0.98];
+    @apply bg-white rounded-2xl p-3 shadow-sm border border-slate-100;
+    @apply transition-all duration-200 active:scale-[0.98] overflow-hidden;
   }
 
   .tuition-student-card:hover {
@@ -424,9 +424,9 @@
 
   /* Month Payment Pills */
   .month-pill {
-    @apply w-11 h-9 rounded-xl text-xs font-semibold flex items-center justify-center;
+    @apply w-full h-9 rounded-xl text-xs font-semibold flex items-center justify-center;
     @apply transition-all duration-150;
-    @apply touch-feedback min-h-touch;
+    @apply touch-feedback;
   }
 
   .month-pill-paid {

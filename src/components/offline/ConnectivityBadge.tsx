@@ -6,6 +6,7 @@ component-meta:
 */
 
 import { useState } from 'react'
+import { useAuth } from '../../contexts/AuthContext'
 import { useOfflineOptional } from '../../offline'
 import type { ConnectivityStatus } from '../../offline/types'
 import { SyncStatusPanel } from './SyncStatusPanel'
@@ -94,6 +95,7 @@ export function ConnectivityBadge() {
 
 export function OfflineBanner() {
     const offline = useOfflineOptional()
+    const { isOfflineResume } = useAuth()
     // Banner only when the device truly has no internet — not on API probe failures
     if (!offline?.isDeviceOffline) return null
 
@@ -117,6 +119,12 @@ export function OfflineBanner() {
                     turmas · {offline.catalogStats.professores} professores · {offline.catalogStats.notas}{' '}
                     notas
                     {pending > 0 ? ` · ${pending} alteração(ões) à espera de sync` : ''}
+                </p>
+            )}
+            {isOfflineResume && (
+                <p className="mt-1.5 text-[11px] font-medium text-amber-950/85">
+                    Sessão local (sem login no servidor). Quando a Internet voltar, inicie sessão com a
+                    senha para sincronizar as alterações.
                 </p>
             )}
             <p className="mt-1.5 text-[11px] text-amber-900/75">

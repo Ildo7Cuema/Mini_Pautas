@@ -278,7 +278,7 @@
     --safe-area-right: env(safe-area-inset-right, 0px);
 
     /* Mobile Navigation */
-    --bottom-nav-height: 64px;
+    --bottom-nav-height: 88px; /* floating bar (~54) + bottom-3 + clearance */
     --header-height-mobile: 56px;
     --header-height-desktop: 64px;
 

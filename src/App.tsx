@@ -96,6 +96,10 @@ const HeInscricoesPage = lazy(() => import('./modules/he_academico').then(m => (
 const HeTrabalhosFinaisPage = lazy(() =>
     import('./modules/he_academico').then(m => ({ default: m.HeTrabalhosFinaisPage })),
 )
+const HorariosPage = lazy(() => import('./components/HorariosPage').then(m => ({ default: m.HorariosPage })))
+const ProfessorHorariosPage = lazy(() =>
+    import('./components/ProfessorHorariosPage').then((m) => ({ default: m.ProfessorHorariosPage }))
+)
 
 function App() {
     const { user, loading, isProfessor, isAluno, isEncarregado, isSecretario, isEscola, isDirecaoMunicipal, isDirecaoProvincial, isFuncionarioProvincial, isFuncionarioMunicipal, escolaProfile, profile, secretarioProfile, pessoalDirecaoProvincialProfile, pessoalDirecaoMunicipalProfile } = useAuth()
@@ -635,6 +639,8 @@ function App() {
                 ) : (
                     <ClassesPage onNavigate={handleNavigate} searchQuery={searchQuery} />
                 )
+            case 'horarios':
+                return isProfessor ? <ProfessorHorariosPage /> : <HorariosPage />
             case 'grades':
                 return <GradesPage searchQuery={searchQuery} />
             case 'reports':

@@ -9,6 +9,7 @@ component-meta:
 
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { useAuth } from '../contexts/AuthContext'
 import { Button } from './ui/Button'
 import { Input } from './ui/Input'
 import { Card, CardBody } from './ui/Card'
@@ -26,6 +27,12 @@ import {
     registerLoginFailure,
     registerLoginSuccess,
 } from '../utils/loginThrottle'
+import {
+    getConnectivitySnapshot,
+    listResumableOfflineUsers,
+    subscribeConnectivity,
+    type KnownOfflineUser,
+} from '../offline'
 
 type AuthMode = 'login' | 'signup' | 'school-registration' | 'direcao-municipal' | 'direcao-provincial'
 
@@ -124,9 +131,15 @@ function resolveInitialAuthMode(): AuthMode {
 }
 
 export const LoginScreen: React.FC = () => {
+    const { resumeOfflineSession } = useAuth()
     const [mode, setModeState] = useState<AuthMode>(resolveInitialAuthMode)
     const [leaving, setLeaving] = useState(false)
     const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const [deviceOffline, setDeviceOffline] = useState(
+        () => typeof navigator !== 'undefined' && !navigator.onLine,
+    )
+    const [resumableUsers, setResumableUsers] = useState<KnownOfflineUser[]>([])
+    const [resumeLoadingId, setResumeLoadingId] = useState<string | null>(null)
 
     /** Troca de página com saída suave (fade) e entrada animada; actualiza o URL sem recarregar. */
     const goTo = useCallback((next: AuthMode) => {
@@ -175,6 +188,61 @@ export const LoginScreen: React.FC = () => {
     }, [])
 
     const setMode = goTo
+
+    // Offline resume card: only when device has no network and a soft-logout snapshot exists
+    useEffect(() => {
+        let cancelled = false
+
+        const refresh = async () => {
+            const probe = getConnectivitySnapshot()
+            const offline = !probe.browserOnline
+            if (!cancelled) setDeviceOffline(offline)
+            if (!offline) {
+                if (!cancelled) setResumableUsers([])
+                return
+            }
+            try {
+                const users = await listResumableOfflineUsers()
+                if (!cancelled) setResumableUsers(users)
+            } catch {
+                if (!cancelled) setResumableUsers([])
+            }
+        }
+
+        void refresh()
+        const unsub = subscribeConnectivity(() => {
+            void refresh()
+        })
+        const onOnline = () => void refresh()
+        const onOffline = () => void refresh()
+        window.addEventListener('online', onOnline)
+        window.addEventListener('offline', onOffline)
+
+        return () => {
+            cancelled = true
+            unsub()
+            window.removeEventListener('online', onOnline)
+            window.removeEventListener('offline', onOffline)
+        }
+    }, [])
+
+    const handleResumeOffline = async (userId: string) => {
+        setResumeLoadingId(userId)
+        setError(null)
+        try {
+            const ok = await resumeOfflineSession(userId)
+            if (!ok) {
+                setError(
+                    'Não foi possível retomar a sessão offline. É necessária Internet para iniciar sessão neste dispositivo.',
+                )
+            }
+        } catch {
+            setError('Falha ao continuar offline. Tente novamente ou ligue-se à Internet.')
+        } finally {
+            setResumeLoadingId(null)
+        }
+    }
+
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [loading, setLoading] = useState(false)
@@ -810,6 +878,55 @@ export const LoginScreen: React.FC = () => {
                                     </svg>
                                 </div>
                                 <p className="text-sm text-red-700 font-medium">{error}</p>
+                            </div>
+                        )}
+
+                        {deviceOffline && resumableUsers.length > 0 && (
+                            <div className="mb-4 space-y-2" role="region" aria-label="Continuar offline">
+                                <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-800/80">
+                                    Sem Internet — retomar neste dispositivo
+                                </p>
+                                {resumableUsers.slice(0, 3).map((u) => (
+                                    <button
+                                        key={u.userId}
+                                        type="button"
+                                        disabled={Boolean(resumeLoadingId)}
+                                        onClick={() => void handleResumeOffline(u.userId)}
+                                        className="w-full rounded-xl border border-amber-200/90 bg-amber-50/80 px-3 py-3 text-left transition-all hover:bg-amber-50 hover:border-amber-300 hover:shadow-sm disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                                    >
+                                        <span className="flex items-start gap-3">
+                                            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
+                                                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" />
+                                                </svg>
+                                            </span>
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block text-sm font-semibold text-slate-900 truncate">
+                                                    {resumeLoadingId === u.userId
+                                                        ? 'A retomar…'
+                                                        : `Continuar offline como ${u.displayName}`}
+                                                </span>
+                                                <span className="mt-0.5 block text-[11px] text-slate-500 truncate">
+                                                    {[
+                                                        u.escolaNome &&
+                                                        u.escolaNome !== u.displayName
+                                                            ? u.escolaNome
+                                                            : u.email,
+                                                        u.tipoPerfil,
+                                                    ]
+                                                        .filter(Boolean)
+                                                        .join(' · ')}
+                                                </span>
+                                            </span>
+                                        </span>
+                                    </button>
+                                ))}
+                                <p className="text-[10px] text-slate-400 leading-relaxed">
+                                    Sessão local neste aparelho. Com Internet, inicie sessão normalmente para sincronizar.
+                                </p>
+                                <div className="auth-divider my-3">
+                                    <span>ou entre com senha (requer Internet)</span>
+                                </div>
                             </div>
                         )}
 

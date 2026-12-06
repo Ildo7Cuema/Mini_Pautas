@@ -20,8 +20,17 @@ export {
     readOfflineAuthSnapshot,
     clearOfflineAuthSnapshot,
     clearOfflineSession,
+    softLogoutOffline,
+    listKnownOfflineUsers,
+    listResumableOfflineUsers,
+    writeKnownOfflineUser,
+    markKnownUserResumeEligible,
+    removeKnownOfflineUser,
+    displayNameFromAuthSnapshot,
+    knownUserFromAuthSnapshot,
     OFFLINE_AUTH_MAX_AGE_MS,
 } from './authOffline'
+export type { KnownOfflineUser } from './authOffline'
 export {
     startConnectivityMonitor,
     refreshConnectivity,

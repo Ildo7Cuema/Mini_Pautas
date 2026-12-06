@@ -11,7 +11,8 @@ import { useOfflineOptional } from '../../offline'
 interface LogoutPrepModalProps {
     isOpen: boolean
     onClose: () => void
-    onConfirmLogout: () => void
+    /** soft = keep offline catalog for “Continuar offline”; hard = wipe device data */
+    onConfirmLogout: (mode: 'soft' | 'hard') => void
 }
 
 export function LogoutPrepModal({ isOpen, onClose, onConfirmLogout }: LogoutPrepModalProps) {
@@ -74,18 +75,19 @@ export function LogoutPrepModal({ isOpen, onClose, onConfirmLogout }: LogoutPrep
             aria-modal="true"
             aria-labelledby="logout-prep-title"
         >
-            <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-[2px]" aria-hidden="true" />
+            <div className="absolute inset-0 bg-slate-900/45 backdrop-blur-[2px]" aria-hidden="true" />
 
-            <div className="relative bg-white w-full max-w-md rounded-2xl shadow-2xl shadow-slate-900/15 border border-slate-200/80 overflow-hidden animate-modal-in max-h-[min(90vh,40rem)] overflow-y-auto">
-                <div className="px-5 pt-5 pb-3 flex justify-center">
+            <div className="relative bg-white w-full max-w-sm rounded-xl shadow-xl shadow-slate-900/10 border border-slate-200/70 overflow-hidden animate-modal-in max-h-[min(88vh,36rem)] overflow-y-auto">
+                {/* Header */}
+                <div className="px-4 pt-4 pb-3 flex items-start gap-3 border-b border-slate-100">
                     <div
-                        className={`rounded-xl p-3 shadow-lg ${
+                        className={`shrink-0 rounded-lg p-2 ${
                             hasRisk
-                                ? 'bg-gradient-to-br from-amber-500 to-amber-600 shadow-amber-500/25'
-                                : 'bg-gradient-to-br from-slate-600 to-slate-700 shadow-slate-500/25'
+                                ? 'bg-amber-50 text-amber-600'
+                                : 'bg-slate-100 text-slate-500'
                         }`}
                     >
-                        <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path
                                 strokeLinecap="round"
                                 strokeLinejoin="round"
@@ -94,104 +96,79 @@ export function LogoutPrepModal({ isOpen, onClose, onConfirmLogout }: LogoutPrep
                             />
                         </svg>
                     </div>
-                </div>
-
-                <div className="px-5 py-2 text-center">
-                    <h3 id="logout-prep-title" className="text-lg font-semibold text-slate-900 mb-1.5 tracking-tight">
-                        Antes de sair
-                    </h3>
-                    <p className="text-sm text-slate-600 leading-relaxed">
-                        O logout remove a sessão e os dados offline deste dispositivo. Para trabalhar sem
-                        Internet, cancele, sincronize e descarregue os dados, e mantenha a sessão.
-                    </p>
+                    <div className="min-w-0 flex-1 pt-0.5">
+                        <h3 id="logout-prep-title" className="text-[15px] font-semibold text-slate-900 tracking-tight leading-snug">
+                            Antes de sair
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+                            Pode sair e manter os dados offline neste dispositivo, ou limpar tudo
+                            (recomendado em aparelhos partilhados).
+                        </p>
+                    </div>
                 </div>
 
                 {offline && (
-                    <div className="px-5 pt-3 space-y-3">
-                        <div className="grid grid-cols-3 gap-1.5 text-center">
-                            <div
-                                className={`rounded-xl border px-1.5 py-2 ${
-                                    pendingCount > 0
-                                        ? 'bg-amber-50 border-amber-100'
-                                        : 'bg-slate-50 border-slate-100'
-                                }`}
-                            >
+                    <div className="px-4 py-3 space-y-2.5">
+                        {/* Compact stats row */}
+                        <div className="flex items-center divide-x divide-slate-100 rounded-lg border border-slate-100 bg-slate-50/80">
+                            <div className="flex-1 px-2.5 py-2 text-center">
                                 <p
-                                    className={`text-lg font-bold ${
-                                        pendingCount > 0 ? 'text-amber-800' : 'text-slate-700'
+                                    className={`text-sm font-semibold tabular-nums ${
+                                        pendingCount > 0 ? 'text-amber-700' : 'text-slate-700'
                                     }`}
                                 >
                                     {pendingCount}
                                 </p>
-                                <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">
-                                    Pendentes
-                                </p>
+                                <p className="text-[10px] font-medium text-slate-400 mt-0.5">Pendentes</p>
                             </div>
-                            <div
-                                className={`rounded-xl border px-1.5 py-2 ${
-                                    failedCount > 0
-                                        ? 'bg-red-50 border-red-100'
-                                        : 'bg-slate-50 border-slate-100'
-                                }`}
-                            >
+                            <div className="flex-1 px-2.5 py-2 text-center">
                                 <p
-                                    className={`text-lg font-bold ${
-                                        failedCount > 0 ? 'text-red-800' : 'text-slate-700'
+                                    className={`text-sm font-semibold tabular-nums ${
+                                        failedCount > 0 ? 'text-red-700' : 'text-slate-700'
                                     }`}
                                 >
                                     {failedCount}
                                 </p>
-                                <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">
-                                    Falhas
-                                </p>
+                                <p className="text-[10px] font-medium text-slate-400 mt-0.5">Falhas</p>
                             </div>
-                            <div
-                                className={`rounded-xl border px-1.5 py-2 ${
-                                    conflictCount > 0
-                                        ? 'bg-violet-50 border-violet-100'
-                                        : 'bg-slate-50 border-slate-100'
-                                }`}
-                            >
+                            <div className="flex-1 px-2.5 py-2 text-center">
                                 <p
-                                    className={`text-lg font-bold ${
-                                        conflictCount > 0 ? 'text-violet-800' : 'text-slate-700'
+                                    className={`text-sm font-semibold tabular-nums ${
+                                        conflictCount > 0 ? 'text-violet-700' : 'text-slate-700'
                                     }`}
                                 >
                                     {conflictCount}
                                 </p>
-                                <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">
-                                    Conflitos
-                                </p>
+                                <p className="text-[10px] font-medium text-slate-400 mt-0.5">Conflitos</p>
                             </div>
                         </div>
 
                         {hasRisk && (
-                            <p className="text-xs text-amber-900 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2 text-left">
-                                Há alterações por sincronizar. Se sair agora, essas alterações locais serão
-                                removidas deste dispositivo.
+                            <p className="text-[11px] text-amber-800 bg-amber-50/80 border border-amber-100/80 rounded-lg px-2.5 py-2 leading-relaxed">
+                                Há alterações por sincronizar. Se sair agora, serão removidas deste dispositivo.
                             </p>
                         )}
 
                         <div
-                            className={`rounded-xl border px-3 py-2 text-xs text-left ${
+                            className={`rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed ${
                                 hasLocalData
-                                    ? 'border-emerald-100 bg-emerald-50 text-emerald-900'
-                                    : 'border-amber-200 bg-amber-50 text-amber-950'
+                                    ? 'border-emerald-100/80 bg-emerald-50/60 text-emerald-900'
+                                    : 'border-amber-100/80 bg-amber-50/60 text-amber-950'
                             }`}
                         >
-                            <p className="font-semibold">
+                            <p className="font-medium">
                                 {hasLocalData
                                     ? 'Dados offline neste dispositivo'
                                     : 'Ainda não há dados offline descarregados'}
                             </p>
-                            <p className="mt-1 opacity-90">
+                            <p className="mt-0.5 opacity-80">
                                 Alunos {catalogStats?.alunos ?? 0} · Turmas {catalogStats?.turmas ?? 0} ·
                                 Notas {catalogStats?.notas ?? 0}
                             </p>
                         </div>
 
                         {(isDeviceOffline || isOffline) && (
-                            <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-left">
+                            <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2 leading-relaxed">
                                 {isDeviceOffline
                                     ? 'Sem Internet — sincronizar ou descarregar não está disponível agora.'
                                     : 'Servidor inacessível — sincronizar ou descarregar não está disponível agora.'}
@@ -200,30 +177,26 @@ export function LogoutPrepModal({ isOpen, onClose, onConfirmLogout }: LogoutPrep
 
                         {(busy || progress) && (
                             <div
-                                className="rounded-xl border border-indigo-100 bg-indigo-50/80 px-3 py-3 space-y-2"
+                                className="rounded-lg border border-slate-100 bg-slate-50/80 px-2.5 py-2 space-y-1.5"
                                 role="status"
                                 aria-live="polite"
                                 aria-busy={busy}
                             >
-                                <div className="flex items-start justify-between gap-2">
-                                    <div className="min-w-0">
-                                        <p className="text-xs font-semibold text-indigo-950">
-                                            {isDownload
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="text-[11px] font-medium text-slate-700 truncate">
+                                        {progressLabel ||
+                                            (isDownload
                                                 ? 'A descarregar dados offline'
                                                 : isSyncPhase
                                                   ? 'A sincronizar'
-                                                  : 'Em progresso'}
-                                        </p>
-                                        <p className="text-[11px] text-indigo-900/80 mt-0.5 truncate">
-                                            {progressLabel}
-                                        </p>
-                                    </div>
-                                    <span className="text-xs font-bold tabular-nums text-indigo-800 shrink-0">
+                                                  : 'Em progresso')}
+                                    </p>
+                                    <span className="text-[11px] font-semibold tabular-nums text-slate-500 shrink-0">
                                         {percent}%
                                     </span>
                                 </div>
                                 <div
-                                    className="h-2.5 w-full rounded-full bg-indigo-100 overflow-hidden"
+                                    className="h-1.5 w-full rounded-full bg-slate-200/80 overflow-hidden"
                                     role="progressbar"
                                     aria-valuemin={0}
                                     aria-valuemax={100}
@@ -231,7 +204,7 @@ export function LogoutPrepModal({ isOpen, onClose, onConfirmLogout }: LogoutPrep
                                     aria-label={progressLabel || 'Progresso de sincronização'}
                                 >
                                     <div
-                                        className={`h-full rounded-full bg-gradient-to-r from-indigo-500 to-sky-500 transition-[width] duration-300 ease-out ${
+                                        className={`h-full rounded-full bg-primary-500 transition-[width] duration-300 ease-out ${
                                             busy && percent < 12 ? 'animate-pulse' : ''
                                         }`}
                                         style={{ width: `${Math.max(percent, busy ? 6 : 0)}%` }}
@@ -240,49 +213,64 @@ export function LogoutPrepModal({ isOpen, onClose, onConfirmLogout }: LogoutPrep
                             </div>
                         )}
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-1.5">
                             <button
                                 type="button"
                                 disabled={busy || isOffline || !escolaId}
                                 onClick={() => void offline.downloadCatalog()}
-                                className="rounded-xl bg-slate-800 hover:bg-slate-900 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold py-2.5 px-3 transition-colors min-h-touch"
+                                className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 text-xs font-medium h-8 px-2.5 transition-colors"
                             >
                                 {busy && isDownload
                                     ? `A descarregar… ${percent}%`
-                                    : 'Descarregar dados offline'}
+                                    : 'Descarregar'}
                             </button>
                             <button
                                 type="button"
                                 disabled={busy || isOffline}
                                 onClick={() => void offline.manualSync()}
-                                className="rounded-xl bg-primary-600 hover:bg-primary-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold py-2.5 px-3 transition-colors min-h-touch"
+                                className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 text-xs font-medium h-8 px-2.5 transition-colors"
                             >
                                 {busy && isSyncPhase
                                     ? `A sincronizar… ${percent}%`
-                                    : 'Sincronizar agora'}
+                                    : 'Sincronizar'}
                             </button>
                         </div>
                     </div>
                 )}
 
-                <div className="px-5 pb-5 pt-4 flex flex-col-reverse sm:flex-row gap-2.5">
+                {/* Footer actions */}
+                <div className="px-4 py-3 space-y-2 border-t border-slate-100 bg-slate-50/50">
                     <button
                         type="button"
-                        onClick={onClose}
+                        onClick={() => onConfirmLogout('soft')}
                         disabled={busy}
-                        className="flex-1 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-xl transition-all duration-200 touch-feedback min-h-touch disabled:opacity-50"
+                        className="w-full h-9 px-3 text-xs font-semibold text-white bg-primary-600 hover:bg-primary-700 rounded-lg transition-colors disabled:opacity-50"
                         autoFocus
                     >
-                        Cancelar
+                        Sair e manter dados offline
                     </button>
-                    <button
-                        type="button"
-                        onClick={onConfirmLogout}
-                        disabled={busy}
-                        className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-700 hover:to-red-800 text-white font-medium rounded-xl transition-all duration-200 shadow-md shadow-red-500/25 touch-feedback min-h-touch disabled:opacity-50"
-                    >
-                        Sair mesmo assim
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            disabled={busy}
+                            className="h-8 px-3 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
+                        >
+                            Cancelar
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => onConfirmLogout('hard')}
+                            disabled={busy}
+                            className="h-8 px-3 text-xs font-medium text-red-700 hover:text-white hover:bg-red-600 border border-red-200 rounded-lg transition-colors disabled:opacity-50"
+                        >
+                            Sair e limpar dispositivo
+                        </button>
+                    </div>
+                    <p className="text-[10px] text-slate-400 leading-relaxed">
+                        Com dados mantidos, na próxima abertura sem Internet pode continuar como o
+                        mesmo utilizador neste aparelho.
+                    </p>
                 </div>
             </div>
         </div>

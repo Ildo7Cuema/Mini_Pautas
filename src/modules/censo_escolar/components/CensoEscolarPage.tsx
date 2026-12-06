@@ -353,18 +353,24 @@ export function CensoEscolarPage() {
     const p = resultado?.payload
 
     return (
-        <div className="space-y-6">
-            <div>
-                <h1 className="text-2xl font-bold text-slate-900">Censo Escolar</h1>
-                <p className="mt-1 text-sm text-slate-600">
-                    Geração automática dos questionários MED {anoLectivo || '—'} —
-                    {' '}{LABELS_TIPO_ESCOLA[tipoEscola]}.
-                </p>
+        <div className="space-y-4 md:space-y-6 pb-8">
+            <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 md:w-12 md:h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shadow-md shadow-sky-500/20 shrink-0">
+                    <svg className="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                </div>
+                <div className="min-w-0">
+                    <h1 className="text-xl md:text-2xl font-bold text-slate-900 truncate">Censo Escolar</h1>
+                    <p className="text-sm text-slate-500 leading-snug truncate">
+                        Questionários MED {anoLectivo || '—'} · {LABELS_TIPO_ESCOLA[tipoEscola]}
+                    </p>
+                </div>
             </div>
 
             {(error || success) && (
                 <div
-                    className={`rounded-lg border px-4 py-3 text-sm ${
+                    className={`rounded-xl border px-4 py-3 text-sm ${
                         error
                             ? 'border-red-200 bg-red-50 text-red-800'
                             : 'border-emerald-200 bg-emerald-50 text-emerald-800'
@@ -374,31 +380,33 @@ export function CensoEscolarPage() {
                 </div>
             )}
 
-            <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
-                {([
-                    ['gerar', 'Gerar'],
-                    ['identificacao', 'Identificação'],
-                    ['mapa', 'Dados do mapa'],
-                    ['infra', 'Infraestrutura'],
-                    ['resultado', 'Resultado'],
-                ] as const).map(([id, label]) => (
-                    <button
-                        key={id}
-                        type="button"
-                        onClick={() => setTab(id)}
-                        className={`rounded-lg px-4 py-2 text-sm font-medium ${
-                            tab === id
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        }`}
-                    >
-                        {label}
-                    </button>
-                ))}
+            <div className="-mx-1 px-1 overflow-x-auto overscroll-x-contain border-b border-slate-200">
+                <div className="flex gap-1.5 md:gap-2 pb-2 min-w-max">
+                    {([
+                        ['gerar', 'Gerar'],
+                        ['identificacao', 'Identificação'],
+                        ['mapa', 'Dados do mapa'],
+                        ['infra', 'Infraestrutura'],
+                        ['resultado', 'Resultado'],
+                    ] as const).map(([id, label]) => (
+                        <button
+                            key={id}
+                            type="button"
+                            onClick={() => setTab(id)}
+                            className={`shrink-0 rounded-xl px-3.5 h-9 md:h-10 text-sm font-medium whitespace-nowrap transition-colors ${
+                                tab === id
+                                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
+                                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            }`}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
             </div>
 
             {tab === 'gerar' && (
-                <div className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-2">
+                <div className="grid gap-3 md:gap-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5 md:grid-cols-2 overflow-hidden">
                     <label className="block text-sm">
                         <span className="font-medium text-slate-700">Ano lectivo do censo</span>
                         <input
@@ -458,7 +466,7 @@ export function CensoEscolarPage() {
                             type="button"
                             disabled={loading}
                             onClick={handleGerar}
-                            className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                            className="w-full md:w-auto rounded-xl bg-blue-600 px-5 h-11 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                         >
                             {loading ? 'A gerar…' : 'Gerar questionário do censo'}
                         </button>
@@ -467,9 +475,9 @@ export function CensoEscolarPage() {
             )}
 
             {tab === 'identificacao' && (
-                <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+                <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5 overflow-hidden">
                     <div>
-                        <h2 className="text-lg font-semibold text-slate-900">Identificação do questionário</h2>
+                        <h2 className="text-base md:text-lg font-semibold text-slate-900">Identificação do questionário</h2>
                         <p className="mt-1 text-sm text-slate-600">
                             O código da escola é atribuído pela Direcção Municipal da Educação, bem como o ID do
                             questionário. Preencha-os aqui para que apareçam no PDF do censo.
@@ -532,16 +540,16 @@ export function CensoEscolarPage() {
                         type="button"
                         disabled={savingIdent}
                         onClick={handleSaveIdentificacao}
-                        className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900 disabled:opacity-60"
+                        className="w-full md:w-auto rounded-xl bg-slate-800 px-4 h-11 text-sm font-medium text-white hover:bg-slate-900 disabled:opacity-60"
                     >
                         {savingIdent ? 'A guardar…' : 'Guardar identificação'}
                     </button>
                 </div>
             )}
             {tab === 'mapa' && (
-                <div className="space-y-6 rounded-xl border border-slate-200 bg-white p-5">
+                <div className="space-y-5 md:space-y-6 rounded-2xl border border-slate-200 bg-white p-4 md:p-5 overflow-hidden">
                     <div>
-                        <h2 className="text-lg font-semibold text-slate-900">
+                        <h2 className="text-base md:text-lg font-semibold text-slate-900">
                             Dados do mapa que não estão no cadastro operacional
                         </h2>
                         <p className="mt-1 text-sm text-slate-600">
@@ -556,10 +564,10 @@ export function CensoEscolarPage() {
                         {turmasAno.length === 0 ? (
                             <p className="text-sm text-slate-500">Não há turmas neste ano lectivo.</p>
                         ) : (
-                            <ul className="grid gap-2 sm:grid-cols-2">
+                            <ul className="grid gap-2 grid-cols-1 lg:grid-cols-2">
                                 {turmasAno.map(t => (
                                     <li key={t.id}>
-                                        <label className="flex items-center gap-2 text-sm text-slate-700">
+                                        <label className="flex items-center gap-2.5 min-h-10 px-3 py-2 rounded-xl border border-slate-100 bg-slate-50/80 text-sm text-slate-700">
                                             <input
                                                 type="checkbox"
                                                 checked={!!complementares.turmas_ar_livre?.[t.id]}
@@ -572,8 +580,9 @@ export function CensoEscolarPage() {
                                                         },
                                                     })
                                                 }
+                                                className="rounded border-slate-300 shrink-0"
                                             />
-                                            <span>
+                                            <span className="truncate min-w-0">
                                                 {t.nome}
                                                 {t.turno ? ` · ${t.turno}` : ''}
                                             </span>
@@ -653,9 +662,9 @@ export function CensoEscolarPage() {
 
                             <section className="space-y-3">
                                 <h3 className="font-medium text-slate-800">PRAEER (se a escola tiver o programa)</h3>
-                                <div className="grid gap-3 md:grid-cols-3">
+                                <div className="grid gap-3 grid-cols-1 md:grid-cols-3">
                                     {(['1', '2', '3'] as const).map(etapa => (
-                                        <div key={etapa} className="rounded-lg border border-slate-200 p-3">
+                                        <div key={etapa} className="rounded-xl border border-slate-200 p-3 overflow-hidden">
                                             <div className="mb-2 text-sm font-semibold text-slate-800">
                                                 Etapa {etapa}
                                             </div>
@@ -768,7 +777,7 @@ export function CensoEscolarPage() {
                         type="button"
                         disabled={savingMapa}
                         onClick={handleSaveMapa}
-                        className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900 disabled:opacity-60"
+                        className="w-full md:w-auto rounded-xl bg-slate-800 px-4 h-11 text-sm font-medium text-white hover:bg-slate-900 disabled:opacity-60"
                     >
                         {savingMapa ? 'A guardar…' : 'Guardar dados do mapa'}
                     </button>
@@ -776,12 +785,12 @@ export function CensoEscolarPage() {
             )}
 
             {tab === 'infra' && infra && (
-                <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
-                    <h2 className="text-lg font-semibold text-slate-900">Infraestrutura e mobiliário</h2>
+                <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5 overflow-hidden">
+                    <h2 className="text-base md:text-lg font-semibold text-slate-900">Infraestrutura e mobiliário</h2>
                     <p className="text-sm text-slate-600">
                         Dados manuais exigidos pelo MED — não existem no operacional pedagógico.
                     </p>
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
                         {numInput('Mês início', infra.mes_inicio || 0, n => setInfra({ ...infra, mes_inicio: n || null }))}
                         {numInput('Mês término', infra.mes_termino || 0, n => setInfra({ ...infra, mes_termino: n || null }))}
                         {numInput('Total salas', infra.total_salas, n => setInfra({ ...infra, total_salas: n }))}
@@ -802,7 +811,7 @@ export function CensoEscolarPage() {
                         type="button"
                         disabled={savingInfra}
                         onClick={handleSaveInfra}
-                        className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900 disabled:opacity-60"
+                        className="w-full md:w-auto rounded-xl bg-slate-800 px-4 h-11 text-sm font-medium text-white hover:bg-slate-900 disabled:opacity-60"
                     >
                         {savingInfra ? 'A guardar…' : 'Guardar infraestrutura'}
                     </button>
@@ -812,36 +821,36 @@ export function CensoEscolarPage() {
             {tab === 'resultado' && (
                 <div className="space-y-4">
                     {!p ? (
-                        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
+                        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
                             Ainda não gerou nenhum questionário. Use o separador Gerar.
                         </div>
                     ) : (
                         <>
-                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-                                <div>
-                                    <div className="font-semibold text-slate-900">{p.cabecalho.modalidade_nome}</div>
-                                    <div className="text-sm text-slate-600">
+                            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 overflow-hidden md:flex-row md:items-center md:justify-between">
+                                <div className="min-w-0">
+                                    <div className="font-semibold text-slate-900 truncate">{p.cabecalho.modalidade_nome}</div>
+                                    <div className="text-sm text-slate-600 truncate">
                                         {p.cabecalho.nome_instituicao} · Cód. {p.cabecalho.codigo_escola_med || '—'} · ID {p.cabecalho.id_questionario || '—'} · {p.cabecalho.ano_lectivo}
                                     </div>
                                     <div className="mt-1 text-xs text-slate-500">
-                                        Idade calculada em {p.cabecalho.data_referencia_idade} · {p.totais.alunos} alunos · {p.totais.turmas} turmas · {p.totais.professores} professores
+                                        Idade em {p.cabecalho.data_referencia_idade} · {p.totais.alunos} alunos · {p.totais.turmas} turmas · {p.totais.professores} professores
                                     </div>
                                 </div>
-                                <div className="flex flex-wrap gap-2">
+                                <div className="flex gap-2 w-full md:w-auto">
                                     <button
                                         type="button"
                                         disabled={exportingPdf}
                                         onClick={handleExportPdf}
-                                        className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                                        className="flex-1 md:flex-none rounded-xl bg-blue-600 px-4 h-10 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                                     >
-                                        {exportingPdf ? 'A abrir PDF…' : 'Ver PDF (modelo MED)'}
+                                        {exportingPdf ? 'A abrir PDF…' : 'Ver PDF'}
                                     </button>
                                     <button
                                         type="button"
                                         onClick={handleExportJson}
-                                        className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                                        className="flex-1 md:flex-none rounded-xl border border-slate-300 px-4 h-10 text-sm font-medium text-slate-700 hover:bg-slate-50"
                                     >
-                                        Exportar JSON
+                                        JSON
                                     </button>
                                 </div>
                             </div>
@@ -857,120 +866,187 @@ export function CensoEscolarPage() {
                                 </div>
                             )}
 
-                            <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                                <div className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-800">
+                            <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                                <div className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-800 text-[15px] md:text-base">
                                     Matrículas e turmas por classe e turno
                                 </div>
-                                <table className="min-w-full text-sm">
-                                    <thead className="bg-slate-50 text-left text-slate-600">
-                                        <tr>
-                                            <th className="px-3 py-2">Classe</th>
-                                            <th className="px-3 py-2">Turno</th>
-                                            <th className="px-3 py-2">Matrículas</th>
-                                            <th className="px-3 py-2">Turmas</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {p.matriculas_classe_turno
-                                            .filter(r => r.matriculas > 0 || r.turmas > 0)
-                                            .map(r => (
-                                                <tr key={`${r.classe}-${r.turno}`} className="border-t border-slate-100">
-                                                    <td className="px-3 py-2">{r.classe}</td>
-                                                    <td className="px-3 py-2 capitalize">{r.turno}</td>
-                                                    <td className="px-3 py-2">{r.matriculas}</td>
-                                                    <td className="px-3 py-2">{r.turmas}</td>
-                                                </tr>
-                                            ))}
-                                    </tbody>
-                                </table>
-                            </section>
-
-                            <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                                <div className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-800">
-                                    Matrículas por idade e sexo (amostra não-zero)
+                                <div className="lg:hidden divide-y divide-slate-100">
+                                    {p.matriculas_classe_turno
+                                        .filter(r => r.matriculas > 0 || r.turmas > 0)
+                                        .map(r => (
+                                            <div key={`${r.classe}-${r.turno}`} className="flex items-center gap-3 px-4 py-2.5 min-w-0">
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="text-[15px] font-medium text-slate-900 truncate">{r.classe}</p>
+                                                    <p className="text-xs text-slate-500 capitalize truncate">{r.turno}</p>
+                                                </div>
+                                                <div className="text-right shrink-0 text-xs text-slate-600">
+                                                    <div><span className="font-semibold text-slate-800">{r.matriculas}</span> mat.</div>
+                                                    <div><span className="font-semibold text-slate-800">{r.turmas}</span> turmas</div>
+                                                </div>
+                                            </div>
+                                        ))}
                                 </div>
-                                <table className="min-w-full text-sm">
-                                    <thead className="bg-slate-50 text-left text-slate-600">
-                                        <tr>
-                                            <th className="px-3 py-2">Classe</th>
-                                            <th className="px-3 py-2">Faixa etária</th>
-                                            <th className="px-3 py-2">M</th>
-                                            <th className="px-3 py-2">F</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {p.matriculas_idade
-                                            .filter(r => r.M + r.F > 0)
-                                            .map(r => (
-                                                <tr key={`${r.classe}-${r.faixa_etaria}`} className="border-t border-slate-100">
-                                                    <td className="px-3 py-2">{r.classe}</td>
-                                                    <td className="px-3 py-2">{r.faixa_etaria}</td>
-                                                    <td className="px-3 py-2">{r.M}</td>
-                                                    <td className="px-3 py-2">{r.F}</td>
-                                                </tr>
-                                            ))}
-                                    </tbody>
-                                </table>
+                                <div className="hidden lg:block overflow-x-auto">
+                                    <table className="min-w-full text-sm">
+                                        <thead className="bg-slate-50 text-left text-slate-600">
+                                            <tr>
+                                                <th className="px-3 py-2">Classe</th>
+                                                <th className="px-3 py-2">Turno</th>
+                                                <th className="px-3 py-2">Matrículas</th>
+                                                <th className="px-3 py-2">Turmas</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {p.matriculas_classe_turno
+                                                .filter(r => r.matriculas > 0 || r.turmas > 0)
+                                                .map(r => (
+                                                    <tr key={`${r.classe}-${r.turno}`} className="border-t border-slate-100">
+                                                        <td className="px-3 py-2">{r.classe}</td>
+                                                        <td className="px-3 py-2 capitalize">{r.turno}</td>
+                                                        <td className="px-3 py-2">{r.matriculas}</td>
+                                                        <td className="px-3 py-2">{r.turmas}</td>
+                                                    </tr>
+                                                ))}
+                                        </tbody>
+                                    </table>
+                                </div>
                             </section>
 
-                            <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                                <div className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-800">
+                            <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                                <div className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-800 text-[15px] md:text-base">
+                                    Matrículas por idade e sexo
+                                </div>
+                                <div className="lg:hidden divide-y divide-slate-100">
+                                    {p.matriculas_idade
+                                        .filter(r => r.M + r.F > 0)
+                                        .map(r => (
+                                            <div key={`${r.classe}-${r.faixa_etaria}`} className="flex items-center gap-3 px-4 py-2.5 min-w-0">
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="text-[15px] font-medium text-slate-900 truncate">{r.classe}</p>
+                                                    <p className="text-xs text-slate-500 truncate">{r.faixa_etaria}</p>
+                                                </div>
+                                                <div className="text-right shrink-0 text-xs tabular-nums text-slate-600">
+                                                    M {r.M} · F {r.F}
+                                                </div>
+                                            </div>
+                                        ))}
+                                </div>
+                                <div className="hidden lg:block overflow-x-auto">
+                                    <table className="min-w-full text-sm">
+                                        <thead className="bg-slate-50 text-left text-slate-600">
+                                            <tr>
+                                                <th className="px-3 py-2">Classe</th>
+                                                <th className="px-3 py-2">Faixa etária</th>
+                                                <th className="px-3 py-2">M</th>
+                                                <th className="px-3 py-2">F</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {p.matriculas_idade
+                                                .filter(r => r.M + r.F > 0)
+                                                .map(r => (
+                                                    <tr key={`${r.classe}-${r.faixa_etaria}`} className="border-t border-slate-100">
+                                                        <td className="px-3 py-2">{r.classe}</td>
+                                                        <td className="px-3 py-2">{r.faixa_etaria}</td>
+                                                        <td className="px-3 py-2">{r.M}</td>
+                                                        <td className="px-3 py-2">{r.F}</td>
+                                                    </tr>
+                                                ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </section>
+
+                            <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                                <div className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-800 text-[15px] md:text-base">
                                     Deficiências registadas
                                 </div>
-                                <table className="min-w-full text-sm">
-                                    <thead className="bg-slate-50 text-left text-slate-600">
-                                        <tr>
-                                            <th className="px-3 py-2">Classe</th>
-                                            <th className="px-3 py-2">Tipo</th>
-                                            <th className="px-3 py-2">M</th>
-                                            <th className="px-3 py-2">F</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {p.matriculas_deficiencia
-                                            .filter(r => r.M + r.F > 0)
-                                            .map(r => (
-                                                <tr key={`${r.classe}-${r.tipo_deficiencia}`} className="border-t border-slate-100">
-                                                    <td className="px-3 py-2">{r.classe}</td>
-                                                    <td className="px-3 py-2">{LABELS_DEFICIENCIA[r.tipo_deficiencia]}</td>
+                                <div className="lg:hidden divide-y divide-slate-100">
+                                    {p.matriculas_deficiencia
+                                        .filter(r => r.M + r.F > 0)
+                                        .map(r => (
+                                            <div key={`${r.classe}-${r.tipo_deficiencia}`} className="flex items-center gap-3 px-4 py-2.5 min-w-0">
+                                                <div className="flex-1 min-w-0">
+                                                    <p className="text-[15px] font-medium text-slate-900 truncate">{r.classe}</p>
+                                                    <p className="text-xs text-slate-500 truncate">{LABELS_DEFICIENCIA[r.tipo_deficiencia]}</p>
+                                                </div>
+                                                <div className="text-right shrink-0 text-xs tabular-nums text-slate-600">
+                                                    M {r.M} · F {r.F}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    {p.matriculas_deficiencia.every(r => r.M + r.F === 0) && (
+                                        <p className="px-4 py-4 text-sm text-slate-500">Sem dados de deficiência.</p>
+                                    )}
+                                </div>
+                                <div className="hidden lg:block overflow-x-auto">
+                                    <table className="min-w-full text-sm">
+                                        <thead className="bg-slate-50 text-left text-slate-600">
+                                            <tr>
+                                                <th className="px-3 py-2">Classe</th>
+                                                <th className="px-3 py-2">Tipo</th>
+                                                <th className="px-3 py-2">M</th>
+                                                <th className="px-3 py-2">F</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {p.matriculas_deficiencia
+                                                .filter(r => r.M + r.F > 0)
+                                                .map(r => (
+                                                    <tr key={`${r.classe}-${r.tipo_deficiencia}`} className="border-t border-slate-100">
+                                                        <td className="px-3 py-2">{r.classe}</td>
+                                                        <td className="px-3 py-2">{LABELS_DEFICIENCIA[r.tipo_deficiencia]}</td>
+                                                        <td className="px-3 py-2">{r.M}</td>
+                                                        <td className="px-3 py-2">{r.F}</td>
+                                                    </tr>
+                                                ))}
+                                            {p.matriculas_deficiencia.every(r => r.M + r.F === 0) && (
+                                                <tr>
+                                                    <td colSpan={4} className="px-3 py-4 text-slate-500">
+                                                        Sem dados de deficiência.
+                                                    </td>
+                                                </tr>
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </section>
+
+                            <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                                <div className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-800 text-[15px] md:text-base">
+                                    Professores por nível académico
+                                </div>
+                                <div className="lg:hidden divide-y divide-slate-100">
+                                    {p.professores_nivel_academico.map(r => (
+                                        <div key={r.nivel_academico} className="flex items-center gap-3 px-4 py-2.5 min-w-0">
+                                            <p className="flex-1 min-w-0 text-[15px] font-medium text-slate-900 truncate">{r.nivel_academico}</p>
+                                            <div className="text-right shrink-0 text-xs tabular-nums text-slate-600">
+                                                M {r.M} · F {r.F}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <div className="hidden lg:block overflow-x-auto">
+                                    <table className="min-w-full text-sm">
+                                        <thead className="bg-slate-50 text-left text-slate-600">
+                                            <tr>
+                                                <th className="px-3 py-2">Nível</th>
+                                                <th className="px-3 py-2">M</th>
+                                                <th className="px-3 py-2">F</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {p.professores_nivel_academico.map(r => (
+                                                <tr key={r.nivel_academico} className="border-t border-slate-100">
+                                                    <td className="px-3 py-2">{r.nivel_academico}</td>
                                                     <td className="px-3 py-2">{r.M}</td>
                                                     <td className="px-3 py-2">{r.F}</td>
                                                 </tr>
                                             ))}
-                                        {p.matriculas_deficiencia.every(r => r.M + r.F === 0) && (
-                                            <tr>
-                                                <td colSpan={4} className="px-3 py-4 text-slate-500">
-                                                    Sem dados de deficiência.
-                                                </td>
-                                            </tr>
-                                        )}
-                                    </tbody>
-                                </table>
-                            </section>
-
-                            <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                                <div className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-800">
-                                    Professores por nível académico
+                                        </tbody>
+                                    </table>
                                 </div>
-                                <table className="min-w-full text-sm">
-                                    <thead className="bg-slate-50 text-left text-slate-600">
-                                        <tr>
-                                            <th className="px-3 py-2">Nível</th>
-                                            <th className="px-3 py-2">M</th>
-                                            <th className="px-3 py-2">F</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {p.professores_nivel_academico.map(r => (
-                                            <tr key={r.nivel_academico} className="border-t border-slate-100">
-                                                <td className="px-3 py-2">{r.nivel_academico}</td>
-                                                <td className="px-3 py-2">{r.M}</td>
-                                                <td className="px-3 py-2">{r.F}</td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                                <div className="grid gap-2 border-t border-slate-100 p-4 text-sm text-slate-700 sm:grid-cols-2">
+                                <div className="grid gap-2 border-t border-slate-100 p-4 text-sm text-slate-700 grid-cols-1 md:grid-cols-2">
                                     <div>Com formação pedagógica: M {p.professores_qualificacao.com_formacao_pedagogica.M} / F {p.professores_qualificacao.com_formacao_pedagogica.F}</div>
                                     <div>Sem formação pedagógica: M {p.professores_qualificacao.sem_formacao_pedagogica.M} / F {p.professores_qualificacao.sem_formacao_pedagogica.F}</div>
                                     <div>Nacionais: M {p.professores_qualificacao.nacionais.M} / F {p.professores_qualificacao.nacionais.F}</div>
@@ -978,30 +1054,46 @@ export function CensoEscolarPage() {
                                 </div>
                             </section>
 
-                            <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                                <div className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-800">
+                            <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                                <div className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-800 text-[15px] md:text-base">
                                     Aproveitamento ano lectivo anterior
                                 </div>
-                                <table className="min-w-full text-sm">
-                                    <thead className="bg-slate-50 text-left text-slate-600">
-                                        <tr>
-                                            <th className="px-3 py-2">Classe</th>
-                                            <th className="px-3 py-2">Matric. M/F</th>
-                                            <th className="px-3 py-2">Aprov. M/F</th>
-                                            <th className="px-3 py-2">Reprov. M/F</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {p.aproveitamento_ano_anterior.map(r => (
-                                            <tr key={r.classe} className="border-t border-slate-100">
-                                                <td className="px-3 py-2">{r.classe}</td>
-                                                <td className="px-3 py-2">{r.matriculados.M}/{r.matriculados.F}</td>
-                                                <td className="px-3 py-2">{r.aprovados.M}/{r.aprovados.F}</td>
-                                                <td className="px-3 py-2">{r.reprovados.M}/{r.reprovados.F}</td>
+                                <div className="lg:hidden divide-y divide-slate-100">
+                                    {p.aproveitamento_ano_anterior.map(r => (
+                                        <div key={r.classe} className="px-4 py-2.5 min-w-0">
+                                            <p className="text-[15px] font-medium text-slate-900 truncate">{r.classe}</p>
+                                            <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                                                Mat. {r.matriculados.M}/{r.matriculados.F}
+                                                <span className="text-slate-300 mx-1">·</span>
+                                                Apr. {r.aprovados.M}/{r.aprovados.F}
+                                                <span className="text-slate-300 mx-1">·</span>
+                                                Rep. {r.reprovados.M}/{r.reprovados.F}
+                                            </p>
+                                        </div>
+                                    ))}
+                                </div>
+                                <div className="hidden lg:block overflow-x-auto">
+                                    <table className="min-w-full text-sm">
+                                        <thead className="bg-slate-50 text-left text-slate-600">
+                                            <tr>
+                                                <th className="px-3 py-2">Classe</th>
+                                                <th className="px-3 py-2">Matric. M/F</th>
+                                                <th className="px-3 py-2">Aprov. M/F</th>
+                                                <th className="px-3 py-2">Reprov. M/F</th>
                                             </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
+                                        </thead>
+                                        <tbody>
+                                            {p.aproveitamento_ano_anterior.map(r => (
+                                                <tr key={r.classe} className="border-t border-slate-100">
+                                                    <td className="px-3 py-2">{r.classe}</td>
+                                                    <td className="px-3 py-2">{r.matriculados.M}/{r.matriculados.F}</td>
+                                                    <td className="px-3 py-2">{r.aprovados.M}/{r.aprovados.F}</td>
+                                                    <td className="px-3 py-2">{r.reprovados.M}/{r.reprovados.F}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
                             </section>
                         </>
                     )}

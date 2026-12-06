@@ -9,7 +9,9 @@ import {
 } from '../utils/authProfileCache'
 import {
     clearOfflineSession,
+    listResumableOfflineUsers,
     readOfflineAuthSnapshot,
+    softLogoutOffline,
     writeOfflineAuthSnapshot,
 } from '../offline/authOffline'
 import { getInstitutionLicenseBlockReason } from '../utils/license'
@@ -60,7 +62,11 @@ interface AuthContextType {
     pessoalDirecaoProvincialProfile: PessoalDirecaoProvincialProfile | null
     pessoalDirecaoMunicipalProfile: PessoalDirecaoMunicipalProfile | null
     profile: UserProfile | null  // Added for SUPERADMIN support
-    signOut: () => Promise<void>
+    /** True when UI session was restored from IndexedDB without a live Supabase JWT */
+    isOfflineResume: boolean
+    signOut: (options?: { mode?: 'soft' | 'hard' }) => Promise<void>
+    /** Resume a soft-logged-out / JWT-less profile from IndexedDB (LoginScreen offline card). */
+    resumeOfflineSession: (userId?: string) => Promise<boolean>
     refreshProfile: () => Promise<void>
 }
 
@@ -99,6 +105,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     const [direcaoProvincialProfile, setDirecaoProvincialProfile] = useState<DirecaoProvincialProfile | null>(null)
     const [pessoalDirecaoProvincialProfile, setPessoalDirecaoProvincialProfile] = useState<PessoalDirecaoProvincialProfile | null>(null)
     const [pessoalDirecaoMunicipalProfile, setPessoalDirecaoMunicipalProfile] = useState<PessoalDirecaoMunicipalProfile | null>(null)
+    const [isOfflineResume, setIsOfflineResume] = useState(false)
 
     // Blocked school modal state
     const [showBlockedModal, setShowBlockedModal] = useState(false)
@@ -122,6 +129,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
     const resetAuthUiState = () => {
         setUser(null)
+        setIsOfflineResume(false)
         setIsEscola(false)
         setIsProfessor(false)
         setIsAluno(false)
@@ -2258,30 +2266,39 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         setPessoalDirecaoMunicipalProfile(cached.pessoalDirecaoMunicipalProfile ?? null)
     }
 
-    const signOut = async () => {
+    const signOut = async (options?: { mode?: 'soft' | 'hard' }) => {
+        const mode = options?.mode ?? 'hard'
         const uid = user?.id
         clearAuthProfileCache()
-        await clearOfflineSession(uid)
+        if (mode === 'soft') {
+            await softLogoutOffline(uid)
+        } else {
+            await clearOfflineSession(uid)
+        }
         await supabase.auth.signOut()
-        setUser(null)
-        setIsEscola(false)
-        setIsProfessor(false)
-        setIsAluno(false)
-        setIsEncarregado(false)
-        setIsSecretario(false)
-        setIsDirecaoMunicipal(false)
-        setIsDirecaoProvincial(false)
-        setIsFuncionarioProvincial(false)
-        setIsFuncionarioMunicipal(false)
-        setEscolaProfile(null)
-        setProfessorProfile(null)
-        setAlunoProfile(null)
-        setEncarregadoProfile(null)
-        setSecretarioProfile(null)
-        setDirecaoMunicipalProfile(null)
-        setDirecaoProvincialProfile(null)
-        setPessoalDirecaoProvincialProfile(null)
-        setPessoalDirecaoMunicipalProfile(null)
+        resetAuthUiState()
+    }
+
+    const resumeOfflineSession = async (userId?: string): Promise<boolean> => {
+        try {
+            const resumable = await listResumableOfflineUsers()
+            const target = userId
+                ? resumable.find((u) => u.userId === userId)
+                : resumable[0]
+            if (!target) return false
+
+            const snap = await readOfflineAuthSnapshot(target.userId)
+            if (!snap) return false
+
+            applyCachedSnapshot(snap)
+            writeAuthProfileCache(snap)
+            setIsOfflineResume(true)
+            setLoading(false)
+            return true
+        } catch (err) {
+            console.warn('[auth] resumeOfflineSession failed', err)
+            return false
+        }
     }
 
     // Persist auth snapshot so the next refresh paints instantly (session + IndexedDB)
@@ -2358,6 +2375,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
             initialAuthChecked = true
 
             if (session?.user) {
+                setIsOfflineResume(false)
                 const cached = readAuthProfileCache(session.user.id)
                 if (cached) {
                     console.log('⚡ AuthContext: Restoring cached profile for instant paint')
@@ -2379,9 +2397,10 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
                 loadUserProfile(session.user)
             } else {
-                console.log('✅ AuthContext: No session, setting loading=false immediately')
+                // Soft logout / expired JWT: keep IndexedDB catalog + auth snapshot for offline resume.
+                // Hard logout already wiped local data via clearOfflineSession().
+                console.log('✅ AuthContext: No session — preserving offline data for resume if present')
                 clearAuthProfileCache()
-                void clearOfflineSession()
                 setLoading(false)
             }
         }).catch((error) => {
@@ -2408,20 +2427,14 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                         return
                     }
                     if (session?.user) {
+                        setIsOfflineResume(false)
                         isLoadingProfileRef.current = false
                         void loadUserProfile(session.user)
                     }
                 } else if (event === 'SIGNED_OUT') {
+                    // Do not wipe IndexedDB here — soft logout relies on preserved snapshots.
                     clearAuthProfileCache()
-                    setUser(null)
-                    setIsEscola(false)
-                    setIsProfessor(false)
-                    setIsAluno(false)
-                    setIsEncarregado(false)
-                    setEscolaProfile(null)
-                    setProfessorProfile(null)
-                    setAlunoProfile(null)
-                    setEncarregadoProfile(null)
+                    resetAuthUiState()
                     isLoadingProfileRef.current = false
                     setLoading(false)
                 }
@@ -2456,7 +2469,9 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         pessoalDirecaoProvincialProfile,
         pessoalDirecaoMunicipalProfile,
         profile: user?.profile || null,  // Expose profile for SUPERADMIN checks
+        isOfflineResume,
         signOut,
+        resumeOfflineSession,
         refreshProfile
     }
 

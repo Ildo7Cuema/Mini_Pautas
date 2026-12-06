@@ -1460,18 +1460,19 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ searchQuery = '' }) 
     return (
         <div className="space-y-4 md:space-y-6">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                    <h2 className="text-xl md:text-2xl font-bold text-slate-900">{estudantesLabel}</h2>
-                    <p className="text-sm md:text-base text-slate-600 mt-1">Gerencie os {estudantesLabel.toLowerCase()} das suas turmas</p>
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div className="min-w-0">
+                    <h2 className="text-xl md:text-2xl font-bold text-slate-900 truncate">{estudantesLabel}</h2>
+                    <p className="text-sm text-slate-500 mt-0.5 leading-snug">Gerencie os {estudantesLabel.toLowerCase()} das suas turmas</p>
                 </div>
                 <Button
                     variant="primary"
-                    icon={<Icons.UserPlus />}
+                    size="sm"
+                    icon={<Icons.UserPlus className="!w-4 !h-4" />}
                     onClick={() => {
                         setShowModal(true)
                     }}
-                    className="w-full sm:w-auto"
+                    className="!w-full md:!w-auto !min-h-[40px] h-10 px-4 text-sm"
                 >
                     Novo {estudanteLabel}
                 </Button>

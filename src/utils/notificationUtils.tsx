@@ -1,6 +1,6 @@
 // Notification types and utilities
 
-export type NotificationType = 'aluno_novo' | 'nota_lancada' | 'nota_lancada_admin' | 'nota_final_calculada' | 'relatorio_gerado' | 'sistema' | 'escola_nova' | 'atualizacao_sistema' | 'sugestao' | 'documento_status' | 'reforma_previsao'
+export type NotificationType = 'aluno_novo' | 'nota_lancada' | 'nota_lancada_admin' | 'nota_final_calculada' | 'relatorio_gerado' | 'sistema' | 'escola_nova' | 'atualizacao_sistema' | 'sugestao' | 'documento_status' | 'reforma_previsao' | 'horario_publicado'
 
 export interface AppNotification {
     id: string
@@ -181,6 +181,16 @@ export function getNotificationIcon(tipo: string): NotificationIconConfig {
                 ),
                 color: 'text-emerald-700',
                 bgColor: 'bg-emerald-100'
+            }
+        case 'horario_publicado':
+            return {
+                icon: (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                ),
+                color: 'text-sky-700',
+                bgColor: 'bg-sky-100'
             }
         case 'conselho_notas_convite':
         case 'conselho_notas_rascunho':
