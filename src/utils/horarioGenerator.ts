@@ -251,12 +251,60 @@ export function expandirBlocosTurno(
     return blocos
 }
 
-function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
+export function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
     const as = parseTimeToMinutes(aStart)
     const ae = parseTimeToMinutes(aEnd)
     const bs = parseTimeToMinutes(bStart)
     const be = parseTimeToMinutes(bEnd)
     return as < be && bs < ae
+}
+
+/** Verifica se o docente já tem tempo lectivo no mesmo dia com sobreposição de horas. */
+export function encontrarConflitoProfessor(
+    ocupados: HorarioSlotOcupado[],
+    professorId: string,
+    dia: DiaLectivo,
+    horaInicio: string,
+    horaFim: string
+): HorarioSlotOcupado | undefined {
+    if (!professorId) return undefined
+    return ocupados.find(
+        (o) =>
+            o.professor_id === professorId &&
+            o.dia_semana === dia &&
+            overlaps(o.hora_inicio, o.hora_fim, horaInicio, horaFim)
+    )
+}
+
+/** Máximo de tempos da mesma disciplina num único dia lectivo. */
+export const MAX_TEMPOS_MESMA_DISCIPLINA_POR_DIA = 2
+
+/**
+ * Se a disciplina já tem tempos no mesmo dia, o novo bloco só é válido se
+ * ficar contíguo (adjacente ou a tapar um buraco), nunca separado por outras disciplinas.
+ */
+export function blocoMantemDisciplinaContiguaNoDia(
+    indicesExistentes: number[],
+    indiceCandidato: number
+): boolean {
+    if (indicesExistentes.length === 0) return true
+    const sorted = [...new Set(indicesExistentes)].sort((a, b) => a - b)
+    const adjAAlgum = sorted.some((i) => Math.abs(i - indiceCandidato) === 1)
+    if (!adjAAlgum) return false
+    // Após adicionar, o conjunto tem de formar um único bloco contínuo (sem buracos).
+    const next = [...sorted, indiceCandidato].sort((a, b) => a - b)
+    for (let i = 1; i < next.length; i++) {
+        if (next[i] !== next[i - 1] + 1) return false
+    }
+    return true
+}
+
+/** Hard: no máximo 2 tempos da mesma disciplina por dia. */
+export function podeAdicionarDisciplinaNoDia(
+    temposJaNoDia: number,
+    maxPorDia: number = MAX_TEMPOS_MESMA_DISCIPLINA_POR_DIA
+): boolean {
+    return temposJaNoDia < maxPorDia
 }
 
 /**
@@ -409,7 +457,11 @@ export function gerarHorarioSemanal(input: {
 
     if (respeitarNormativos) {
         avisos.push(
-            'Normativos aplicados (Regime Jurídico do Ensino Geral): complexidade, coeficiente de fadiga, espaçamento de disciplinas complexas/práticas e tempos duplos (LP/MAT/EVP).'
+            'Normativos aplicados (Regime Jurídico do Ensino Geral): complexidade, coeficiente de fadiga, espaçamento de disciplinas complexas/práticas e tempos duplos (LP/MAT/EVP). No mesmo dia: no máximo 2 tempos da mesma disciplina, sempre seguidos.'
+        )
+    } else {
+        avisos.push(
+            'Regras aplicadas: no máximo 2 tempos da mesma disciplina por dia; se repetirem, ficam seguidos (sem outras disciplinas no meio).'
         )
     }
 
@@ -431,20 +483,21 @@ export function gerarHorarioSemanal(input: {
         disc: HorarioDisciplinaInput,
         dia: DiaLectivo,
         bloco: HorarioBlocoTemplate,
-        permitirRestricoesFolego: boolean
+        permitirRestricoesFolego: boolean,
+        motivoRejeicao?: { professorOcupado: boolean }
     ): number | null => {
         if (isOccupied(dia, bloco.indice_bloco)) return null
 
-        const conflitoExt = professorOcupado.find(
-            (o) =>
-                o.professor_id === disc.professorId &&
-                o.dia_semana === dia &&
-                overlaps(o.hora_inicio, o.hora_fim, bloco.hora_inicio, bloco.hora_fim)
+        // Hard constraint: docente não pode estar em duas turmas/disciplinas no mesmo dia e hora.
+        const conflitoExt = encontrarConflitoProfessor(
+            professorOcupado,
+            disc.professorId,
+            dia,
+            bloco.hora_inicio,
+            bloco.hora_fim
         )
         if (conflitoExt) {
-            conflitos.push(
-                `${disc.nome}: conflito de ${disc.professorNome || 'professor'} em ${labelDiaLectivo(dia)} (${bloco.hora_inicio}–${bloco.hora_fim})`
-            )
+            if (motivoRejeicao) motivoRejeicao.professorOcupado = true
             return null
         }
         const conflitoInt = slotsMeta.find(
@@ -453,14 +506,54 @@ export function gerarHorarioSemanal(input: {
                 s.dia_semana === dia &&
                 overlaps(s.hora_inicio, s.hora_fim, bloco.hora_inicio, bloco.hora_fim)
         )
-        if (conflitoInt) return null
+        if (conflitoInt) {
+            if (motivoRejeicao) motivoRejeicao.professorOcupado = true
+            return null
+        }
 
-        if (!respeitarNormativos) return 0
+        const key = discKeyOf(disc)
+        const mesmaNoMesmoDia = slotsMeta.filter(
+            (s) => s.discKey === key && s.dia_semana === dia
+        )
+        // Hard: no máximo 2 tempos da mesma disciplina por dia.
+        if (!podeAdicionarDisciplinaNoDia(mesmaNoMesmoDia.length)) {
+            return null
+        }
+        // Hard: no mesmo dia, a mesma disciplina só pode repetir-se em tempos seguidos.
+        if (
+            !blocoMantemDisciplinaContiguaNoDia(
+                mesmaNoMesmoDia.map((s) => s.indice_bloco),
+                bloco.indice_bloco
+            )
+        ) {
+            return null
+        }
+
+        if (!respeitarNormativos) {
+            // Preferir espalhar por dias; se repetir no dia, o par contíguo já está garantido.
+            let scoreLivre = 0
+            if (mesmaNoMesmoDia.length > 0) scoreLivre += 8
+            return scoreLivre
+        }
 
         const perfil = perfilCargaPedagogica(disc.codigo, disc.nome)
-        const key = discKeyOf(disc)
         const permiteDuplo = permiteTemposDuplos(disc.codigo, disc.nome)
         const jaTemDuplo = duplosUsados.has(key)
+        const estendeMesma =
+            mesmaNoMesmoDia.length > 0 &&
+            mesmaNoMesmoDia.some(
+                (s) => Math.abs(s.indice_bloco - bloco.indice_bloco) === 1
+            )
+
+        // Preferir outro dia; 2.º tempo no mesmo dia só como bloco seguido (duplo).
+        if (estendeMesma) {
+            if (permiteDuplo && !jaTemDuplo) {
+                // Par seguido previsto (LP/MAT/EVP) — aceitar com ligeira preferência a espalhar.
+            } else if (permitirRestricoesFolego) {
+                // Em modo estrito, evitar 2.º tempo no mesmo dia excepto tempos duplos normativos.
+                return null
+            }
+        }
 
         const vizinhosMesmoDia = slotsMeta.filter(
             (s) =>
@@ -473,13 +566,11 @@ export function gerarHorarioSemanal(input: {
         for (const v of vizinhosMesmoDia) {
             const mesmaDisc = v.discKey === key
             if (mesmaDisc) {
-                // Tempos seguidos da mesma disciplina: só 1 bloco duplo/semana (LP/MAT/EVP)
+                // Tempos seguidos: padrão correcto quando há 2 no mesmo dia
                 if (permiteDuplo && !jaTemDuplo) {
-                    score += 2 // permitido, mas ligeiramente preferir espalhar
-                } else if (permitirRestricoesFolego) {
-                    return null // proibido: dias/tempos seguidos da mesma cadeira
+                    score += 2
                 } else {
-                    score += 80
+                    score += 15 // permitido só após relaxar — ainda preferir dias distintos
                 }
             } else {
                 // Complexas ou práticas não devem ficar seguidas (coeficiente de fadiga)
@@ -490,7 +581,6 @@ export function gerarHorarioSemanal(input: {
                     if (permitirRestricoesFolego) return null
                     score += 100
                 } else if (perfil === 'complexa' && v.perfil === 'pratica') {
-                    // Evitar cognitiva logo a seguir a prática intensa (e vice-versa)
                     score += 40
                 } else if (perfil === 'pratica' && v.perfil === 'complexa') {
                     score += 40
@@ -510,17 +600,9 @@ export function gerarHorarioSemanal(input: {
             if (!isOccupied(dia, vi)) score -= 6
         }
 
-        // Mesma disciplina noutro tempo do mesmo dia (não adjacente): preferir outro dia
-        const mesmaNoMesmoDia = slotsMeta.filter(
-            (s) => s.discKey === key && s.dia_semana === dia
-        )
+        // Já há tempo desta disciplina neste dia: preferir outro dia (o candidato já é contíguo).
         if (mesmaNoMesmoDia.length > 0) {
-            score += 40 * mesmaNoMesmoDia.length
-            for (const s of mesmaNoMesmoDia) {
-                const dist = Math.abs(s.indice_bloco - bloco.indice_bloco)
-                if (dist === 2) score += 25 // pouco intervalo — Regime: evitar tempos próximos
-                if (dist >= 3) score += 8
-            }
+            score += 28 * mesmaNoMesmoDia.length
         }
 
         // Dias consecutivos com a mesma disciplina (I Ciclo — evitar seguidos)
@@ -530,7 +612,6 @@ export function gerarHorarioSemanal(input: {
         for (const d0 of diasComMesma) {
             if (Math.abs(d0 - dia) === 1) {
                 if (permitirRestricoesFolego) {
-                    // Hard-ish: preferir rejeitar em modo estrito se já há ocorrências
                     score += 55
                 } else {
                     score += 25
@@ -558,18 +639,21 @@ export function gerarHorarioSemanal(input: {
         diasPreferidos: DiaLectivo[],
         ordemBlocos: HorarioBlocoTemplate[],
         estrito: boolean
-    ): boolean => {
+    ): { ok: boolean; bloqueadoPorProfessor: boolean } => {
         type Cand = { dia: DiaLectivo; bloco: HorarioBlocoTemplate; score: number }
         const cands: Cand[] = []
         const diasOrdem = [...diasPreferidos]
+        let bloqueadoPorProfessor = false
         for (const dia of diasOrdem) {
             for (const bloco of ordemBlocos) {
-                const score = pontuarCandidato(disc, dia, bloco, estrito)
+                const motivo = { professorOcupado: false }
+                const score = pontuarCandidato(disc, dia, bloco, estrito, motivo)
+                if (motivo.professorOcupado) bloqueadoPorProfessor = true
                 if (score == null) continue
                 cands.push({ dia, bloco, score })
             }
         }
-        if (cands.length === 0) return false
+        if (cands.length === 0) return { ok: false, bloqueadoPorProfessor }
         cands.sort((a, b) => a.score - b.score || a.bloco.indice_bloco - b.bloco.indice_bloco)
         // Empate: se aleatório, escolher entre os 3 melhores
         let escolhido = cands[0]
@@ -609,13 +693,14 @@ export function gerarHorarioSemanal(input: {
         }
         slotsMeta.push(slot)
         slots.push(slot)
+        // Marca o docente como ocupado globalmente (outras disciplinas desta e de outras turmas).
         professorOcupado.push({
             dia_semana: dia,
             hora_inicio: bloco.hora_inicio,
             hora_fim: bloco.hora_fim,
             professor_id: disc.professorId,
         })
-        return true
+        return { ok: true, bloqueadoPorProfessor: false }
     }
 
     for (const disc of disciplinasOrdenadas) {
@@ -629,6 +714,7 @@ export function gerarHorarioSemanal(input: {
         // Espalhar primeiro por dias distintos (complexidade / fadiga)
         const diasAlvo = distribuirCargaPorDias(carga, dias, aleatorio)
         let colocadas = 0
+        let horasBloqueadasPorProfessor = 0
 
         for (let i = 0; i < carga; i++) {
             const preferDia = diasAlvo[i] ?? dias[i % dias.length]
@@ -643,23 +729,39 @@ export function gerarHorarioSemanal(input: {
             }
 
             // 1) tentativa estrita (espaçamento normativo)
-            let ok = colocarMelhor(disc, diasPreferidos, blocosPreferidos, true)
+            let result = colocarMelhor(disc, diasPreferidos, blocosPreferidos, true)
             // 2) relaxar restrições de fadiga se não couber
-            if (!ok) ok = colocarMelhor(disc, diasPreferidos, blocosPreferidos, false)
+            if (!result.ok) result = colocarMelhor(disc, diasPreferidos, blocosPreferidos, false)
             // 3) qualquer ordem de blocos
-            if (!ok) ok = colocarMelhor(disc, dias, blocos, false)
-            if (ok) colocadas += 1
+            if (!result.ok) result = colocarMelhor(disc, dias, blocos, false)
+            if (result.ok) {
+                colocadas += 1
+            } else if (result.bloqueadoPorProfessor) {
+                horasBloqueadasPorProfessor += 1
+            }
         }
 
         if (colocadas < carga) {
+            const faltam = carga - colocadas
             horasEmFalta.push({
                 id: disc.id,
                 nome: disc.nome,
-                faltam: carga - colocadas,
+                faltam,
             })
-            avisos.push(
-                `${disc.nome}: ${carga - colocadas}h semanal(is) sem espaço na grelha do turno.`
-            )
+            if (horasBloqueadasPorProfessor > 0) {
+                conflitos.push(
+                    `${disc.nome}: ${horasBloqueadasPorProfessor}h não colocada(s) — ${disc.professorNome || 'docente'} já tem outra turma/disciplina no mesmo dia e hora.`
+                )
+                if (faltam > horasBloqueadasPorProfessor) {
+                    avisos.push(
+                        `${disc.nome}: ${faltam - horasBloqueadasPorProfessor}h semanal(is) sem espaço na grelha do turno.`
+                    )
+                }
+            } else {
+                avisos.push(
+                    `${disc.nome}: ${faltam}h semanal(is) sem espaço na grelha do turno.`
+                )
+            }
         }
     }
 

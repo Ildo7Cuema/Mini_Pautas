@@ -404,12 +404,14 @@ export async function deleteHorarioSlot(slotId: string): Promise<void> {
 /** Slots de outras grelhas da escola (para detecção de conflitos de professor). */
 export async function listProfessorSlotsEscola(
     escolaId: string,
-    excludeGrelhaId?: string
+    excludeGrelhaId?: string,
+    opts?: { anoLectivo?: string; periodo?: number }
 ): Promise<HorarioSlotOcupado[]> {
-    const { data: grelhas, error: gErr } = await supabase
-        .from('horario_grelhas')
-        .select('id')
-        .eq('escola_id', escolaId)
+    let query = supabase.from('horario_grelhas').select('id').eq('escola_id', escolaId)
+    if (opts?.anoLectivo) query = query.eq('ano_lectivo', opts.anoLectivo)
+    if (opts?.periodo != null) query = query.eq('periodo', opts.periodo)
+
+    const { data: grelhas, error: gErr } = await query
     if (gErr) throw gErr
     const ids = (grelhas || [])
         .map((g) => g.id as string)

@@ -33,10 +33,15 @@ import type {
     Turno,
 } from '../types'
 import {
+    blocoMantemDisciplinaContiguaNoDia,
     expandirBlocosTurno,
+    encontrarConflitoProfessor,
     gerarHorarioSemanal,
     labelDiaLectivo,
+    MAX_TEMPOS_MESMA_DISCIPLINA_POR_DIA,
+    podeAdicionarDisciplinaNoDia,
     type HorarioDisciplinaInput,
+    type HorarioSlotOcupado,
 } from '../utils/horarioGenerator'
 import { FormModal } from './ui/FormModal'
 import { ConfirmModal } from './ui/ConfirmModal'
@@ -91,6 +96,85 @@ interface DiscRow {
     kind: 'disciplina' | 'pacote_item'
 }
 
+interface RegraHorarioFeedback {
+    titulo: string
+    detalhe: string
+    requisitos: string[]
+}
+
+const REQUISITOS_EDICAO_HORARIO = [
+    'O docente não pode ter duas turmas/disciplinas no mesmo dia e hora.',
+    `A mesma disciplina pode aparecer no máximo ${MAX_TEMPOS_MESMA_DISCIPLINA_POR_DIA} vezes no mesmo dia.`,
+    'Se a disciplina repetir no mesmo dia, os tempos devem ser seguidos (sem outras disciplinas no meio).',
+]
+
+function RegraHorarioAlerta({
+    feedback,
+    onDismiss,
+}: {
+    feedback: RegraHorarioFeedback
+    onDismiss?: () => void
+}) {
+    return (
+        <div
+            role="alert"
+            aria-live="assertive"
+            className="rounded-xl border border-amber-300 bg-amber-50 text-amber-950 px-3.5 py-3 shadow-sm"
+        >
+            <div className="flex items-start gap-2.5">
+                <span
+                    className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-200 text-amber-800"
+                    aria-hidden
+                >
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"
+                        />
+                    </svg>
+                </span>
+                <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-amber-950">{feedback.titulo}</p>
+                    <p className="mt-1 text-sm text-amber-900/90">{feedback.detalhe}</p>
+                    <p className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-amber-800/80">
+                        Requisitos a respeitar
+                    </p>
+                    <ul className="mt-1 space-y-1 text-xs text-amber-900/85 list-disc pl-4">
+                        {feedback.requisitos.map((r) => (
+                            <li key={r}>{r}</li>
+                        ))}
+                    </ul>
+                </div>
+                {onDismiss && (
+                    <button
+                        type="button"
+                        className="shrink-0 rounded-md px-1.5 py-0.5 text-xs font-medium text-amber-800/70 hover:bg-amber-100 hover:text-amber-950"
+                        onClick={onDismiss}
+                        aria-label="Fechar aviso"
+                    >
+                        Fechar
+                    </button>
+                )}
+            </div>
+        </div>
+    )
+}
+
+function RegraHorarioLembrete() {
+    return (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+            <p className="font-semibold text-slate-800">Atenção às regras do horário</p>
+            <ul className="mt-1 space-y-0.5 list-disc pl-4">
+                {REQUISITOS_EDICAO_HORARIO.map((r) => (
+                    <li key={r}>{r}</li>
+                ))}
+            </ul>
+        </div>
+    )
+}
+
 export const HorariosPage: React.FC = () => {
     const { escolaProfile } = useAuth()
     const escolaId = escolaProfile?.id || ''
@@ -137,6 +221,9 @@ export const HorariosPage: React.FC = () => {
     const [fillDiscId, setFillDiscId] = useState('')
     const [fillProfId, setFillProfId] = useState('')
     const [fillTrancar, setFillTrancar] = useState(false)
+    const [manualRegraFeedback, setManualRegraFeedback] = useState<RegraHorarioFeedback | null>(
+        null
+    )
     const [headerConfig, setHeaderConfig] = useState<HeaderConfig | null>(null)
     const [showLoteModal, setShowLoteModal] = useState(false)
     const [loteApenasPublicados, setLoteApenasPublicados] = useState(true)
@@ -457,7 +544,11 @@ export const HorariosPage: React.FC = () => {
                 kind: d.kind,
             }))
 
-            const ocupados = await listProfessorSlotsEscola(escolaId, g.id)
+            // Ocupação do mesmo ano/período noutras turmas — evita choques do docente multi-turma.
+            const ocupados = await listProfessorSlotsEscola(escolaId, g.id, {
+                anoLectivo: g.ano_lectivo,
+                periodo: g.periodo,
+            })
             for (const s of locked) {
                 ocupados.push({
                     dia_semana: s.dia_semana,
@@ -525,10 +616,42 @@ export const HorariosPage: React.FC = () => {
             setError('Gere ou guarde uma grelha antes de preencher células.')
             return
         }
+        setManualRegraFeedback(null)
         setFillCell(cell)
         setFillDiscId(discRows[0]?.id || '')
         setFillProfId(discRows[0]?.professorId || professores[0]?.id || '')
         setFillTrancar(false)
+    }
+
+    /** Ocupação do docente nesta e noutras grelhas do mesmo ano/período. */
+    const carregarOcupacaoProfessor = async (
+        g: HorarioGrelha,
+        excludeSlotId?: string | null
+    ): Promise<HorarioSlotOcupado[]> => {
+        const ocupados = await listProfessorSlotsEscola(escolaId, g.id, {
+            anoLectivo: g.ano_lectivo,
+            periodo: g.periodo,
+        })
+        for (const s of slots) {
+            if (excludeSlotId && s.id === excludeSlotId) continue
+            ocupados.push({
+                dia_semana: s.dia_semana,
+                indice_bloco: s.indice_bloco,
+                hora_inicio: s.hora_inicio,
+                hora_fim: s.hora_fim,
+                professor_id: s.professor_id,
+                grelha_id: g.id,
+            })
+        }
+        return ocupados
+    }
+
+    const emitirFeedbackRegra = (detalhe: string) => {
+        setManualRegraFeedback({
+            titulo: 'Atenção — esta alteração não respeita as regras do horário',
+            detalhe,
+            requisitos: REQUISITOS_EDICAO_HORARIO,
+        })
     }
 
     const handleFillCell = async () => {
@@ -537,7 +660,44 @@ export const HorariosPage: React.FC = () => {
         if (!disc) return
         setBusy(true)
         setError(null)
+        setManualRegraFeedback(null)
         try {
+            const ocupados = await carregarOcupacaoProfessor(grelha)
+            const conflito = encontrarConflitoProfessor(
+                ocupados,
+                fillProfId,
+                fillCell.dia,
+                fillCell.hora_inicio,
+                fillCell.hora_fim
+            )
+            if (conflito) {
+                const profNome =
+                    professores.find((p) => p.id === fillProfId)?.nome_completo || 'Este docente'
+                emitirFeedbackRegra(
+                    `${profNome} já tem tempo lectivo em ${labelDiaLectivo(fillCell.dia)} (${fillCell.hora_inicio}–${fillCell.hora_fim}) noutra turma ou disciplina. Escolha outro horário ou outro docente.`
+                )
+                return
+            }
+            const indicesMesmaDisc = slots
+                .filter(
+                    (s) =>
+                        s.dia_semana === fillCell.dia &&
+                        ((disc.kind === 'disciplina' && s.disciplina_id === disc.id) ||
+                            (disc.kind === 'pacote_item' && s.pacote_item_id === disc.id))
+                )
+                .map((s) => s.indice_bloco)
+            if (!podeAdicionarDisciplinaNoDia(indicesMesmaDisc.length)) {
+                emitirFeedbackRegra(
+                    `«${disc.nome}» já está marcada ${MAX_TEMPOS_MESMA_DISCIPLINA_POR_DIA} vezes em ${labelDiaLectivo(fillCell.dia)}. No máximo ${MAX_TEMPOS_MESMA_DISCIPLINA_POR_DIA} tempos por dia — escolha outro dia.`
+                )
+                return
+            }
+            if (!blocoMantemDisciplinaContiguaNoDia(indicesMesmaDisc, fillCell.indice_bloco)) {
+                emitirFeedbackRegra(
+                    `«${disc.nome}» já tem tempo neste dia, mas não a seguir a esta célula. No mesmo dia, os tempos da mesma disciplina têm de ser seguidos.`
+                )
+                return
+            }
             const created = await insertHorarioSlot({
                 grelha_id: grelha.id,
                 dia_semana: fillCell.dia,
@@ -550,6 +710,7 @@ export const HorariosPage: React.FC = () => {
                 trancado: fillTrancar,
             })
             setSlots((prev) => [...prev, created])
+            setManualRegraFeedback(null)
             setFillCell(null)
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Erro ao preencher célula')
@@ -560,6 +721,7 @@ export const HorariosPage: React.FC = () => {
 
     const openEditSlot = (slot: HorarioSlot) => {
         if (slot.trancado) return
+        setManualRegraFeedback(null)
         setEditSlotId(slot.id)
         setEditDiscId(slot.disciplina_id || slot.pacote_item_id || '')
         setEditProfId(slot.professor_id || '')
@@ -569,6 +731,7 @@ export const HorariosPage: React.FC = () => {
         setEditSlotId(null)
         setEditDiscId('')
         setEditProfId('')
+        setManualRegraFeedback(null)
     }
 
     const handleSaveEditSlot = async () => {
@@ -576,16 +739,58 @@ export const HorariosPage: React.FC = () => {
         if (!slot || slot.trancado) return
         const disc = discRows.find((d) => d.id === editDiscId)
         if (!disc || !editProfId) {
-            setError(
+            emitirFeedbackRegra(
                 ambito === 'MED'
-                    ? 'Seleccione disciplina e professor.'
-                    : 'Seleccione unidade curricular e professor.'
+                    ? 'Seleccione a disciplina e o professor antes de guardar.'
+                    : 'Seleccione a unidade curricular e o professor antes de guardar.'
             )
             return
         }
         setBusy(true)
         setError(null)
+        setManualRegraFeedback(null)
         try {
+            if (!grelha) {
+                setError('Grelha não encontrada.')
+                return
+            }
+            const ocupados = await carregarOcupacaoProfessor(grelha, slot.id)
+            const conflito = encontrarConflitoProfessor(
+                ocupados,
+                editProfId,
+                slot.dia_semana,
+                slot.hora_inicio,
+                slot.hora_fim
+            )
+            if (conflito) {
+                const profNome =
+                    professores.find((p) => p.id === editProfId)?.nome_completo || 'Este docente'
+                emitirFeedbackRegra(
+                    `${profNome} já tem tempo lectivo em ${labelDiaLectivo(slot.dia_semana)} (${slot.hora_inicio}–${slot.hora_fim}) noutra turma ou disciplina. Escolha outro docente ou outra célula.`
+                )
+                return
+            }
+            const indicesMesmaDisc = slots
+                .filter(
+                    (s) =>
+                        s.id !== slot.id &&
+                        s.dia_semana === slot.dia_semana &&
+                        ((disc.kind === 'disciplina' && s.disciplina_id === disc.id) ||
+                            (disc.kind === 'pacote_item' && s.pacote_item_id === disc.id))
+                )
+                .map((s) => s.indice_bloco)
+            if (!podeAdicionarDisciplinaNoDia(indicesMesmaDisc.length)) {
+                emitirFeedbackRegra(
+                    `«${disc.nome}» já está marcada ${MAX_TEMPOS_MESMA_DISCIPLINA_POR_DIA} vezes em ${labelDiaLectivo(slot.dia_semana)}. No máximo ${MAX_TEMPOS_MESMA_DISCIPLINA_POR_DIA} tempos por dia.`
+                )
+                return
+            }
+            if (!blocoMantemDisciplinaContiguaNoDia(indicesMesmaDisc, slot.indice_bloco)) {
+                emitirFeedbackRegra(
+                    `«${disc.nome}» já tem tempo neste dia, mas não a seguir a esta célula. No mesmo dia, os tempos da mesma disciplina têm de ser seguidos.`
+                )
+                return
+            }
             const updated = await updateHorarioSlot(slot.id, {
                 disciplina_id: disc.kind === 'disciplina' ? disc.id : null,
                 pacote_item_id: disc.kind === 'pacote_item' ? disc.id : null,
@@ -1657,8 +1862,8 @@ export const HorariosPage: React.FC = () => {
                 title={slots.length > 0 ? 'Regenerar horário' : 'Gerar horário automático'}
                 subtitle={
                     slots.length > 0
-                        ? 'Substitui células não trancadas. Células trancadas mantêm-se.'
-                        : 'Cria a grelha com carga horária e professores atribuídos.'
+                        ? 'Substitui células não trancadas. Docentes sem choques; no máximo 2 tempos da mesma disciplina por dia, seguidos.'
+                        : 'Sem choques de docentes; no máximo 2 tempos da mesma disciplina por dia e, se repetirem, ficam seguidos.'
                 }
                 size="sm"
                 accent="amber"
@@ -1747,7 +1952,7 @@ export const HorariosPage: React.FC = () => {
                         ? `${labelDiaLectivo(editingSlot.dia_semana)} · ${editingSlot.hora_inicio.slice(0, 5)}–${editingSlot.hora_fim.slice(0, 5)}`
                         : undefined
                 }
-                size="sm"
+                size="md"
                 accent="indigo"
                 busy={busy}
             >
@@ -1760,10 +1965,19 @@ export const HorariosPage: React.FC = () => {
                             {selectionLabel} · Turno {turno}
                         </p>
                     </div>
+                    {manualRegraFeedback ? (
+                        <RegraHorarioAlerta
+                            feedback={manualRegraFeedback}
+                            onDismiss={() => setManualRegraFeedback(null)}
+                        />
+                    ) : (
+                        <RegraHorarioLembrete />
+                    )}
                     <SelectField
                         label={ambito === 'MED' ? 'Disciplina' : 'Unidade curricular'}
                         value={editDiscId}
                         onChange={(e) => {
+                            setManualRegraFeedback(null)
                             setEditDiscId(e.target.value)
                             const d = discRows.find((x) => x.id === e.target.value)
                             if (d?.professorId) setEditProfId(d.professorId)
@@ -1778,7 +1992,10 @@ export const HorariosPage: React.FC = () => {
                     <SelectField
                         label="Professor"
                         value={editProfId}
-                        onChange={(e) => setEditProfId(e.target.value)}
+                        onChange={(e) => {
+                            setManualRegraFeedback(null)
+                            setEditProfId(e.target.value)
+                        }}
                     >
                         {professores.map((p) => (
                             <option key={p.id} value={p.id}>
@@ -1809,22 +2026,35 @@ export const HorariosPage: React.FC = () => {
 
             <FormModal
                 isOpen={Boolean(fillCell)}
-                onClose={() => !busy && setFillCell(null)}
+                onClose={() => {
+                    if (busy) return
+                    setFillCell(null)
+                    setManualRegraFeedback(null)
+                }}
                 title="Preencher célula"
                 subtitle={
                     fillCell
                         ? `${labelDiaLectivo(fillCell.dia)} · ${fillCell.hora_inicio}–${fillCell.hora_fim}`
                         : undefined
                 }
-                size="sm"
+                size="md"
                 accent="blue"
                 busy={busy}
             >
                 <div className="px-5 py-4 space-y-3">
+                    {manualRegraFeedback ? (
+                        <RegraHorarioAlerta
+                            feedback={manualRegraFeedback}
+                            onDismiss={() => setManualRegraFeedback(null)}
+                        />
+                    ) : (
+                        <RegraHorarioLembrete />
+                    )}
                     <SelectField
                         label={ambito === 'MED' ? 'Disciplina' : 'Unidade curricular'}
                         value={fillDiscId}
                         onChange={(e) => {
+                            setManualRegraFeedback(null)
                             setFillDiscId(e.target.value)
                             const d = discRows.find((x) => x.id === e.target.value)
                             if (d?.professorId) setFillProfId(d.professorId)
@@ -1839,7 +2069,10 @@ export const HorariosPage: React.FC = () => {
                     <SelectField
                         label="Professor"
                         value={fillProfId}
-                        onChange={(e) => setFillProfId(e.target.value)}
+                        onChange={(e) => {
+                            setManualRegraFeedback(null)
+                            setFillProfId(e.target.value)
+                        }}
                     >
                         {professores.map((p) => (
                             <option key={p.id} value={p.id}>
@@ -1860,7 +2093,10 @@ export const HorariosPage: React.FC = () => {
                             type="button"
                             className="btn-secondary flex-1 min-h-[44px]"
                             disabled={busy}
-                            onClick={() => setFillCell(null)}
+                            onClick={() => {
+                                setFillCell(null)
+                                setManualRegraFeedback(null)
+                            }}
                         >
                             Cancelar
                         </button>
