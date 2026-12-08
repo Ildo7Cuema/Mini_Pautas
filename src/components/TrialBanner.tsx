@@ -1,6 +1,7 @@
 /**
  * Banner no topo: indica período de teste activo e dias restantes.
  * Também retoma o seed de dados demo se a activação ficou incompleta.
+ * CTA principal: sair do modo de teste e activar plano pago.
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -9,8 +10,10 @@ import {
     getTrialDaysRemaining,
     isTrialActive,
     readTrialConfig,
+    resolveIsTrialActive,
 } from '../utils/trialMode'
 import { seedTrialDemoData } from '../utils/seedTrialDemoData'
+import { TRIAL_EXIT_PLANS_REASON, useTrialUiStore } from '../stores/trialUiStore'
 
 interface TrialBannerProps {
     onNavigate?: (page: string) => void
@@ -19,9 +22,12 @@ interface TrialBannerProps {
 export function TrialBanner({ onNavigate }: TrialBannerProps) {
     const { isEscola, escolaProfile, professorProfile, secretarioProfile, refreshProfile } =
         useAuth()
+    const openPlansModal = useTrialUiStore((s) => s.openPlansModal)
     const [seeding, setSeeding] = useState(false)
     const [seedError, setSeedError] = useState<string | null>(null)
+    const [trialActive, setTrialActive] = useState(false)
     const seedAttempted = useRef(false)
+    const exitedTrialRefresh = useRef(false)
 
     const escola =
         escolaProfile ||
@@ -30,17 +36,35 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
         null
 
     const configuracoes = (escola?.configuracoes || null) as Record<string, unknown> | null
-    const active = isTrialActive(configuracoes)
     const days = getTrialDaysRemaining(configuracoes)
     const trial = readTrialConfig(configuracoes)
     const escolaId = escola?.id
+    const trialFlag = `${Boolean(trial?.ativo)}:${Boolean(trial?.usado)}:${trial?.data_fim || ''}:${Boolean(trial?.dados_purgados)}`
 
     useEffect(() => {
-        if (!active || !escolaId || !isEscola) return
+        let cancelled = false
+        if (!escolaId || !isTrialActive(configuracoes)) {
+            setTrialActive(false)
+            return
+        }
+        void resolveIsTrialActive(escolaId, configuracoes).then((active) => {
+            if (cancelled) return
+            setTrialActive(active)
+            if (!active && !exitedTrialRefresh.current) {
+                exitedTrialRefresh.current = true
+                void refreshProfile()
+            }
+        })
+        return () => {
+            cancelled = true
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [escolaId, trialFlag, refreshProfile])
+
+    useEffect(() => {
+        if (!trialActive || !escolaId || !isEscola) return
         if (seedAttempted.current) return
 
-        // Sempre tentar: seedTrialDemoData é idempotente e completa gaps
-        // (ex.: turmas criadas sem alunos após reload interrompido).
         seedAttempted.current = true
         let cancelled = false
         setSeeding(true)
@@ -75,9 +99,17 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
         return () => {
             cancelled = true
         }
-    }, [active, escolaId, isEscola, refreshProfile])
+    }, [trialActive, escolaId, isEscola, refreshProfile])
 
-    if (!active || !escola) return null
+    const handleExitTrial = () => {
+        if (isEscola) {
+            openPlansModal(TRIAL_EXIT_PLANS_REASON)
+            return
+        }
+        onNavigate?.('subscription')
+    }
+
+    if (!trialActive || !escola) return null
 
     return (
         <div
@@ -111,7 +143,9 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
                                 ? 'A preparar dados de demonstração (turmas, alunos, professores e funcionários)…'
                                 : seedError
                                   ? `Não foi possível concluir os dados demo: ${seedError}`
-                                  : 'Está a utilizar uma versão de demonstração com dados pré-cadastrados (sem notas). Pode cadastrar no máximo 2 alunos e 2 funcionários no total da escola, e lançar notas de até 5 alunos (todas as turmas).'}
+                                  : isEscola
+                                    ? 'Pode sair do modo de teste a qualquer momento e activar um plano pago para usar o EduGest sem limites de demonstração.'
+                                    : 'A escola está em modo de teste. Peça ao administrador da instituição para activar um plano pago.'}
                         </p>
                         {seedError && isEscola && (
                             <button
@@ -147,37 +181,83 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
                         )}
                     </div>
                 </div>
-                {onNavigate && (
+                <div className="flex flex-col sm:flex-row gap-2 flex-shrink-0">
                     <button
                         type="button"
-                        onClick={() => onNavigate('subscription')}
-                        className="flex-shrink-0 inline-flex items-center justify-center px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
+                        onClick={handleExitTrial}
+                        className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors min-h-[44px]"
                     >
-                        Ver planos
+                        {isEscola ? 'Sair do teste e activar plano' : 'Ver planos'}
                     </button>
-                )}
+                    {isEscola && onNavigate && (
+                        <button
+                            type="button"
+                            onClick={() => onNavigate('subscription')}
+                            className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-amber-400 bg-white/70 hover:bg-white text-amber-900 text-sm font-semibold transition-colors min-h-[44px]"
+                        >
+                            Página de subscrição
+                        </button>
+                    )}
+                </div>
             </div>
         </div>
     )
 }
 
-/** Badge compacto para o header do menu topo */
+/** Badge compacto para o header do menu topo — abre o fluxo de saída do teste */
 export function TrialHeaderBadge() {
-    const { escolaProfile, professorProfile, secretarioProfile } = useAuth()
+    const { isEscola, escolaProfile, professorProfile, secretarioProfile, refreshProfile } = useAuth()
+    const openPlansModal = useTrialUiStore((s) => s.openPlansModal)
+    const [visible, setVisible] = useState(false)
+    const exitedTrialRefresh = useRef(false)
     const escola =
         escolaProfile || professorProfile?.escola || secretarioProfile?.escola || null
     const configuracoes = (escola?.configuracoes || null) as Record<string, unknown> | null
-    if (!isTrialActive(configuracoes)) return null
+    const escolaId = escola?.id
+    const trial = readTrialConfig(configuracoes)
+    const trialFlag = `${Boolean(trial?.ativo)}:${Boolean(trial?.usado)}:${trial?.data_fim || ''}:${Boolean(trial?.dados_purgados)}`
+
+    useEffect(() => {
+        let cancelled = false
+        if (!escolaId || !isTrialActive(configuracoes)) {
+            setVisible(false)
+            return
+        }
+        void resolveIsTrialActive(escolaId, configuracoes).then((active) => {
+            if (cancelled) return
+            setVisible(active)
+            if (!active && !exitedTrialRefresh.current) {
+                exitedTrialRefresh.current = true
+                void refreshProfile()
+            }
+        })
+        return () => {
+            cancelled = true
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [escolaId, trialFlag, refreshProfile])
+
+    if (!visible) return null
 
     const days = getTrialDaysRemaining(configuracoes)
 
     return (
-        <span
-            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-[11px] font-bold uppercase tracking-wide text-amber-800"
-            title="Está a utilizar o sistema em modo de teste"
+        <button
+            type="button"
+            onClick={() => {
+                if (isEscola) {
+                    openPlansModal(TRIAL_EXIT_PLANS_REASON)
+                }
+            }}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-[11px] font-bold uppercase tracking-wide text-amber-800 hover:bg-amber-100 transition-colors"
+            title={
+                isEscola
+                    ? 'Sair do modo de teste e activar plano pago'
+                    : 'Está a utilizar o sistema em modo de teste'
+            }
         >
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
             Teste{days > 0 ? ` · ${days}d` : ''}
-        </span>
+        </button>
     )
 }

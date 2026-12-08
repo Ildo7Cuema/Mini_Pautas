@@ -26,6 +26,8 @@ import {
     type SuperAdminContact,
     type DadosBancarios
 } from '../utils/license'
+import { isTrialActive, isTrialLicenseValor } from '../utils/trialMode'
+import { TRIAL_EXIT_PLANS_REASON, useTrialUiStore } from '../stores/trialUiStore'
 import { PriceEditModal } from './PriceEditModal'
 import { PaymentIframeModal } from './PaymentIframeModal'
 import type { LicenseStatus, TransacaoPagamento, PrecoLicenca, PlanoLicenca, PlanoAssinaturaResolvido, TipoInstituicaoAssinatura } from '../types'
@@ -41,6 +43,7 @@ export const SubscriptionPage: React.FC = () => {
         isDirecaoProvincial,
         profile,
     } = useAuth()
+    const openPlansModal = useTrialUiStore((s) => s.openPlansModal)
     const isSuperAdmin = profile?.tipo_perfil === 'SUPERADMIN'
 
     // Resolve the active institution type + ids
@@ -374,11 +377,20 @@ export const SubscriptionPage: React.FC = () => {
         return Math.max(0, Math.min(100, ((totalDays - remaining) / totalDays) * 100))
     }
 
+    const inTrialMode =
+        isEscola &&
+        (isTrialActive(
+            (escolaProfile?.configuracoes as Record<string, unknown> | null) || null,
+        ) ||
+            isTrialLicenseValor(licenseStatus?.licenca?.valor))
+
     // Check if can request new subscription
     const canRequestSubscription = () => {
         // Has pending transaction
         if (pendingTransaction) return false
-        // Has active license with more than 30 days remaining
+        // Em modo de teste pode sempre activar plano pago
+        if (inTrialMode) return true
+        // Has active paid license with more than 30 days remaining
         if (licenseStatus?.valid && licenseStatus.dias_restantes > 30) return false
         return true
     }
@@ -387,13 +399,22 @@ export const SubscriptionPage: React.FC = () => {
         if (pendingTransaction) {
             return 'Você já tem uma solicitação pendente de aprovação'
         }
-        if (licenseStatus?.valid && licenseStatus.dias_restantes > 30) {
+        if (!inTrialMode && licenseStatus?.valid && licenseStatus.dias_restantes > 30) {
             return `Sua licença está activa e expira em ${licenseStatus.dias_restantes} dias`
         }
         return ''
     }
 
     const getStatusConfig = () => {
+        if (inTrialMode) {
+            return {
+                color: 'amber',
+                icon: '⏱️',
+                text: 'Modo de teste',
+                bg: 'bg-gradient-to-br from-amber-50 to-orange-50',
+                border: 'border-amber-300',
+            }
+        }
         if (!licenseStatus?.licenca) {
             return { color: 'gray', icon: '📋', text: 'Sem Licença', bg: 'bg-gray-50', border: 'border-gray-200' }
         }
@@ -407,6 +428,14 @@ export const SubscriptionPage: React.FC = () => {
             return { color: 'orange', icon: '🚫', text: 'Suspensa', bg: 'bg-gradient-to-br from-orange-50 to-amber-50', border: 'border-orange-300' }
         }
         return { color: 'red', icon: '❌', text: 'Expirada', bg: 'bg-gradient-to-br from-red-50 to-rose-50', border: 'border-red-300' }
+    }
+
+    const primaryCtaLabel = () => {
+        if (pendingTransaction) return '⏳ Aguardando Confirmação'
+        if (inTrialMode) return '🚀 Sair do teste e activar plano pago'
+        if (!licenseStatus?.valid) return '🔄 Renovar Licença'
+        if ((licenseStatus?.dias_restantes ?? 0) <= 30) return '⏰ Renovar Agora'
+        return '✓ Licença Activa'
     }
 
     if (loading) {
@@ -434,6 +463,43 @@ export const SubscriptionPage: React.FC = () => {
                 {error && (
                     <div className="bg-red-50 border border-red-200 rounded-xl p-4 animate-fade-in">
                         <p className="text-red-800 text-sm">{error}</p>
+                    </div>
+                )}
+
+                {inTrialMode && (
+                    <div className="bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-300 rounded-2xl p-5 shadow-sm animate-slide-up">
+                        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                            <div className="min-w-0">
+                                <p className="text-xs uppercase tracking-wider text-amber-700 font-semibold">
+                                    Período de teste activo
+                                </p>
+                                <h2 className="text-lg md:text-xl font-bold text-amber-950 mt-1">
+                                    Saia do modo de teste e active o plano pago
+                                </h2>
+                                <p className="text-sm text-amber-900/85 mt-1 leading-snug">
+                                    Escolha um plano (trimestral, semestral ou anual), efectue o pagamento
+                                    e o sistema deixa automaticamente o modo de demonstração.
+                                </p>
+                            </div>
+                            <div className="flex flex-col sm:flex-row gap-2 flex-shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => openPlansModal(TRIAL_EXIT_PLANS_REASON)}
+                                    disabled={!canRequestSubscription()}
+                                    className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors disabled:opacity-50 min-h-[44px]"
+                                >
+                                    Escolher plano agora
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPaymentModal(true)}
+                                    disabled={!canRequestSubscription()}
+                                    className="px-4 py-2.5 rounded-xl border border-amber-400 bg-white text-amber-900 text-sm font-semibold transition-colors disabled:opacity-50 min-h-[44px]"
+                                >
+                                    Ver opções de pagamento
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 )}
 
@@ -527,7 +593,7 @@ export const SubscriptionPage: React.FC = () => {
                                     </div>
                                     <div className={`px-4 py-2 rounded-full bg-${statusConfig.color}-100 border border-${statusConfig.color}-200`}>
                                         <span className={`text-lg font-bold text-${statusConfig.color}-700 capitalize`}>
-                                            {licenseStatus.plano}
+                                            {inTrialMode ? 'Teste' : licenseStatus.plano}
                                         </span>
                                     </div>
                                 </div>
@@ -535,13 +601,13 @@ export const SubscriptionPage: React.FC = () => {
                                 {/* Progress Bar */}
                                 <div className="mb-4">
                                     <div className="flex justify-between text-xs text-neutral-500 mb-1">
-                                        <span>Progresso do plano</span>
+                                        <span>{inTrialMode ? 'Tempo do período de teste' : 'Progresso do plano'}</span>
                                         <span>{licenseStatus.dias_restantes} dias restantes</span>
                                     </div>
                                     <div className="h-2 bg-white rounded-full overflow-hidden shadow-inner">
                                         <div
                                             className={`h-full bg-gradient-to-r from-${statusConfig.color}-400 to-${statusConfig.color}-600 transition-all duration-500`}
-                                            style={{ width: `${getDaysProgress()}%` }}
+                                            style={{ width: `${inTrialMode ? Math.max(5, 100 - (licenseStatus.dias_restantes / 5) * 100) : getDaysProgress()}%` }}
                                         />
                                     </div>
                                 </div>
@@ -555,40 +621,49 @@ export const SubscriptionPage: React.FC = () => {
                                         </p>
                                     </div>
                                     <div className="bg-white/60 rounded-xl p-3">
-                                        <p className="text-xs text-neutral-500">Expira em</p>
+                                        <p className="text-xs text-neutral-500">{inTrialMode ? 'Fim do teste' : 'Expira em'}</p>
                                         <p className="text-sm font-semibold text-neutral-800">
                                             {licenseStatus.data_fim ? formatDate(licenseStatus.data_fim) : 'N/A'}
                                         </p>
                                     </div>
                                 </div>
 
-                                {/* Renewal Alert */}
-                                {licenseStatus.valid && licenseStatus.dias_restantes <= 30 && (
+                                {/* Renewal / trial Alert */}
+                                {inTrialMode ? (
+                                    <div className="mt-4 p-3 bg-amber-100 border border-amber-300 rounded-xl">
+                                        <p className="text-amber-900 text-sm font-medium">
+                                            Active um plano pago para sair do modo de teste e remover os limites de demonstração.
+                                        </p>
+                                    </div>
+                                ) : licenseStatus.valid && licenseStatus.dias_restantes <= 30 ? (
                                     <div className="mt-4 p-3 bg-yellow-100 border border-yellow-300 rounded-xl animate-pulse-soft">
                                         <p className="text-yellow-800 text-sm font-medium">
                                             ⚠️ Renove agora para evitar interrupções no serviço!
                                         </p>
                                     </div>
-                                )}
+                                ) : null}
 
                                 {/* CTA Button */}
                                 <button
-                                    onClick={() => setShowPaymentModal(true)}
+                                    onClick={() => {
+                                        if (inTrialMode) {
+                                            openPlansModal(TRIAL_EXIT_PLANS_REASON)
+                                            return
+                                        }
+                                        setShowPaymentModal(true)
+                                    }}
                                     disabled={!canRequestSubscription()}
-                                    className={`mt-4 w-full py-3 rounded-xl font-semibold text-white transition-all touch-feedback disabled:opacity-50 disabled:cursor-not-allowed ${!licenseStatus.valid
-                                        ? 'bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700'
-                                        : licenseStatus.dias_restantes <= 30
-                                            ? 'bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-600 hover:to-amber-700'
-                                            : 'bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700'
-                                        }`}
+                                    className={`mt-4 w-full py-3 rounded-xl font-semibold text-white transition-all touch-feedback disabled:opacity-50 disabled:cursor-not-allowed ${
+                                        inTrialMode
+                                            ? 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700'
+                                            : !licenseStatus.valid
+                                              ? 'bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700'
+                                              : licenseStatus.dias_restantes <= 30
+                                                ? 'bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-600 hover:to-amber-700'
+                                                : 'bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700'
+                                    }`}
                                 >
-                                    {pendingTransaction
-                                        ? '⏳ Aguardando Confirmação'
-                                        : !licenseStatus.valid
-                                            ? '🔄 Renovar Licença'
-                                            : licenseStatus.dias_restantes <= 30
-                                                ? '⏰ Renovar Agora'
-                                                : '✓ Licença Activa'}
+                                    {primaryCtaLabel()}
                                 </button>
                                 {!canRequestSubscription() && !pendingTransaction && (
                                     <p className="mt-2 text-sm text-green-700 text-center">
@@ -806,15 +881,27 @@ export const SubscriptionPage: React.FC = () => {
                     </div>
 
                     <button
-                        onClick={() => setShowPaymentModal(true)}
+                        onClick={() => {
+                            if (inTrialMode) {
+                                openPlansModal(TRIAL_EXIT_PLANS_REASON)
+                                return
+                            }
+                            setShowPaymentModal(true)
+                        }}
                         disabled={!canRequestSubscription()}
-                        className="mt-4 w-full md:w-auto px-8 py-3 bg-gradient-to-r from-primary-500 to-primary-600 text-white rounded-xl font-semibold touch-feedback hover:from-primary-600 hover:to-primary-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                        className={`mt-4 w-full md:w-auto px-8 py-3 text-white rounded-xl font-semibold touch-feedback transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+                            inTrialMode
+                                ? 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700'
+                                : 'bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700'
+                        }`}
                     >
                         {pendingTransaction
                             ? '⏳ Solicitação Pendente'
-                            : licenseStatus?.valid
-                                ? '📋 Renovar com este plano'
-                                : '✨ Solicitar Assinatura'}
+                            : inTrialMode
+                                ? '🚀 Activar plano pago e sair do teste'
+                                : licenseStatus?.valid
+                                    ? '📋 Renovar com este plano'
+                                    : '✨ Solicitar Assinatura'}
                     </button>
                 </div>
 
@@ -913,8 +1000,17 @@ export const SubscriptionPage: React.FC = () => {
                 <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in">
                     <div className="bg-white w-full max-w-auth-md rounded-2xl p-6 shadow-xl animate-slide-up max-h-[90vh] overflow-y-auto">
                         <h2 className="text-xl font-bold text-neutral-800 mb-6 text-center">
-                            {licenseStatus?.valid ? '🔄 Renovar Licença' : '✨ Adquirir Licença'}
+                            {inTrialMode
+                                ? '🚀 Sair do modo de teste'
+                                : licenseStatus?.valid
+                                    ? '🔄 Renovar Licença'
+                                    : '✨ Adquirir Licença'}
                         </h2>
+                        {inTrialMode && (
+                            <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-4 text-center">
+                                Ao confirmar o pagamento, o período de teste termina e o plano pago fica activo.
+                            </p>
+                        )}
 
                         {!subscriptionResult ? (
                             <>

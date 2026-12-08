@@ -249,6 +249,15 @@ export async function checkLicenseStatusForInstitution(
  * Fetch all licenses (SUPERADMIN only)
  * Prefer RPC SECURITY DEFINER to avoid empty lists caused by RLS/role_cache issues.
  */
+function normalizeLicencaRow(row: Record<string, unknown>): Licenca {
+    const valorRaw = row.valor
+    const valorNum = typeof valorRaw === 'number' ? valorRaw : Number(valorRaw)
+    return {
+        ...(row as unknown as Licenca),
+        valor: Number.isFinite(valorNum) ? valorNum : 0,
+    }
+}
+
 export async function fetchAllLicenses(filters?: {
     estado?: string
     plano?: string
@@ -262,7 +271,7 @@ export async function fetchAllLicenses(filters?: {
         })
 
         if (!rpcError && Array.isArray(rpcData)) {
-            return rpcData as Licenca[]
+            return (rpcData as Record<string, unknown>[]).map(normalizeLicencaRow)
         }
 
         if (rpcError) {
@@ -287,7 +296,7 @@ export async function fetchAllLicenses(filters?: {
         const { data, error } = await query
 
         if (error) throw error
-        return data || []
+        return ((data || []) as Record<string, unknown>[]).map(normalizeLicencaRow)
     } catch (error) {
         console.error('Error fetching licenses:', error)
         throw error
@@ -329,10 +338,22 @@ export async function createManualLicense(
     motivo?: string
 ): Promise<Licenca> {
     try {
+        let valorFinal = typeof valor === 'number' && Number.isFinite(valor) && valor > 0
+            ? valor
+            : null
+
+        if (valorFinal == null) {
+            valorFinal = await resolvePlanValor('ESCOLA', escolaId, plano)
+        }
+
+        if (valorFinal == null || valorFinal <= 0) {
+            throw new Error('Não foi possível determinar o valor da licença para o plano seleccionado')
+        }
+
         const { data, error } = await supabase.rpc('criar_licenca_manual', {
             p_escola_id: escolaId,
             p_plano: plano,
-            p_valor: valor || null,
+            p_valor: valorFinal,
             p_motivo: motivo || 'Licença criada manualmente pelo SUPERADMIN'
         })
 
@@ -340,10 +361,10 @@ export async function createManualLicense(
         await logSuperAdminAction('CREATE_LICENSE', escolaId, {
             action: 'Licença criada manualmente',
             plano,
-            valor: valor ?? null,
+            valor: valorFinal,
             motivo: motivo || 'Licença criada manualmente pelo SUPERADMIN',
         })
-        return data as Licenca
+        return normalizeLicencaRow((data || {}) as Record<string, unknown>)
     } catch (error) {
         console.error('Error creating manual license:', error)
         throw error
@@ -1011,17 +1032,17 @@ export async function requestManualSubscription(
     plano: PlanoLicenca
 ): Promise<{ success: boolean; reference: string; transaction_id?: string; error?: string }> {
     try {
-        // Check if school has an active license (maybeSingle avoids HTTP 406 when none exists)
+        // Licença paga activa bloqueia renovação; licença de teste (valor simbólico <= 1) permite upgrade
         const { data: activeLicense } = await supabase
             .from('licencas')
-            .select('id, estado, data_fim')
+            .select('id, estado, data_fim, valor')
             .eq('escola_id', escolaId)
             .eq('estado', 'ativa')
             .order('data_fim', { ascending: false })
             .limit(1)
             .maybeSingle()
 
-        if (activeLicense) {
+        if (activeLicense && Number(activeLicense.valor ?? 0) > 1) {
             return {
                 success: false,
                 reference: '',

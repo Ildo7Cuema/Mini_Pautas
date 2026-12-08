@@ -174,8 +174,23 @@ export const LicenseManagement: React.FC = () => {
 
         try {
             setCreating(true)
-            const valor = customValor ? parseFloat(customValor) : undefined
-            await createManualLicense(selectedEscola, selectedPlano, valor, createMotivo)
+            const parsed = customValor.trim() ? parseFloat(customValor) : NaN
+            const valor = Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
+            if (valor == null && !customValor.trim()) {
+                // tenta resolver automaticamente antes de criar
+                const resolved = await resolvePricesForInstitution('ESCOLA', selectedEscola)
+                const plan = resolved.find(p => p.plano === selectedPlano)
+                if (!plan?.valor) {
+                    alert('Defina um valor válido para a licença ou configure o preço do plano')
+                    return
+                }
+                await createManualLicense(selectedEscola, selectedPlano, plan.valor, createMotivo)
+            } else if (valor == null) {
+                alert('O valor da licença deve ser maior que 0')
+                return
+            } else {
+                await createManualLicense(selectedEscola, selectedPlano, valor, createMotivo)
+            }
             setShowCreateModal(false)
             setSelectedEscola('')
             setSelectedPlano('anual')
@@ -183,7 +198,8 @@ export const LicenseManagement: React.FC = () => {
             setCreateMotivo('')
             await loadData()
         } catch (err) {
-            alert('Erro ao criar licença')
+            const message = err instanceof Error ? err.message : 'Erro ao criar licença'
+            alert(message)
         } finally {
             setCreating(false)
         }
@@ -265,28 +281,35 @@ export const LicenseManagement: React.FC = () => {
         const query = searchQuery.toLowerCase()
         const escola = (license as any).escolas
         return (
+            license.instituicao_nome?.toLowerCase().includes(query) ||
             escola?.nome?.toLowerCase().includes(query) ||
             escola?.codigo_escola?.toLowerCase().includes(query)
         )
     })
 
-    const formatCurrency = (value: number) => {
+    const formatCurrency = (value: number | null | undefined) => {
+        const n = Number(value)
+        if (!Number.isFinite(n) || n <= 0) return '—'
+        if (n <= 1) return 'Teste'
         return new Intl.NumberFormat('pt-AO', {
             style: 'currency',
             currency: 'AOA',
             minimumFractionDigits: 0,
             maximumFractionDigits: 0
-        }).format(value)
+        }).format(n)
     }
 
-    const formatCurrencyShort = (value: number) => {
-        if (value >= 1000000) {
-            return `${(value / 1000000).toFixed(1)}M Kz`
+    const formatCurrencyShort = (value: number | null | undefined) => {
+        const n = Number(value)
+        if (!Number.isFinite(n) || n <= 0) return '—'
+        if (n <= 1) return 'Teste'
+        if (n >= 1000000) {
+            return `${(n / 1000000).toFixed(1)}M Kz`
         }
-        if (value >= 1000) {
-            return `${(value / 1000).toFixed(0)}K Kz`
+        if (n >= 1000) {
+            return `${(n / 1000).toFixed(0)}K Kz`
         }
-        return `${value} Kz`
+        return `${n} Kz`
     }
 
     const formatDate = (dateStr: string) => {

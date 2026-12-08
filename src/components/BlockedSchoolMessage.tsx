@@ -96,7 +96,12 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
         reasonLower.includes('expirad') ||
         reasonLower.includes('assinatura') ||
         reasonLower.includes('sem licença') ||
-        reasonLower.includes('sem licenca')
+        reasonLower.includes('sem licenca') ||
+        reasonLower.includes('modo de teste') ||
+        reasonLower.includes('periodo de teste') ||
+        reasonLower.includes('período de teste') ||
+        reasonLower.includes('plano pago') ||
+        reasonLower.includes('activar')
 
     useEffect(() => {
         document.body.style.overflow = 'hidden'
@@ -436,13 +441,16 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
                             <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-4 space-y-4">
                                 <div>
                                     <h4 className="font-semibold text-blue-800 mb-1">
-                                        {reasonLower.includes('sem licen')
-                                            ? 'Adquirir assinatura'
-                                            : 'Renovar licença'}
+                                        {reasonLower.includes('modo de teste') || reasonLower.includes('plano pago')
+                                            ? 'Sair do modo de teste'
+                                            : reasonLower.includes('sem licen')
+                                              ? 'Adquirir assinatura'
+                                              : 'Renovar licença'}
                                     </h4>
                                     <p className="text-sm text-blue-700">
-                                        Escolha um plano e pague online (se disponível) ou por transferência,
-                                        enviando depois o comprovativo pelo WhatsApp.
+                                        {reasonLower.includes('modo de teste') || reasonLower.includes('plano pago')
+                                            ? 'Escolha um plano pago. Depois do pagamento confirmado, o sistema sai do modo de teste e activa a assinatura.'
+                                            : 'Escolha um plano e pague online (se disponível) ou por transferência, enviando depois o comprovativo pelo WhatsApp.'}
                                     </p>
                                 </div>
 

@@ -70,9 +70,46 @@ export function isTrialActive(
 ): boolean {
     const trial = readTrialConfig(configuracoes)
     if (!trial?.ativo || !trial?.usado) return false
+    if (trial.dados_purgados) return false
     if (!trial.data_fim) return Boolean(trial.ativo)
     const fim = new Date(`${trial.data_fim}T23:59:59`)
     return fim.getTime() >= Date.now()
+}
+
+/** Licença simbólica do período de teste (valor <= 1). */
+export function isTrialLicenseValor(valor: number | string | null | undefined): boolean {
+    const n = Number(valor ?? 0)
+    return Number.isFinite(n) && n > 0 && n <= 1
+}
+
+/**
+ * Verifica no servidor se o trial ainda deve estar activo.
+ * Se já existir licença paga, encerra o modo teste e devolve false.
+ */
+export async function resolveIsTrialActive(
+    escolaId: string,
+    configuracoes?: EscolaConfiguracoes | Record<string, unknown> | null
+): Promise<boolean> {
+    if (!escolaId) return false
+    if (!isTrialActive(configuracoes)) return false
+
+    const { data: licenca } = await supabase
+        .from('licencas')
+        .select('id, valor, estado')
+        .eq('tipo_instituicao', 'ESCOLA')
+        .eq('instituicao_id', escolaId)
+        .eq('estado', 'ativa')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+    const valor = Number(licenca?.valor ?? 0)
+    if (licenca && valor > 1) {
+        await purgeTrialDemoDataIfNeeded(escolaId)
+        return false
+    }
+
+    return true
 }
 
 export function getTrialDaysRemaining(
@@ -304,7 +341,7 @@ export async function getTrialQuota(
     // Preferir servidor (limites actualizados); fallback ao perfil em cache
     const loaded = await loadEscolaTrial(escolaId)
     const cfg = loaded?.configuracoes ?? configuracoes
-    if (!isTrialActive(cfg)) return inactive
+    if (!(await resolveIsTrialActive(escolaId, cfg))) return inactive
     const trial = readTrialConfig(cfg)
     if (!trial) return inactive
 
@@ -395,7 +432,7 @@ export async function assertTrialAllowance(input: {
     // Sempre revalidar no servidor — limites são da escola inteira
     const loaded = await loadEscolaTrial(escolaId)
     const cfg = loaded?.configuracoes ?? input.configuracoes
-    if (!isTrialActive(cfg)) return
+    if (!(await resolveIsTrialActive(escolaId, cfg))) return
     const trial = readTrialConfig(cfg)
     if (!trial) return
 

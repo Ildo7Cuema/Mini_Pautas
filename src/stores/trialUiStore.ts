@@ -7,8 +7,10 @@ interface TrialUiState {
     closePlansModal: () => void
 }
 
-const DEFAULT_REASON =
-    'Limite do período de teste atingido. Escolha um plano para continuar a usar o EduGest sem restrições.'
+export const TRIAL_EXIT_PLANS_REASON =
+    'Sair do modo de teste e activar a assinatura paga. Escolha um plano para usar o EduGest sem limites de demonstração.'
+
+const DEFAULT_REASON = TRIAL_EXIT_PLANS_REASON
 
 export const useTrialUiStore = create<TrialUiState>((set) => ({
     plansModalOpen: false,

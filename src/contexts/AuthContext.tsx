@@ -1375,6 +1375,13 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
             })
             console.log('✅ AuthContext: Professor profile set successfully')
 
+            void purgeTrialDemoDataIfNeeded(escola.id).then((r) => {
+                if (r.purged) {
+                    console.log('🧹 AuthContext: Dados de teste eliminados após assinatura (professor)')
+                    void refreshProfile()
+                }
+            })
+
         } catch (error) {
             console.error('❌ AuthContext: Unexpected error in loadProfessorProfile:', error)
             setUser({
@@ -1717,6 +1724,13 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 secretario: secretarioProfileData
             })
             console.log('✅ AuthContext: Secretario profile set successfully', { cargo: resolvedCargo })
+
+            void purgeTrialDemoDataIfNeeded(secretario.escola.id).then((r) => {
+                if (r.purged) {
+                    console.log('🧹 AuthContext: Dados de teste eliminados após assinatura (secretário)')
+                    void refreshProfile()
+                }
+            })
 
         } catch (error) {
             console.error('❌ AuthContext: Unexpected error in loadSecretarioProfile:', error)

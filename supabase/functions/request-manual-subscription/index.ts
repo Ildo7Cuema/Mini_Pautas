@@ -164,12 +164,13 @@ serve(async (req) => {
 
         const { data: activeLic } = await admin
             .from('licencas')
-            .select('id')
+            .select('id, valor')
             .eq('tipo_instituicao', tipo)
             .eq('instituicao_id', instituicaoId)
             .eq('estado', 'ativa')
             .maybeSingle()
-        if (activeLic) {
+        // Licença de teste (valor simbólico <= 1) pode ser substituída por assinatura paga
+        if (activeLic && Number(activeLic.valor ?? 0) > 1) {
             return new Response(
                 JSON.stringify({
                     success: false,
