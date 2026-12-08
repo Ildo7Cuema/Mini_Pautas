@@ -1,11 +1,13 @@
 /**
  * @component InstitutionSubscriptionPlans
  * @description SuperAdmin: configurar Trimestral / Semestral / Anual por instituição
+ * e activar licença paga com o valor do plano.
  */
 
 import React, { useEffect, useState } from 'react'
 import {
     clearInstitutionPrice,
+    createManualLicense,
     fetchPrices,
     PLANO_ASSINATURA_LABELS,
     PLANOS_ASSINATURA,
@@ -25,9 +27,13 @@ interface InstitutionOption {
 
 interface InstitutionSubscriptionPlansProps {
     formatCurrency: (value: number) => string
+    onLicenseActivated?: () => void
 }
 
-export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlansProps> = ({ formatCurrency }) => {
+export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlansProps> = ({
+    formatCurrency,
+    onLicenseActivated,
+}) => {
     const [tipo, setTipo] = useState<TipoInstituicaoAssinatura>('ESCOLA')
     const [options, setOptions] = useState<InstitutionOption[]>([])
     const [selectedId, setSelectedId] = useState('')
@@ -41,7 +47,9 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
     const [loadingList, setLoadingList] = useState(false)
     const [loadingPlans, setLoadingPlans] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    const [successMsg, setSuccessMsg] = useState<string | null>(null)
     const [savingPlano, setSavingPlano] = useState<PlanoLicenca | null>(null)
+    const [activatingPlano, setActivatingPlano] = useState<PlanoLicenca | null>(null)
 
     const [editPlano, setEditPlano] = useState<PlanoLicenca | null>(null)
     const [editValor, setEditValor] = useState('')
@@ -182,6 +190,7 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
         if (!confirm(`Repor ${PLANO_ASSINATURA_LABELS[plano]} para o preço global?`)) return
         try {
             setSavingPlano(plano)
+            setSuccessMsg(null)
             await clearInstitutionPrice(tipo, selectedId, plano)
             await loadPlans(selectedId)
         } catch (err) {
@@ -189,6 +198,43 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
             setError('Erro ao repor preço global')
         } finally {
             setSavingPlano(null)
+        }
+    }
+
+    const handleActivatePlan = async (plan: PlanoAssinaturaResolvido) => {
+        if (!selectedId) return
+        const valor = Number(plan.valor)
+        if (!Number.isFinite(valor) || valor <= 1) {
+            setError('Defina primeiro um valor pago válido para este plano (maior que 1 AOA).')
+            return
+        }
+
+        const instituicao = options.find(o => o.id === selectedId)
+        const ok = confirm(
+            `Activar licença ${PLANO_ASSINATURA_LABELS[plan.plano]} para "${instituicao?.label || 'instituição'}"?\n\nValor: ${formatCurrency(valor)}\n\nIsto substitui a licença activa actual (incluindo modo de teste) pela assinatura paga.`
+        )
+        if (!ok) return
+
+        try {
+            setActivatingPlano(plan.plano)
+            setError(null)
+            setSuccessMsg(null)
+            const licenca = await createManualLicense(
+                selectedId,
+                plan.plano,
+                valor,
+                `Licença ${plan.plano} activada pelo SUPERADMIN via Assinaturas por Instituição`,
+                tipo,
+            )
+            setSuccessMsg(
+                `Licença ${PLANO_ASSINATURA_LABELS[plan.plano]} activada com valor ${formatCurrency(Number(licenca.valor))}.`
+            )
+            onLicenseActivated?.()
+        } catch (err) {
+            console.error(err)
+            setError(err instanceof Error ? err.message : 'Erro ao activar licença paga')
+        } finally {
+            setActivatingPlano(null)
         }
     }
 
@@ -212,8 +258,8 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
                 Assinaturas por Instituição
             </h2>
             <p className="text-sm text-neutral-500 mb-3">
-                MED: Trimestral, Semestral e Anual. Ensino Superior / Formação Profissional: apenas Semestral e Anual.
-                Sem preço próprio, usa o catálogo global do segmento.
+                Defina o preço por instituição e use <strong>Activar</strong> para criar a licença paga com esse valor
+                (substitui modo de teste). MED: Trimestral, Semestral e Anual. Ensino Superior / Formação Profissional: apenas Semestral e Anual.
             </p>
 
             <div className="bg-white rounded-2xl border border-neutral-100 p-4 space-y-4 shadow-sm">
@@ -268,6 +314,11 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
                         {error}
                     </div>
                 )}
+                {successMsg && (
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-100 px-3 py-2 text-sm text-emerald-800">
+                        {successMsg}
+                    </div>
+                )}
 
                 {!selectedId ? (
                     <p className="text-sm text-neutral-400 text-center py-6">
@@ -311,20 +362,33 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
                                 <p className="text-xs text-neutral-500 mt-2 line-clamp-2 min-h-[2rem]">
                                     {plan.descricao || '—'}
                                 </p>
-                                <div className="flex gap-2 mt-3">
+                                <div className="flex flex-wrap gap-2 mt-3">
                                     <button
                                         type="button"
                                         onClick={() => openEdit(plan)}
-                                        disabled={savingPlano === plan.plano}
-                                        className="flex-1 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                                        disabled={savingPlano === plan.plano || activatingPlano === plan.plano}
+                                        className="flex-1 min-w-[5.5rem] px-3 py-2 rounded-xl text-xs font-semibold bg-neutral-100 text-neutral-700 hover:bg-neutral-200 disabled:opacity-50"
                                     >
-                                        Definir
+                                        Definir preço
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleActivatePlan(plan)}
+                                        disabled={
+                                            savingPlano === plan.plano ||
+                                            activatingPlano === plan.plano ||
+                                            Number(plan.valor) <= 1
+                                        }
+                                        className="flex-1 min-w-[5.5rem] px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                                        title="Criar licença paga com este valor"
+                                    >
+                                        {activatingPlano === plan.plano ? 'A activar...' : 'Activar'}
                                     </button>
                                     {plan.origem === 'instituicao' && (
                                         <button
                                             type="button"
                                             onClick={() => handleClear(plan.plano)}
-                                            disabled={savingPlano === plan.plano}
+                                            disabled={savingPlano === plan.plano || activatingPlano === plan.plano}
                                             className="px-3 py-2 rounded-xl text-xs font-semibold bg-neutral-100 text-neutral-600 hover:bg-neutral-200 disabled:opacity-50"
                                             title="Usar preço global"
                                         >

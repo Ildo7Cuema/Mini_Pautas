@@ -175,18 +175,18 @@ export const LicenseManagement: React.FC = () => {
         try {
             setCreating(true)
             const parsed = customValor.trim() ? parseFloat(customValor) : NaN
-            const valor = Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
+            const valor = Number.isFinite(parsed) && parsed > 1 ? parsed : undefined
             if (valor == null && !customValor.trim()) {
                 // tenta resolver automaticamente antes de criar
                 const resolved = await resolvePricesForInstitution('ESCOLA', selectedEscola)
                 const plan = resolved.find(p => p.plano === selectedPlano)
-                if (!plan?.valor) {
-                    alert('Defina um valor válido para a licença ou configure o preço do plano')
+                if (!plan?.valor || plan.valor <= 1) {
+                    alert('Defina um valor pago válido para a licença (maior que 1 AOA)')
                     return
                 }
                 await createManualLicense(selectedEscola, selectedPlano, plan.valor, createMotivo)
             } else if (valor == null) {
-                alert('O valor da licença deve ser maior que 0')
+                alert('O valor da licença paga deve ser maior que 1 AOA')
                 return
             } else {
                 await createManualLicense(selectedEscola, selectedPlano, valor, createMotivo)
@@ -287,10 +287,10 @@ export const LicenseManagement: React.FC = () => {
         )
     })
 
+    /** Formatação monetária pura (preços / catálogo / Assinaturas por Instituição). */
     const formatCurrency = (value: number | null | undefined) => {
         const n = Number(value)
         if (!Number.isFinite(n) || n <= 0) return '—'
-        if (n <= 1) return 'Teste'
         return new Intl.NumberFormat('pt-AO', {
             style: 'currency',
             currency: 'AOA',
@@ -302,7 +302,6 @@ export const LicenseManagement: React.FC = () => {
     const formatCurrencyShort = (value: number | null | undefined) => {
         const n = Number(value)
         if (!Number.isFinite(n) || n <= 0) return '—'
-        if (n <= 1) return 'Teste'
         if (n >= 1000000) {
             return `${(n / 1000000).toFixed(1)}M Kz`
         }
@@ -310,6 +309,21 @@ export const LicenseManagement: React.FC = () => {
             return `${(n / 1000).toFixed(0)}K Kz`
         }
         return `${n} Kz`
+    }
+
+    /** Valor na lista de licenças: distingue teste simbólico de plano pago. */
+    const formatLicenseValor = (value: number | null | undefined) => {
+        const n = Number(value)
+        if (!Number.isFinite(n) || n <= 0) return '—'
+        if (n <= 1) return 'Teste'
+        return formatCurrency(n)
+    }
+
+    const formatLicenseValorShort = (value: number | null | undefined) => {
+        const n = Number(value)
+        if (!Number.isFinite(n) || n <= 0) return '—'
+        if (n <= 1) return 'Teste'
+        return formatCurrencyShort(n)
     }
 
     const formatDate = (dateStr: string) => {
@@ -538,10 +552,19 @@ export const LicenseManagement: React.FC = () => {
                     </div>
                 </div>
 
-                <InstitutionSubscriptionPlans formatCurrency={formatCurrency} />
+                <InstitutionSubscriptionPlans
+                    formatCurrency={formatCurrency}
+                    onLicenseActivated={() => {
+                        void loadData()
+                    }}
+                />
 
                 {/* Filters - Improved Mobile */}
                 <div className="bg-white rounded-2xl p-3 shadow-sm border border-neutral-100 animate-slide-up" style={{ animationDelay: '150ms' }}>
+                    <h2 className="text-base md:text-lg font-bold text-neutral-800 mb-3 flex items-center gap-2">
+                        <span>📋</span>
+                        Licenças registadas
+                    </h2>
                     <div className="flex flex-col gap-3">
                         <div className="relative">
                             <span className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-400">🔍</span>
@@ -612,7 +635,7 @@ export const LicenseManagement: React.FC = () => {
                                         </div>
                                         <div className="bg-neutral-50 rounded-lg p-2">
                                             <p className="text-neutral-500 text-xs">Valor</p>
-                                            <p className="font-semibold text-sm truncate">{formatCurrencyShort(license.valor)}</p>
+                                            <p className="font-semibold text-sm truncate">{formatLicenseValorShort(license.valor)}</p>
                                         </div>
                                     </div>
                                     <div className="bg-neutral-50 rounded-lg p-2 mb-3">
@@ -695,7 +718,7 @@ export const LicenseManagement: React.FC = () => {
                                                     {formatDate(license.data_inicio)} - {formatDate(license.data_fim)}
                                                 </td>
                                                 <td className="text-right text-sm font-semibold text-neutral-800">
-                                                    {formatCurrency(license.valor)}
+                                                    {formatLicenseValor(license.valor)}
                                                 </td>
                                                 <td className="text-center">
                                                     <EstadoBadge estado={estadoEfectivo} />

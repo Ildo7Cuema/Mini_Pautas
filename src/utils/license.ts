@@ -332,10 +332,11 @@ export async function fetchSchoolLicense(escolaId: string): Promise<Licenca | nu
  * Create a manual license (SUPERADMIN only)
  */
 export async function createManualLicense(
-    escolaId: string,
+    instituicaoId: string,
     plano: PlanoLicenca,
     valor?: number,
-    motivo?: string
+    motivo?: string,
+    tipo: TipoInstituicaoAssinatura = 'ESCOLA'
 ): Promise<Licenca> {
     try {
         let valorFinal = typeof valor === 'number' && Number.isFinite(valor) && valor > 0
@@ -343,25 +344,30 @@ export async function createManualLicense(
             : null
 
         if (valorFinal == null) {
-            valorFinal = await resolvePlanValor('ESCOLA', escolaId, plano)
+            valorFinal = await resolvePlanValor(tipo, instituicaoId, plano)
         }
 
-        if (valorFinal == null || valorFinal <= 0) {
-            throw new Error('Não foi possível determinar o valor da licença para o plano seleccionado')
+        // Nunca gravar valor simbólico de teste como licença paga
+        if (valorFinal == null || valorFinal <= 1) {
+            throw new Error('Não foi possível determinar o valor pago da licença para o plano seleccionado')
         }
 
         const { data, error } = await supabase.rpc('criar_licenca_manual', {
-            p_escola_id: escolaId,
+            p_escola_id: instituicaoId,
             p_plano: plano,
             p_valor: valorFinal,
-            p_motivo: motivo || 'Licença criada manualmente pelo SUPERADMIN'
+            p_motivo: motivo || 'Licença criada manualmente pelo SUPERADMIN',
+            p_tipo_instituicao: tipo,
+            p_instituicao_id: instituicaoId,
         })
 
         if (error) throw error
-        await logSuperAdminAction('CREATE_LICENSE', escolaId, {
+        await logSuperAdminAction('CREATE_LICENSE', tipo === 'ESCOLA' ? instituicaoId : null, {
             action: 'Licença criada manualmente',
             plano,
             valor: valorFinal,
+            tipo_instituicao: tipo,
+            instituicao_id: instituicaoId,
             motivo: motivo || 'Licença criada manualmente pelo SUPERADMIN',
         })
         return normalizeLicencaRow((data || {}) as Record<string, unknown>)
