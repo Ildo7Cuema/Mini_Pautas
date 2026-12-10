@@ -24,6 +24,7 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { HeaderConfig, loadHeaderConfig, getOrgaoEducacao } from '../utils/headerConfigUtils'
 import { imageUrlToBase64, getImageFormat } from '../utils/imageUtils'
+import { labelDocente, labelDocentes } from '../utils/tipoInstituicao'
 
 interface ClassDetailsPageProps {
     turmaId: string
@@ -38,7 +39,14 @@ interface TurmaDetails {
     nivel_ensino: string
     codigo_turma: string
     capacidade_maxima: number
+    professor_id?: string | null
     total_alunos?: number
+}
+
+interface ProfessorOption {
+    id: string
+    nome_completo: string
+    especialidade: string | null
 }
 
 interface Aluno {
@@ -81,8 +89,23 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
     const [error, setError] = useState<string | null>(null)
     const [success, setSuccess] = useState<string | null>(null)
 
+    const escolaCfg = (escolaProfile?.configuracoes || {}) as Record<string, unknown>
+    const docenteLabel = labelDocente(escolaCfg)
+    const docentesLabel = labelDocentes(escolaCfg)
+
     // Disciplines management state
     const [showDisciplinesManagement, setShowDisciplinesManagement] = useState(false)
+
+    // Add docentes modal
+    const [showAddDocentesModal, setShowAddDocentesModal] = useState(false)
+    const [docenteAddMode, setDocenteAddMode] = useState<'individual' | 'multiplos'>('individual')
+    const [professoresDisponiveis, setProfessoresDisponiveis] = useState<ProfessorOption[]>([])
+    const [professoresNaTurmaIds, setProfessoresNaTurmaIds] = useState<string[]>([])
+    const [selectedDocenteId, setSelectedDocenteId] = useState('')
+    const [selectedDocenteIds, setSelectedDocenteIds] = useState<string[]>([])
+    const [assignUnassignedDisciplinas, setAssignUnassignedDisciplinas] = useState(true)
+    const [loadingDocentesModal, setLoadingDocentesModal] = useState(false)
+    const [savingDocentes, setSavingDocentes] = useState(false)
 
     // Student management state
     const [showAddStudentModal, setShowAddStudentModal] = useState(false)
@@ -156,6 +179,7 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                     nivel_ensino,
                     codigo_turma,
                     capacidade_maxima,
+                    professor_id,
                     alunos(count)
                 `,
                         )
@@ -189,6 +213,7 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                 nivel_ensino: row.nivel_ensino,
                 codigo_turma: row.codigo_turma,
                 capacidade_maxima: row.capacidade_maxima,
+                professor_id: row.professor_id,
                 total_alunos: total,
             })
         } catch (err) {
@@ -201,6 +226,211 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
     const handleBack = () => {
         if (onNavigate) {
             onNavigate('classes')
+        }
+    }
+
+    /** IDs de professores já ligados a esta turma (responsável, disciplinas ou turma_professores). */
+    const fetchProfessoresJaNaTurma = async (): Promise<Set<string>> => {
+        const assigned = new Set<string>()
+
+        const [{ data: turmaRow }, { data: disciplinas }, { data: links }] = await Promise.all([
+            supabase.from('turmas').select('professor_id').eq('id', turmaId).maybeSingle(),
+            supabase.from('disciplinas').select('professor_id').eq('turma_id', turmaId),
+            supabase.from('turma_professores').select('professor_id').eq('turma_id', turmaId),
+        ])
+
+        if (turmaRow?.professor_id) assigned.add(turmaRow.professor_id)
+        for (const row of disciplinas || []) {
+            if (row.professor_id) assigned.add(row.professor_id)
+        }
+        for (const row of links || []) {
+            if (row.professor_id) assigned.add(row.professor_id)
+        }
+        return assigned
+    }
+
+    const openAddDocentesModal = async () => {
+        if (!escolaProfile?.id) return
+        setShowAddDocentesModal(true)
+        setDocenteAddMode('individual')
+        setSelectedDocenteId('')
+        setSelectedDocenteIds([])
+        setAssignUnassignedDisciplinas(true)
+        setLoadingDocentesModal(true)
+        setError(null)
+
+        try {
+            const [{ data: professores, error: profErr }, assigned] = await Promise.all([
+                supabase
+                    .from('professores')
+                    .select('id, nome_completo, especialidade')
+                    .eq('escola_id', escolaProfile.id)
+                    .eq('ativo', true)
+                    .order('nome_completo'),
+                fetchProfessoresJaNaTurma(),
+            ])
+
+            if (profErr) throw profErr
+
+            setProfessoresDisponiveis((professores || []) as ProfessorOption[])
+            setProfessoresNaTurmaIds(Array.from(assigned))
+        } catch (err) {
+            setError(err instanceof Error ? err.message : `Erro ao carregar ${docentesLabel.toLowerCase()}`)
+            setShowAddDocentesModal(false)
+        } finally {
+            setLoadingDocentesModal(false)
+        }
+    }
+
+    const toggleDocenteMulti = (id: string) => {
+        if (professoresNaTurmaIds.includes(id)) return
+        setSelectedDocenteIds((prev) =>
+            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+        )
+    }
+
+    const handleAddDocentes = async () => {
+        const blocked = blockWrite(`adicionar ${docentesLabel.toLowerCase()}`)
+        if (blocked) {
+            setError(blocked)
+            return
+        }
+
+        const toAdd =
+            docenteAddMode === 'individual'
+                ? selectedDocenteId
+                    ? [selectedDocenteId]
+                    : []
+                : selectedDocenteIds
+
+        if (toAdd.length === 0) {
+            setError(`Seleccione pelo menos um ${docenteLabel.toLowerCase()} para adicionar.`)
+            return
+        }
+
+        setSavingDocentes(true)
+        setError(null)
+        try {
+            // Revalida na BD — evita duplicar se o estado do modal estiver desactualizado
+            const alreadyAssigned = await fetchProfessoresJaNaTurma()
+            setProfessoresNaTurmaIds(Array.from(alreadyAssigned))
+
+            const alreadySelected = toAdd.filter((id) => alreadyAssigned.has(id))
+            const newIds = toAdd.filter((id) => !alreadyAssigned.has(id))
+
+            if (newIds.length === 0) {
+                const nomes = alreadySelected
+                    .map((id) => professoresDisponiveis.find((p) => p.id === id)?.nome_completo)
+                    .filter(Boolean)
+                setError(
+                    nomes.length === 1
+                        ? `${nomes[0]} já está adicionado(a) a esta turma.`
+                        : `Os ${docentesLabel.toLowerCase()} seleccionados já estão nesta turma.`
+                )
+                return
+            }
+
+            if (alreadySelected.length > 0) {
+                const nomes = alreadySelected
+                    .map((id) => professoresDisponiveis.find((p) => p.id === id)?.nome_completo)
+                    .filter(Boolean)
+                setSuccess(
+                    `${nomes.join(', ')} já estava(m) na turma — só serão adicionados os novos.`
+                )
+            }
+
+            const merged = [...Array.from(alreadyAssigned), ...newIds]
+            const primaryId =
+                turma?.professor_id && alreadyAssigned.has(turma.professor_id)
+                    ? turma.professor_id
+                    : merged[0]
+
+            const { error: turmaErr } = await supabase
+                .from('turmas')
+                .update({ professor_id: primaryId })
+                .eq('id', turmaId)
+            if (turmaErr) throw turmaErr
+
+            const { data: disciplinas, error: discErr } = await supabase
+                .from('disciplinas')
+                .select('id, professor_id')
+                .eq('turma_id', turmaId)
+            if (discErr) throw discErr
+
+            const unassigned = (disciplinas || []).filter((d) => !d.professor_id)
+
+            if (assignUnassignedDisciplinas && unassigned.length > 0) {
+                if (newIds.length === 1) {
+                    for (const disc of unassigned) {
+                        const { error: updErr } = await supabase
+                            .from('disciplinas')
+                            .update({ professor_id: newIds[0] })
+                            .eq('id', disc.id)
+                        if (updErr) throw updErr
+                    }
+                } else {
+                    for (let i = 0; i < unassigned.length; i++) {
+                        const professorId = newIds[i % newIds.length]
+                        const { error: updErr } = await supabase
+                            .from('disciplinas')
+                            .update({ professor_id: professorId })
+                            .eq('id', unassigned[i].id)
+                        if (updErr) throw updErr
+                    }
+                }
+            } else if ((disciplinas || []).length > 0 && alreadyAssigned.size === 0) {
+                for (const disc of disciplinas || []) {
+                    if (disc.professor_id) continue
+                    const { error: updErr } = await supabase
+                        .from('disciplinas')
+                        .update({ professor_id: primaryId })
+                        .eq('id', disc.id)
+                    if (updErr) throw updErr
+                }
+            }
+
+            const { data: anyDisc } = await supabase
+                .from('disciplinas')
+                .select('id, professor_id')
+                .eq('turma_id', turmaId)
+                .limit(1)
+                .maybeSingle()
+
+            if (anyDisc && !assignUnassignedDisciplinas) {
+                for (const professorId of newIds) {
+                    const { data: existingLink } = await supabase
+                        .from('turma_professores')
+                        .select('id')
+                        .eq('turma_id', turmaId)
+                        .eq('professor_id', professorId)
+                        .limit(1)
+                        .maybeSingle()
+                    if (existingLink) continue
+
+                    const { error: linkErr } = await supabase.from('turma_professores').insert({
+                        turma_id: turmaId,
+                        professor_id: professorId,
+                        disciplina_id: anyDisc.id,
+                    })
+                    if (linkErr && !String(linkErr.message).includes('duplicate')) throw linkErr
+                }
+            }
+
+            setSuccess(
+                newIds.length === 1
+                    ? `${docenteLabel} adicionado à turma com sucesso.`
+                    : `${newIds.length} ${docentesLabel.toLowerCase()} adicionados à turma com sucesso.`
+            )
+            setShowAddDocentesModal(false)
+            await loadTurmaDetails()
+        } catch (err) {
+            setError(
+                translateError(
+                    err instanceof Error ? err.message : `Erro ao adicionar ${docentesLabel.toLowerCase()}`
+                )
+            )
+        } finally {
+            setSavingDocentes(false)
         }
     }
 
@@ -1005,6 +1235,23 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                                 </span>
                             </button>
                         )}
+
+                        {/* Adicionar docentes — escola only */}
+                        {isEscola && (
+                            <button
+                                onClick={() => void openAddDocentesModal()}
+                                className="group p-4 bg-white border border-slate-100 shadow-sm hover:shadow-lg hover:shadow-amber-500/10 rounded-2xl text-center transition-all duration-300 hover:-translate-y-1"
+                            >
+                                <div className="w-12 h-12 mx-auto mb-3 bg-gradient-to-br from-amber-500 to-orange-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-amber-500/30 group-hover:scale-110 transition-transform">
+                                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+                                    </svg>
+                                </div>
+                                <span className="text-sm font-bold text-slate-700 group-hover:text-amber-600">
+                                    Adicionar {docentesLabel}
+                                </span>
+                            </button>
+                        )}
                     </div>
                 </CardBody>
             </Card>
@@ -1295,6 +1542,256 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                                     {exporting ? 'A gerar...' : 'Gerar PDF'}
                                 </button>
                             </div>
+                        </CardBody>
+                    </Card>
+                </div>
+            )}
+
+            {/* Adicionar Docentes Modal */}
+            {showAddDocentesModal && (
+                <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-end md:items-center justify-center p-3 z-50 animate-fade-in">
+                    <Card className="w-full md:max-w-sm bg-white shadow-2xl ring-1 ring-black/5 rounded-t-2xl md:rounded-xl animate-slide-up max-h-[80vh] overflow-y-auto">
+                        <CardHeader className="border-b border-slate-100 px-4 py-3 bg-slate-50/50">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                    <h3 className="text-base font-bold text-slate-900 truncate">Adicionar {docentesLabel}</h3>
+                                    <p className="text-xs text-slate-500 truncate">{turma?.nome || 'Turma'}</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowAddDocentesModal(false)}
+                                    className="p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
+                                    aria-label="Fechar"
+                                >
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+                                    </svg>
+                                </button>
+                            </div>
+                        </CardHeader>
+                        <CardBody className="p-4 space-y-3">
+                            {loadingDocentesModal ? (
+                                <div className="flex items-center justify-center gap-2 py-6 text-sm text-slate-500">
+                                    <svg className="animate-spin h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24">
+                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                    </svg>
+                                    A carregar...
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="inline-flex p-0.5 rounded-lg bg-slate-100 w-full">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setDocenteAddMode('individual')
+                                                setSelectedDocenteIds([])
+                                            }}
+                                            className={`flex-1 px-2 py-1.5 text-xs font-semibold rounded-md transition-all ${
+                                                docenteAddMode === 'individual'
+                                                    ? 'bg-white text-slate-900 shadow-sm'
+                                                    : 'text-slate-500 hover:text-slate-700'
+                                            }`}
+                                        >
+                                            Individual
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setDocenteAddMode('multiplos')
+                                                setSelectedDocenteId('')
+                                            }}
+                                            className={`flex-1 px-2 py-1.5 text-xs font-semibold rounded-md transition-all ${
+                                                docenteAddMode === 'multiplos'
+                                                    ? 'bg-white text-slate-900 shadow-sm'
+                                                    : 'text-slate-500 hover:text-slate-700'
+                                            }`}
+                                        >
+                                            Vários
+                                        </button>
+                                    </div>
+
+                                    {(() => {
+                                        const alreadySet = new Set(professoresNaTurmaIds)
+                                        const disponiveis = professoresDisponiveis.filter((p) => !alreadySet.has(p.id))
+                                        const jaNaTurma = professoresDisponiveis.filter((p) => alreadySet.has(p.id))
+
+                                        if (professoresDisponiveis.length === 0) {
+                                            return (
+                                                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                                                    Nenhum {docenteLabel.toLowerCase()} activo na escola.
+                                                </div>
+                                            )
+                                        }
+
+                                        if (disponiveis.length === 0) {
+                                            return (
+                                                <div className="space-y-2">
+                                                    <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                                                        Todos os {docentesLabel.toLowerCase()} activos já estão nesta turma.
+                                                    </div>
+                                                    <div className="border border-slate-200 rounded-lg bg-slate-50 max-h-28 overflow-y-auto divide-y divide-slate-100">
+                                                        {jaNaTurma.map((prof) => (
+                                                            <div key={prof.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                                                                <span className="text-sm text-slate-700 truncate">{prof.nome_completo}</span>
+                                                                <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">
+                                                                    Já na turma
+                                                                </span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            )
+                                        }
+
+                                        if (docenteAddMode === 'individual') {
+                                            return (
+                                                <div className="space-y-2">
+                                                    <div>
+                                                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                                                            {docenteLabel}
+                                                        </label>
+                                                        <select
+                                                            value={selectedDocenteId}
+                                                            onChange={(e) => {
+                                                                const id = e.target.value
+                                                                if (id && alreadySet.has(id)) {
+                                                                    setSelectedDocenteId('')
+                                                                    setError(`${docenteLabel} já está nesta turma.`)
+                                                                    return
+                                                                }
+                                                                setError(null)
+                                                                setSelectedDocenteId(id)
+                                                            }}
+                                                            className="w-full appearance-none bg-white border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 block px-3 py-2"
+                                                        >
+                                                            <option value="">Escolher...</option>
+                                                            {disponiveis.map((prof) => (
+                                                                <option key={prof.id} value={prof.id}>
+                                                                    {prof.nome_completo}
+                                                                    {prof.especialidade ? ` — ${prof.especialidade}` : ''}
+                                                                </option>
+                                                            ))}
+                                                            {jaNaTurma.length > 0 && (
+                                                                <optgroup label="Já na turma">
+                                                                    {jaNaTurma.map((prof) => (
+                                                                        <option key={prof.id} value={prof.id} disabled>
+                                                                            {prof.nome_completo} (já na turma)
+                                                                        </option>
+                                                                    ))}
+                                                                </optgroup>
+                                                            )}
+                                                        </select>
+                                                    </div>
+                                                    {jaNaTurma.length > 0 && (
+                                                        <p className="text-[11px] text-slate-500">
+                                                            {jaNaTurma.length} já na turma — não podem ser adicionados de novo.
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            )
+                                        }
+
+                                        return (
+                                            <div>
+                                                <div className="flex items-center justify-between mb-1">
+                                                    <label className="text-xs font-medium text-slate-700">
+                                                        {docentesLabel}
+                                                    </label>
+                                                    <span className="text-[11px] text-slate-500">
+                                                        {selectedDocenteIds.length} sel. · {jaNaTurma.length} já na turma
+                                                    </span>
+                                                </div>
+                                                <div className="border border-slate-300 rounded-lg bg-white max-h-40 overflow-y-auto divide-y divide-slate-100">
+                                                    {disponiveis.map((prof) => {
+                                                        const checked = selectedDocenteIds.includes(prof.id)
+                                                        return (
+                                                            <label
+                                                                key={prof.id}
+                                                                className={`flex items-center gap-2 px-2.5 py-1.5 cursor-pointer ${
+                                                                    checked ? 'bg-primary-50/40' : 'hover:bg-slate-50'
+                                                                }`}
+                                                            >
+                                                                <input
+                                                                    type="checkbox"
+                                                                    className="w-3.5 h-3.5 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+                                                                    checked={checked}
+                                                                    onChange={() => toggleDocenteMulti(prof.id)}
+                                                                />
+                                                                <span className="min-w-0 flex-1 text-sm text-slate-800 truncate">
+                                                                    {prof.nome_completo}
+                                                                </span>
+                                                            </label>
+                                                        )
+                                                    })}
+                                                    {jaNaTurma.map((prof) => (
+                                                        <div
+                                                            key={prof.id}
+                                                            className="flex items-center gap-2 px-2.5 py-1.5 bg-slate-50 opacity-80"
+                                                            title="Já está nesta turma"
+                                                        >
+                                                            <input
+                                                                type="checkbox"
+                                                                className="w-3.5 h-3.5 rounded border-slate-300"
+                                                                checked
+                                                                disabled
+                                                                readOnly
+                                                            />
+                                                            <span className="min-w-0 flex-1 text-sm text-slate-500 truncate">
+                                                                {prof.nome_completo}
+                                                            </span>
+                                                            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">
+                                                                Já na turma
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )
+                                    })()}
+
+                                    <label className="flex items-center gap-2 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            className="w-3.5 h-3.5 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+                                            checked={assignUnassignedDisciplinas}
+                                            onChange={(e) => setAssignUnassignedDisciplinas(e.target.checked)}
+                                        />
+                                        <span className="text-xs text-slate-600">
+                                            Atribuir a disciplinas sem professor
+                                        </span>
+                                    </label>
+
+                                    <div className="flex gap-2 pt-1">
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => setShowAddDocentesModal(false)}
+                                            className="flex-1"
+                                            disabled={savingDocentes}
+                                        >
+                                            Cancelar
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="primary"
+                                            size="sm"
+                                            loading={savingDocentes}
+                                            onClick={() => void handleAddDocentes()}
+                                            disabled={
+                                                savingDocentes ||
+                                                (docenteAddMode === 'individual'
+                                                    ? !selectedDocenteId
+                                                    : selectedDocenteIds.length === 0)
+                                            }
+                                            className="flex-1"
+                                        >
+                                            Adicionar
+                                        </Button>
+                                    </div>
+                                </>
+                            )}
                         </CardBody>
                     </Card>
                 </div>
