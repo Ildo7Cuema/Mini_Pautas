@@ -6,6 +6,77 @@ import { createClient } from '@supabase/supabase-js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+function isAgtValidReceiptBlock(message) {
+    const text = String(message || '')
+    return (
+        text.includes('Não é permitido apagar recibos válidos') ||
+        text.includes('AGT Security')
+    )
+}
+
+/**
+ * AGT trigger blocks CASCADE delete of valid tuition receipts.
+ * Annul first, then delete — same approach as unseed-test-data.
+ * @param {import('@supabase/supabase-js').SupabaseClient} admin
+ * @param {string} escolaId
+ * @param {string} motivo
+ * @param {string} callerId
+ */
+export async function clearEscolaPagamentosPropinasAgt(admin, escolaId, motivo, callerId) {
+    const motivoAnulacao = `Anulado automaticamente na eliminação da escola. Motivo: ${String(motivo || '').trim() || 'eliminação de escola'}`
+
+    const { data: validos, error: listErr } = await admin
+        .from('pagamentos_propinas')
+        .select('id')
+        .eq('escola_id', escolaId)
+        .eq('estado', 'valido')
+
+    if (listErr) {
+        return { success: false, error: listErr.message, anulados: 0, apagados: 0 }
+    }
+
+    const validIds = (validos || []).map((row) => row.id)
+    if (validIds.length > 0) {
+        const { error: fkErr } = await admin
+            .from('pagamentos_propinas')
+            .update({ registado_por: null })
+            .in('id', validIds)
+        if (fkErr) {
+            return { success: false, error: fkErr.message, anulados: 0, apagados: 0 }
+        }
+
+        const { error: anulErr } = await admin
+            .from('pagamentos_propinas')
+            .update({
+                estado: 'anulado',
+                motivo_anulacao: motivoAnulacao,
+                data_anulacao: new Date().toISOString(),
+                anulado_por: callerId || null,
+            })
+            .in('id', validIds)
+
+        if (anulErr) {
+            return { success: false, error: anulErr.message, anulados: 0, apagados: 0 }
+        }
+    }
+
+    const { data: deletedRows, error: delErr } = await admin
+        .from('pagamentos_propinas')
+        .delete()
+        .eq('escola_id', escolaId)
+        .select('id')
+
+    if (delErr) {
+        return { success: false, error: delErr.message, anulados: validIds.length, apagados: 0 }
+    }
+
+    return {
+        success: true,
+        anulados: validIds.length,
+        apagados: (deletedRows || []).length,
+    }
+}
+
 /**
  * @param {{ url: string, serviceKey: string, anonKey?: string, accessToken: string, escolaId: string, motivo: string, createBackup?: boolean }} opts
  */
@@ -96,17 +167,41 @@ export async function superadminDeleteEscola(opts) {
         }
     }
 
-    const { data: rpcResult, error: rpcError } = await userClient.rpc('backup_and_delete_escola', {
+    let rpcResult = null
+    let rpcError = null
+
+    ;({ data: rpcResult, error: rpcError } = await userClient.rpc('backup_and_delete_escola', {
         p_escola_id: escolaId,
         p_motivo: motivo,
         p_create_backup: createBackup,
-    })
+    }))
+
+    let rpcPayload = rpcResult || {}
+    const firstError = rpcError?.message || (rpcPayload.success === false ? rpcPayload.error : null)
+
+    // Se o CASCADE falhou no trigger AGT, anular/apagar recibos e repetir o RPC
+    if (firstError && isAgtValidReceiptBlock(firstError)) {
+        const cleared = await clearEscolaPagamentosPropinasAgt(admin, escolaId, motivo, callerId)
+        if (!cleared.success) {
+            return {
+                success: false,
+                error: `Falha ao preparar recibos AGT: ${cleared.error}`,
+                status: 500,
+            }
+        }
+
+        ;({ data: rpcResult, error: rpcError } = await userClient.rpc('backup_and_delete_escola', {
+            p_escola_id: escolaId,
+            p_motivo: motivo,
+            p_create_backup: createBackup,
+        }))
+        rpcPayload = rpcResult || {}
+    }
 
     if (rpcError) {
         return { success: false, error: rpcError.message, status: 500 }
     }
 
-    const rpcPayload = rpcResult || {}
     if (rpcPayload.success === false) {
         return { success: false, error: rpcPayload.error || 'Falha ao eliminar escola', status: 500 }
     }

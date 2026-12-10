@@ -34,6 +34,7 @@ const SuperAdminUsageStats = lazy(() => import('./components/SuperAdminUsageStat
 const SuperAdminNotifications = lazy(() => import('./components/SuperAdminNotifications').then(m => ({ default: m.SuperAdminNotifications })))
 const LicenseManagement = lazy(() => import('./components/LicenseManagement').then(m => ({ default: m.LicenseManagement })))
 const SuperAdminPaymentGateway = lazy(() => import('./components/SuperAdminPaymentGateway').then(m => ({ default: m.SuperAdminPaymentGateway })))
+const SuperAdminRecibos = lazy(() => import('./components/SuperAdminRecibos').then(m => ({ default: m.SuperAdminRecibos })))
 const AlunoNotasPage = lazy(() => import('./components/AlunoNotasPage').then(m => ({ default: m.AlunoNotasPage })))
 const EncarregadoNotasPage = lazy(() => import('./components/EncarregadoNotasPage').then(m => ({ default: m.EncarregadoNotasPage })))
 const PortalPropinasPage = lazy(() => import('./components/PortalPropinasPage').then(m => ({ default: m.PortalPropinasPage })))
@@ -364,6 +365,8 @@ function App() {
                     return <LicenseManagement />
                 case 'superadmin-pagamentos':
                     return <SuperAdminPaymentGateway />
+                case 'superadmin-recibos':
+                    return <SuperAdminRecibos />
                 case 'superadmin-audit':
                     return <SuperAdminAuditLog />
                 case 'superadmin-tutoriais':

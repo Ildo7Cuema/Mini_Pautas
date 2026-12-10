@@ -27,6 +27,61 @@ function json(body: unknown, status = 200) {
     })
 }
 
+function isAgtValidReceiptBlock(message: unknown) {
+    const text = String(message || '')
+    return (
+        text.includes('Não é permitido apagar recibos válidos') ||
+        text.includes('AGT Security')
+    )
+}
+
+async function clearEscolaPagamentosPropinasAgt(
+    admin: ReturnType<typeof createClient>,
+    escolaId: string,
+    motivo: string,
+    callerId: string
+) {
+    const motivoAnulacao = `Anulado automaticamente na eliminação da escola. Motivo: ${motivo.trim() || 'eliminação de escola'}`
+
+    const { data: validos, error: listErr } = await admin
+        .from('pagamentos_propinas')
+        .select('id')
+        .eq('escola_id', escolaId)
+        .eq('estado', 'valido')
+
+    if (listErr) {
+        return { success: false as const, error: listErr.message }
+    }
+
+    const validIds = (validos || []).map((row: { id: string }) => row.id)
+    if (validIds.length > 0) {
+        const { error: fkErr } = await admin
+            .from('pagamentos_propinas')
+            .update({ registado_por: null })
+            .in('id', validIds)
+        if (fkErr) return { success: false as const, error: fkErr.message }
+
+        const { error: anulErr } = await admin
+            .from('pagamentos_propinas')
+            .update({
+                estado: 'anulado',
+                motivo_anulacao: motivoAnulacao,
+                data_anulacao: new Date().toISOString(),
+                anulado_por: callerId,
+            })
+            .in('id', validIds)
+        if (anulErr) return { success: false as const, error: anulErr.message }
+    }
+
+    const { error: delErr } = await admin
+        .from('pagamentos_propinas')
+        .delete()
+        .eq('escola_id', escolaId)
+
+    if (delErr) return { success: false as const, error: delErr.message }
+    return { success: true as const }
+}
+
 serve(async (req) => {
     if (req.method === 'OPTIONS') {
         return new Response('ok', { headers: CORS_HEADERS })
@@ -170,17 +225,37 @@ serve(async (req) => {
         }
 
         // Hard-delete via RPC com o JWT do SuperAdmin (auth.uid() obrigatório)
-        const { data: rpcResult, error: rpcError } = await userClient.rpc('backup_and_delete_escola', {
+        let { data: rpcResult, error: rpcError } = await userClient.rpc('backup_and_delete_escola', {
             p_escola_id: escolaId,
             p_motivo: motivo,
             p_create_backup: createBackup,
         })
 
+        let rpcPayload = rpcResult as { success?: boolean; error?: string; backup_id?: string; message?: string } | null
+        const firstError = rpcError?.message || (rpcPayload?.success === false ? rpcPayload.error : null)
+
+        // Trigger AGT bloqueia CASCADE de recibos válidos — anular/apagar e repetir
+        if (firstError && isAgtValidReceiptBlock(firstError)) {
+            const cleared = await clearEscolaPagamentosPropinasAgt(admin, escolaId, motivo, callerId)
+            if (!cleared.success) {
+                return json({
+                    success: false,
+                    error: `Falha ao preparar recibos AGT: ${cleared.error}`,
+                }, 500)
+            }
+
+            ;({ data: rpcResult, error: rpcError } = await userClient.rpc('backup_and_delete_escola', {
+                p_escola_id: escolaId,
+                p_motivo: motivo,
+                p_create_backup: createBackup,
+            }))
+            rpcPayload = rpcResult as { success?: boolean; error?: string; backup_id?: string; message?: string } | null
+        }
+
         if (rpcError) {
             return json({ success: false, error: rpcError.message }, 500)
         }
 
-        const rpcPayload = rpcResult as { success?: boolean; error?: string; backup_id?: string; message?: string } | null
         if (rpcPayload && rpcPayload.success === false) {
             return json({
                 success: false,

@@ -991,6 +991,66 @@ type DeleteEscolaResult = {
     deleted_auth_users?: number
 }
 
+function isAgtValidReceiptBlock(message?: string | null): boolean {
+    if (!message) return false
+    return (
+        message.includes('Não é permitido apagar recibos válidos') ||
+        message.includes('AGT Security')
+    )
+}
+
+/**
+ * Prepare school deletion when AGT forbids deleting valid tuition receipts:
+ * annul valid receipts, then delete all school receipts.
+ */
+async function clearEscolaPagamentosPropinasForDelete(escolaId: string, motivo: string): Promise<void> {
+    const { data: validos, error: listErr } = await supabase
+        .from('pagamentos_propinas')
+        .select('id')
+        .eq('escola_id', escolaId)
+        .eq('estado', 'valido')
+    if (listErr) throw listErr
+
+    const validIds = (validos || []).map((row) => row.id as string)
+    if (validIds.length > 0) {
+        const { error: fkErr } = await supabase
+            .from('pagamentos_propinas')
+            .update({ registado_por: null })
+            .in('id', validIds)
+        if (fkErr) throw fkErr
+
+        const { data: sessionData } = await supabase.auth.getSession()
+        const { error: anulErr } = await supabase
+            .from('pagamentos_propinas')
+            .update({
+                estado: 'anulado',
+                motivo_anulacao: `Anulado automaticamente na eliminação da escola. Motivo: ${motivo}`,
+                data_anulacao: new Date().toISOString(),
+                anulado_por: sessionData.session?.user?.id ?? null,
+            })
+            .in('id', validIds)
+        if (anulErr) throw anulErr
+    }
+
+    const { error: delErr } = await supabase
+        .from('pagamentos_propinas')
+        .delete()
+        .eq('escola_id', escolaId)
+    if (delErr) throw delErr
+
+    // Trigger AGT antigo com RETURN NEW no DELETE pode "aceitar" o delete sem remover linhas
+    const { count: remaining, error: countErr } = await supabase
+        .from('pagamentos_propinas')
+        .select('id', { count: 'exact', head: true })
+        .eq('escola_id', escolaId)
+    if (countErr) throw countErr
+    if ((remaining || 0) > 0) {
+        throw new Error(
+            'Não foi possível remover recibos de propinas (trigger AGT desactualizado). Aplique a migração 20261210_fix_delete_escola_agt_recibos.sql no SQL Editor do Supabase e tente novamente.'
+        )
+    }
+}
+
 /**
  * Delete a school with optional backup.
  * Also removes the school responsável and exclusive school user auth accounts.
@@ -999,6 +1059,8 @@ type DeleteEscolaResult = {
  * 1) Local Vite API /api/superadmin-delete-escola (dev)
  * 2) Edge Function superadmin-delete-escola
  * 3) RPC backup_and_delete_escola (production after migration 20261102)
+ *
+ * If any path fails on AGT valid-receipt protection, receipts are annulled/removed and the path is retried.
  */
 export async function deleteEscola(
     escolaId: string,
@@ -1012,11 +1074,12 @@ export async function deleteEscola(
             create_backup: createBackup,
         }
 
-        // 1) Dev API (Vite middleware) — full cleanup including auth users
-        try {
-            const { data: sessionData } = await supabase.auth.getSession()
-            const accessToken = sessionData.session?.access_token
-            if (accessToken) {
+        const invokeLocalApi = async (): Promise<DeleteEscolaResult | null> => {
+            try {
+                const { data: sessionData } = await supabase.auth.getSession()
+                const accessToken = sessionData.session?.access_token
+                if (!accessToken) return null
+
                 const localRes = await fetch('/api/superadmin-delete-escola', {
                     method: 'POST',
                     headers: {
@@ -1025,51 +1088,88 @@ export async function deleteEscola(
                     },
                     body: JSON.stringify(body),
                 })
-                if (localRes.ok) {
-                    const payload = (await localRes.json()) as DeleteEscolaResult
-                    if (payload?.success) return payload
-                    if (payload && payload.success === false && payload.error) {
-                        return payload
-                    }
-                }
+                if (!localRes.ok) return null
+                return (await localRes.json()) as DeleteEscolaResult
+            } catch {
+                return null
             }
-        } catch {
-            // Not running behind Vite middleware — continue
+        }
+
+        const invokeEdge = async (): Promise<DeleteEscolaResult | 'unavailable' | null> => {
+            const { data: fnData, error: fnError } = await supabase.functions.invoke(
+                'superadmin-delete-escola',
+                { body }
+            )
+            if (fnError) {
+                console.warn('superadmin-delete-escola unavailable, falling back to RPC:', fnError.message)
+                return 'unavailable'
+            }
+            if (!fnData) return null
+            return fnData as DeleteEscolaResult
+        }
+
+        const runRpc = async () =>
+            supabase.rpc('backup_and_delete_escola', {
+                p_escola_id: escolaId,
+                p_motivo: motivo,
+                p_create_backup: createBackup,
+            })
+
+        // 1) Dev API (Vite middleware)
+        let localPayload = await invokeLocalApi()
+        if (localPayload?.success) return localPayload
+        if (localPayload?.success === false && isAgtValidReceiptBlock(localPayload.error)) {
+            await clearEscolaPagamentosPropinasForDelete(escolaId, motivo)
+            localPayload = await invokeLocalApi()
+            if (localPayload?.success) return localPayload
+        }
+        if (localPayload?.success === false && localPayload.error) {
+            return localPayload
         }
 
         // 2) Edge Function
-        const { data: fnData, error: fnError } = await supabase.functions.invoke('superadmin-delete-escola', {
-            body,
-        })
-
-        if (!fnError && fnData) {
-            const payload = fnData as DeleteEscolaResult
-            if (payload.success === false) {
-                return {
-                    success: false,
-                    error: payload.error || 'Erro ao eliminar escola',
-                }
-            }
-            if (payload.success) {
+        let edgePayload = await invokeEdge()
+        if (edgePayload && edgePayload !== 'unavailable') {
+            if (edgePayload.success) {
                 return {
                     success: true,
-                    backup_id: payload.backup_id,
-                    message: payload.message,
-                    deleted_auth_users: payload.deleted_auth_users,
+                    backup_id: edgePayload.backup_id,
+                    message: edgePayload.message,
+                    deleted_auth_users: edgePayload.deleted_auth_users,
+                }
+            }
+            if (edgePayload.success === false && isAgtValidReceiptBlock(edgePayload.error)) {
+                await clearEscolaPagamentosPropinasForDelete(escolaId, motivo)
+                edgePayload = await invokeEdge()
+                if (edgePayload && edgePayload !== 'unavailable' && edgePayload.success) {
+                    return {
+                        success: true,
+                        backup_id: edgePayload.backup_id,
+                        message: edgePayload.message,
+                        deleted_auth_users: edgePayload.deleted_auth_users,
+                    }
+                }
+            }
+            if (edgePayload && edgePayload !== 'unavailable' && edgePayload.success === false) {
+                return {
+                    success: false,
+                    error: edgePayload.error || 'Erro ao eliminar escola',
                 }
             }
         }
 
-        if (fnError) {
-            console.warn('superadmin-delete-escola unavailable, falling back to RPC:', fnError.message)
-        }
+        // 3) RPC fallback
+        let { data, error } = await runRpc()
+        const rpcErrorText =
+            error?.message ||
+            (data && typeof data === 'object' && (data as DeleteEscolaResult).success === false
+                ? (data as DeleteEscolaResult).error
+                : null)
 
-        // 3) RPC (includes auth cleanup after migration 20261102)
-        const { data, error } = await supabase.rpc('backup_and_delete_escola', {
-            p_escola_id: escolaId,
-            p_motivo: motivo,
-            p_create_backup: createBackup,
-        })
+        if (isAgtValidReceiptBlock(rpcErrorText)) {
+            await clearEscolaPagamentosPropinasForDelete(escolaId, motivo)
+            ;({ data, error } = await runRpc())
+        }
 
         if (error) throw error
 
@@ -1682,4 +1782,285 @@ export async function broadcastSuperAdminNotification(params: {
         message: payload.message,
         error: payload.error,
     }
+}
+
+// ============================================
+// RECIBOS DE ASSINATURA / LICENÇA (SUPERADMIN)
+// ============================================
+
+export type SuperAdminReciboEstadoFilter =
+    | 'sucesso'
+    | 'pendente'
+    | 'cancelado'
+    | 'falha'
+    | 'todos'
+
+export interface SuperAdminReciboAssinatura {
+    id: string
+    licenca_id?: string | null
+    escola_id?: string | null
+    tipo_instituicao?: string | null
+    instituicao_id?: string | null
+    provider: string
+    provider_transaction_id?: string | null
+    valor: number
+    estado: string
+    metodo_pagamento?: string | null
+    moeda?: string | null
+    descricao?: string | null
+    metadata?: Record<string, any> | null
+    created_at: string
+    updated_at?: string
+    instituicao_nome?: string | null
+    instituicao_codigo?: string | null
+    plano?: string | null
+    numero_documento?: string | null
+    numero_recibo?: string | null
+    agt_fr?: Record<string, any> | null
+    escolas?: {
+        id: string
+        nome: string
+        codigo_escola?: string | null
+        endereco?: string | null
+        telefone?: string | null
+        email?: string | null
+        municipio?: string | null
+        provincia?: string | null
+        configuracoes?: Record<string, any> | null
+    } | null
+    licencas?: {
+        id: string
+        plano?: string | null
+        estado?: string | null
+        data_inicio?: string | null
+        data_fim?: string | null
+    } | null
+    direcao_municipal?: { id: string; nome: string } | null
+    direcao_provincial?: { id: string; nome: string } | null
+}
+
+function normalizeSuperAdminReciboAssinatura(row: any): SuperAdminReciboAssinatura {
+    const escola = row.escolas || null
+    const dm = row.direcao_municipal || null
+    const dp = row.direcao_provincial || null
+    const licenca = row.licencas || null
+    const meta = (row.metadata || {}) as Record<string, any>
+    const agt = row.agt_fr || meta.agt_fr || null
+
+    return {
+        ...row,
+        metadata: meta,
+        agt_fr: agt,
+        instituicao_nome:
+            row.instituicao_nome ??
+            escola?.nome ??
+            dm?.nome ??
+            dp?.nome ??
+            null,
+        instituicao_codigo: row.instituicao_codigo ?? escola?.codigo_escola ?? null,
+        plano: row.plano ?? meta.plano ?? licenca?.plano ?? agt?.plano ?? null,
+        numero_documento:
+            row.numero_documento ??
+            agt?.numero_documento ??
+            meta.reference ??
+            row.provider_transaction_id ??
+            null,
+        numero_recibo: row.numero_recibo ?? agt?.numero_recibo ?? null,
+        escolas: escola,
+        licencas: licenca,
+        direcao_municipal: dm,
+        direcao_provincial: dp,
+    } as SuperAdminReciboAssinatura
+}
+
+/**
+ * Lista facturas-recibo / pagamentos de assinatura das instituições.
+ */
+export async function fetchSuperAdminRecibos(filters?: {
+    estado?: SuperAdminReciboEstadoFilter
+    tipoInstituicao?: string
+    search?: string
+    limit?: number
+}): Promise<SuperAdminReciboAssinatura[]> {
+    const estado = filters?.estado ?? 'sucesso'
+    const limit = filters?.limit ?? 100
+    const search = filters?.search?.trim() || undefined
+
+    try {
+        const { data: rpcData, error: rpcError } = await supabase.rpc('listar_recibos_assinatura_admin', {
+            p_estado: estado,
+            p_tipo_instituicao: filters?.tipoInstituicao || null,
+            p_search: search || null,
+            p_limit: limit,
+        })
+
+        if (!rpcError && Array.isArray(rpcData)) {
+            return rpcData.map(normalizeSuperAdminReciboAssinatura)
+        }
+
+        if (rpcError) {
+            console.warn(
+                'listar_recibos_assinatura_admin unavailable, falling back to direct query:',
+                rpcError.message
+            )
+        }
+    } catch (err) {
+        console.warn('listar_recibos_assinatura_admin failed, falling back to direct query:', err)
+    }
+
+    let query = supabase
+        .from('transacoes_pagamento')
+        .select(`
+            *,
+            escolas(id, nome, codigo_escola, endereco, telefone, email, municipio, provincia, configuracoes),
+            licencas(id, plano, estado, data_inicio, data_fim)
+        `)
+        .order('created_at', { ascending: false })
+        .limit(search ? Math.max(limit, 300) : limit)
+
+    if (estado !== 'todos') {
+        query = query.eq('estado', estado)
+    }
+    if (filters?.tipoInstituicao) {
+        query = query.eq('tipo_instituicao', filters.tipoInstituicao)
+    }
+
+    const { data, error } = await query
+    if (error) throw error
+
+    let rows = (data || []).map(normalizeSuperAdminReciboAssinatura)
+
+    // Completar nomes DM/DP quando o join escolas não cobre
+    const missingDm = rows.filter(
+        (r) => r.tipo_instituicao === 'DIRECAO_MUNICIPAL' && r.instituicao_id && !r.instituicao_nome
+    )
+    const missingDp = rows.filter(
+        (r) => r.tipo_instituicao === 'DIRECAO_PROVINCIAL' && r.instituicao_id && !r.instituicao_nome
+    )
+
+    if (missingDm.length > 0) {
+        const ids = [...new Set(missingDm.map((r) => r.instituicao_id!).filter(Boolean))]
+        const { data: dms } = await supabase.from('direcoes_municipais').select('id, nome').in('id', ids)
+        const map = new Map((dms || []).map((d: any) => [d.id, d.nome]))
+        rows = rows.map((r) =>
+            r.tipo_instituicao === 'DIRECAO_MUNICIPAL' && r.instituicao_id && map.has(r.instituicao_id)
+                ? { ...r, instituicao_nome: map.get(r.instituicao_id)! }
+                : r
+        )
+    }
+
+    if (missingDp.length > 0) {
+        const ids = [...new Set(missingDp.map((r) => r.instituicao_id!).filter(Boolean))]
+        const { data: dps } = await supabase.from('direcoes_provinciais').select('id, nome').in('id', ids)
+        const map = new Map((dps || []).map((d: any) => [d.id, d.nome]))
+        rows = rows.map((r) =>
+            r.tipo_instituicao === 'DIRECAO_PROVINCIAL' && r.instituicao_id && map.has(r.instituicao_id)
+                ? { ...r, instituicao_nome: map.get(r.instituicao_id)! }
+                : r
+        )
+    }
+
+    if (search) {
+        const q = search.toLowerCase()
+        rows = rows
+            .filter((r) => {
+                const hay = [
+                    r.instituicao_nome,
+                    r.instituicao_codigo,
+                    r.numero_documento,
+                    r.numero_recibo,
+                    r.plano,
+                    r.descricao,
+                    r.provider_transaction_id,
+                    r.metadata?.reference,
+                ]
+                    .filter(Boolean)
+                    .join(' ')
+                    .toLowerCase()
+                return hay.includes(q)
+            })
+            .slice(0, limit)
+    }
+
+    return rows
+}
+
+/**
+ * Elimina um pagamento / factura-recibo de assinatura (SUPERADMIN).
+ */
+export async function eliminarReciboSuperAdmin(reciboId: string, motivo: string): Promise<void> {
+    const motivoTrim = motivo.trim()
+    if (motivoTrim.length < 5) {
+        throw new Error('É obrigatório indicar um motivo válido (mínimo 5 caracteres).')
+    }
+
+    const { data: rpcData, error: rpcError } = await supabase.rpc('superadmin_eliminar_recibo_assinatura', {
+        p_id: reciboId,
+        p_motivo: motivoTrim,
+    })
+
+    if (!rpcError && rpcData) {
+        return
+    }
+
+    if (rpcError && !/schema cache|could not find|does not exist|PGRST202/i.test(rpcError.message || '')) {
+        throw new Error(rpcError.message || 'Erro ao eliminar recibo de assinatura')
+    }
+
+    const { data: existing, error: fetchError } = await supabase
+        .from('transacoes_pagamento')
+        .select('*')
+        .eq('id', reciboId)
+        .single()
+
+    if (fetchError) throw fetchError
+
+    const { error: deleteError } = await supabase
+        .from('transacoes_pagamento')
+        .delete()
+        .eq('id', reciboId)
+
+    if (deleteError) {
+        throw new Error(
+            deleteError.message.includes('policy') || deleteError.code === '42501'
+                ? 'Eliminação bloqueada pela política RLS. Aplique a migration: npm run db:apply-superadmin-recibos'
+                : deleteError.message
+        )
+    }
+
+    const escolaId =
+        existing.escola_id ||
+        (existing.tipo_instituicao === 'ESCOLA' ? existing.instituicao_id : null)
+
+    await logSuperAdminAction('DELETE_RECIBO_ASSINATURA', escolaId, {
+        transacao_id: reciboId,
+        valor: existing.valor,
+        estado_anterior: existing.estado,
+        numero_documento: existing.metadata?.agt_fr?.numero_documento || existing.metadata?.reference,
+        motivo: motivoTrim,
+        via: 'direct',
+    })
+}
+
+/**
+ * Persiste metadados FR na transação e devolve a linha actualizada.
+ */
+export async function persistLicenseFrMetaOnTransaction(
+    transacaoId: string,
+    frMeta: Record<string, any>,
+    currentMetadata?: Record<string, any> | null
+): Promise<Record<string, any>> {
+    const nextMeta = {
+        ...(currentMetadata || {}),
+        agt_fr: frMeta,
+        plano: frMeta.plano || currentMetadata?.plano,
+    }
+
+    const { error } = await supabase
+        .from('transacoes_pagamento')
+        .update({ metadata: nextMeta })
+        .eq('id', transacaoId)
+
+    if (error) throw error
+    return nextMeta
 }

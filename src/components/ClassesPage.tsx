@@ -46,6 +46,8 @@ interface Turma {
     nome: string
     ano_lectivo: string
     trimestre: number
+    nivel_ensino?: string
+    professor_id?: string | null
     total_alunos?: number
 }
 
@@ -86,6 +88,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
         nivel_ensino: defaultNivelEnsino(escolaCfg),
         classe: '',
         professor_id: '',
+        professor_ids: [] as string[],
     })
     const [error, setError] = useState<string | null>(null)
     const [success, setSuccess] = useState<string | null>(null)
@@ -94,9 +97,10 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
     const [loadingTemplates, setLoadingTemplates] = useState(false)
     const [applyTemplates, setApplyTemplates] = useState(true)
 
-    // Professors list for school-managed turma creation
+    // Professors list for school-managed turma create/edit
     const [professores, setProfessores] = useState<ProfessorOption[]>([])
     const [loadingProfessores, setLoadingProfessores] = useState(false)
+    const [loadingTurmaProfessores, setLoadingTurmaProfessores] = useState(false)
 
     // Classes list based on nivel_ensino
     const getClassesForNivel = (nivel: string): string[] => {
@@ -148,12 +152,12 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
         return () => { cancelled = true }
     }, [escolaId])
 
-    // Load professors when escola opens the creation modal
+    // Load professors when escola opens create/edit modal
     useEffect(() => {
-        if (showModal && !editMode && isEscola && escolaProfile) {
+        if (showModal && isEscola && escolaProfile) {
             loadProfessores()
         }
-    }, [showModal, editMode, isEscola, escolaProfile])
+    }, [showModal, isEscola, escolaProfile])
 
     // Load templates when class is selected
     useEffect(() => {
@@ -187,6 +191,105 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
             console.error('Erro ao carregar professores:', err)
         } finally {
             setLoadingProfessores(false)
+        }
+    }
+
+    const loadTurmaProfessorIds = async (turmaId: string, fallbackProfessorId?: string | null) => {
+        try {
+            setLoadingTurmaProfessores(true)
+            const ids = new Set<string>()
+            if (fallbackProfessorId) ids.add(fallbackProfessorId)
+
+            const { data: disciplinas, error: discErr } = await supabase
+                .from('disciplinas')
+                .select('professor_id')
+                .eq('turma_id', turmaId)
+            if (discErr) throw discErr
+            for (const row of disciplinas || []) {
+                if (row.professor_id) ids.add(row.professor_id)
+            }
+
+            const { data: links, error: linkErr } = await supabase
+                .from('turma_professores')
+                .select('professor_id')
+                .eq('turma_id', turmaId)
+            if (!linkErr) {
+                for (const row of links || []) {
+                    if (row.professor_id) ids.add(row.professor_id)
+                }
+            }
+
+            const professorIds = Array.from(ids)
+            setFormData((prev) => ({
+                ...prev,
+                professor_ids: professorIds,
+                professor_id: professorIds[0] || fallbackProfessorId || '',
+            }))
+        } catch (err) {
+            console.error('Erro ao carregar professores da turma:', err)
+            if (fallbackProfessorId) {
+                setFormData((prev) => ({
+                    ...prev,
+                    professor_ids: [fallbackProfessorId],
+                    professor_id: fallbackProfessorId,
+                }))
+            }
+        } finally {
+            setLoadingTurmaProfessores(false)
+        }
+    }
+
+    const toggleProfessorSelection = (professorId: string) => {
+        setFormData((prev) => {
+            const exists = prev.professor_ids.includes(professorId)
+            const professor_ids = exists
+                ? prev.professor_ids.filter((id) => id !== professorId)
+                : [...prev.professor_ids, professorId]
+            return {
+                ...prev,
+                professor_ids,
+                professor_id: professor_ids[0] || '',
+            }
+        })
+    }
+
+    /** Sync turmas.professor_id + disciplinas when school edits assigned teachers */
+    const syncTurmaProfessores = async (turmaId: string, professorIds: string[]) => {
+        if (professorIds.length === 0) {
+            throw new Error(`Seleccione pelo menos um ${docenteLabel.toLowerCase()} para a turma.`)
+        }
+
+        const primaryId = professorIds[0]
+        const selected = new Set(professorIds)
+
+        const { error: turmaErr } = await supabase
+            .from('turmas')
+            .update({ professor_id: primaryId })
+            .eq('id', turmaId)
+        if (turmaErr) throw turmaErr
+
+        const { data: disciplinas, error: discErr } = await supabase
+            .from('disciplinas')
+            .select('id, professor_id')
+            .eq('turma_id', turmaId)
+        if (discErr) throw discErr
+
+        for (const disc of disciplinas || []) {
+            const current = disc.professor_id as string | null
+            const nextId =
+                professorIds.length === 1
+                    ? primaryId
+                    : current && selected.has(current)
+                      ? current
+                      : primaryId
+
+            if (current === nextId) continue
+
+            const { error: updErr } = await supabase
+                .from('disciplinas')
+                .update({ professor_id: nextId })
+                .eq('id', disc.id)
+            if (updErr) throw updErr
         }
     }
 
@@ -243,6 +346,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
           nome,
           ano_lectivo,
           trimestre,
+          nivel_ensino,
+          professor_id,
           alunos(count),
           created_at
         `,
@@ -259,6 +364,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                 nome: turma.nome,
                 ano_lectivo: turma.ano_lectivo,
                 trimestre: turma.trimestre,
+                nivel_ensino: turma.nivel_ensino,
+                professor_id: turma.professor_id,
                 total_alunos: turma.alunos?.[0]?.count || turma.total_alunos || 0,
             }))
 
@@ -300,6 +407,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
             // Offline-first path for create/update (sync queue)
             if (isOffline && escolaIdForMut) {
                 if (editMode && selectedTurmaId) {
+                    const offlineProfessorId =
+                        formData.professor_ids[0] || formData.professor_id || undefined
                     const result = await mutateEntity({
                         escolaId: escolaIdForMut,
                         table: 'turmas',
@@ -310,6 +419,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                             ano_lectivo: formData.ano_lectivo,
                             trimestre: formData.trimestre,
                             nivel_ensino: formData.nivel_ensino,
+                            ...(offlineProfessorId ? { professor_id: offlineProfessorId } : {}),
                         },
                     })
                     setSuccess(result.message)
@@ -348,6 +458,16 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
 
                 if (updateError) throw updateError
 
+                if (isEscola) {
+                    const selectedIds =
+                        formData.professor_ids.length > 0
+                            ? formData.professor_ids
+                            : formData.professor_id
+                              ? [formData.professor_id]
+                              : []
+                    await syncTurmaProfessores(selectedTurmaId, selectedIds)
+                }
+
                 setSuccess('Turma atualizada com sucesso!')
             } else {
                 // Get current user
@@ -363,11 +483,17 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                     escolaId = escolaProfile.id
                     console.log('🔍 DEBUG - Escola criando turma, escola_id:', escolaId)
 
-                    if (!formData.professor_id) {
-                        throw new Error(`É necessário seleccionar um ${docenteLabel.toLowerCase()} responsável pela turma.`)
+                    const selectedIds =
+                        formData.professor_ids.length > 0
+                            ? formData.professor_ids
+                            : formData.professor_id
+                              ? [formData.professor_id]
+                              : []
+                    if (selectedIds.length === 0) {
+                        throw new Error(`É necessário seleccionar pelo menos um ${docenteLabel.toLowerCase()} responsável pela turma.`)
                     }
-                    professorId = formData.professor_id
-                    console.log('🔍 DEBUG - Professor seleccionado:', professorId)
+                    professorId = selectedIds[0]
+                    console.log('🔍 DEBUG - Professores seleccionados:', selectedIds)
                 } else if (isProfessor && professorProfile) {
                     // Professor creating turma - use their own profile
                     professorId = professorProfile.id
@@ -444,6 +570,19 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                 } else {
                     setSuccess('Turma criada com sucesso!')
                 }
+
+                // Se a escola seleccionou vários professores na criação, sincronizar disciplinas
+                if (isEscola && newTurma?.id) {
+                    const selectedIds =
+                        formData.professor_ids.length > 0
+                            ? formData.professor_ids
+                            : professorId
+                              ? [professorId]
+                              : []
+                    if (selectedIds.length > 0) {
+                        await syncTurmaProfessores(newTurma.id, selectedIds)
+                    }
+                }
             }
 
             setShowModal(false)
@@ -453,9 +592,10 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                 nome: '',
                 ano_lectivo: String(new Date().getFullYear()),
                 trimestre: 1,
-                nivel_ensino: 'Ensino Secundário',
+                nivel_ensino: defaultNivelEnsino(escolaCfg),
                 classe: '',
                 professor_id: '',
+                professor_ids: [],
             })
             setApplyTemplates(true)
             setAvailableTemplates([])
@@ -489,16 +629,21 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
     const handleEdit = (turma: Turma) => {
         setEditMode(true)
         setSelectedTurmaId(turma.id)
+        const initialProfessorId = turma.professor_id || ''
         setFormData({
             nome: turma.nome,
             ano_lectivo: turma.ano_lectivo,
             trimestre: turma.trimestre,
-            nivel_ensino: 'Ensino Secundário',
+            nivel_ensino: turma.nivel_ensino || defaultNivelEnsino(escolaCfg),
             classe: '',
-            professor_id: '',
+            professor_id: initialProfessorId,
+            professor_ids: initialProfessorId ? [initialProfessorId] : [],
         })
         setApplyTemplates(false)
         setShowModal(true)
+        if (isEscola) {
+            void loadTurmaProfessorIds(turma.id, turma.professor_id)
+        }
     }
 
     const handleDeleteClick = (id: string) => {
@@ -545,6 +690,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
             nivel_ensino: defaultNivelEnsino(escolaCfg),
             classe: '',
             professor_id: '',
+            professor_ids: [],
         })
         setApplyTemplates(!isHigherEd)
         setAvailableTemplates([])
@@ -1100,64 +1246,126 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                         </div>
                                     )}
 
-                                    {/* Professor Selection - Only for escola creating new turma */}
-                                    {!editMode && isEscola && (
+                                    {/* Multi-select de professores — Nova Turma e Editar Turma */}
+                                    {isEscola && (
                                         <div>
                                             <label className="form-label block text-sm font-medium text-slate-700 mb-1.5">
-                                                {isHigherEd
-                                                    ? `${docenteLabel} responsável`
-                                                    : regime === 'pluridocencia'
-                                                      ? 'Director de Turma'
-                                                      : 'Professor de Classe'}
+                                                {editMode
+                                                    ? `${docentesLabel} da turma`
+                                                    : isHigherEd
+                                                      ? `${docenteLabel} / ${docentesLabel} responsável`
+                                                      : regime === 'pluridocencia'
+                                                        ? `${docentesLabel} da turma`
+                                                        : regime === 'monodocencia_coadjuvada'
+                                                          ? 'Professor de Classe e coadjuvantes'
+                                                          : 'Professor de Classe'}
                                                 <span className="text-red-500 ml-1">*</span>
                                             </label>
-                                            <div className="relative">
-                                                {loadingProfessores ? (
-                                                    <div className="w-full border border-slate-300 rounded-xl p-3 text-sm text-slate-400 bg-slate-50 flex items-center gap-2">
-                                                        <svg className="animate-spin h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24">
-                                                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                                        </svg>
-                                                        A carregar {docentesLabel.toLowerCase()}...
-                                                    </div>
-                                                ) : professores.length === 0 ? (
-                                                    <div className="w-full border border-red-200 bg-red-50 rounded-xl p-3 text-sm text-red-600 flex items-center gap-2">
-                                                        <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                                        </svg>
-                                                        Nenhum {docenteLabel.toLowerCase()} activo. Cadastre primeiro em {docentesLabel}.
-                                                    </div>
-                                                ) : (
-                                                    <select
-                                                        value={formData.professor_id}
-                                                        onChange={(e) => setFormData({ ...formData, professor_id: e.target.value })}
-                                                        className="w-full appearance-none bg-white border border-slate-300 text-slate-900 text-sm rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 block p-3 pr-10 shadow-sm transition-all hover:border-slate-400"
-                                                        required
+
+                                            {loadingProfessores || (editMode && loadingTurmaProfessores) ? (
+                                                <div className="w-full border border-slate-300 rounded-xl p-3 text-sm text-slate-400 bg-slate-50 flex items-center gap-2">
+                                                    <svg className="animate-spin h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24">
+                                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                                    </svg>
+                                                    A carregar {docentesLabel.toLowerCase()}...
+                                                </div>
+                                            ) : professores.length === 0 ? (
+                                                <div className="w-full border border-red-200 bg-red-50 rounded-xl p-3 text-sm text-red-600 flex items-center gap-2">
+                                                    <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                    </svg>
+                                                    Nenhum {docenteLabel.toLowerCase()} activo. Cadastre primeiro em {docentesLabel}.
+                                                </div>
+                                            ) : (
+                                                <div className="border border-slate-300 rounded-xl bg-white shadow-sm overflow-hidden">
+                                                    {formData.professor_ids.length > 0 && (
+                                                        <div className="flex flex-wrap gap-1.5 p-3 border-b border-slate-100 bg-slate-50/80">
+                                                            {formData.professor_ids.map((id, index) => {
+                                                                const prof = professores.find((p) => p.id === id)
+                                                                if (!prof) return null
+                                                                return (
+                                                                    <span
+                                                                        key={id}
+                                                                        className="inline-flex items-center gap-1 max-w-full rounded-lg bg-primary-50 text-primary-800 border border-primary-100 px-2 py-1 text-xs font-medium"
+                                                                    >
+                                                                        <span className="truncate">
+                                                                            {index === 0 ? '★ ' : ''}
+                                                                            {prof.nome_completo}
+                                                                        </span>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => toggleProfessorSelection(id)}
+                                                                            className="shrink-0 text-primary-500 hover:text-primary-700"
+                                                                            aria-label={`Remover ${prof.nome_completo}`}
+                                                                        >
+                                                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                                                            </svg>
+                                                                        </button>
+                                                                    </span>
+                                                                )
+                                                            })}
+                                                        </div>
+                                                    )}
+                                                    <div
+                                                        className="max-h-48 overflow-y-auto divide-y divide-slate-100"
+                                                        role="listbox"
+                                                        aria-multiselectable="true"
+                                                        aria-label={`${docentesLabel} da turma`}
                                                     >
-                                                        <option value="">Seleccionar {docenteLabel.toLowerCase()}...</option>
-                                                        {professores.map(prof => (
-                                                            <option key={prof.id} value={prof.id}>
-                                                                {prof.nome_completo}
-                                                                {prof.especialidade ? ` — ${prof.especialidade}` : ''}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                )}
-                                                {professores.length > 0 && (
-                                                    <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-500">
-                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                                                        </svg>
+                                                        {professores.map((prof) => {
+                                                            const checked = formData.professor_ids.includes(prof.id)
+                                                            const isPrimary = formData.professor_ids[0] === prof.id
+                                                            return (
+                                                                <label
+                                                                    key={prof.id}
+                                                                    className={`flex items-start gap-3 px-3 py-2.5 cursor-pointer transition-colors ${
+                                                                        checked ? 'bg-primary-50/40' : 'hover:bg-slate-50'
+                                                                    }`}
+                                                                >
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        className="mt-1 w-4 h-4 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+                                                                        checked={checked}
+                                                                        onChange={() => toggleProfessorSelection(prof.id)}
+                                                                    />
+                                                                    <span className="min-w-0 flex-1">
+                                                                        <span className="block text-sm font-medium text-slate-800 truncate">
+                                                                            {prof.nome_completo}
+                                                                            {isPrimary && (
+                                                                                <span className="ml-1.5 text-[10px] uppercase tracking-wide text-primary-600 font-semibold">
+                                                                                    responsável
+                                                                                </span>
+                                                                            )}
+                                                                        </span>
+                                                                        {prof.especialidade && (
+                                                                            <span className="block text-xs text-slate-500 truncate">
+                                                                                {prof.especialidade}
+                                                                            </span>
+                                                                        )}
+                                                                    </span>
+                                                                </label>
+                                                            )
+                                                        })}
                                                     </div>
-                                                )}
-                                            </div>
+                                                </div>
+                                            )}
+
                                             <p className="text-xs text-slate-500 mt-1.5">
                                                 {isHigherEd
-                                                    ? `Responsável administrativo da turma de cadastro. As ${labelPeriodoLectivo(escolaCfg) === 'Semestre' ? 'unidades curriculares' : 'avaliações'} definem-se nos pacotes.`
+                                                    ? `Seleccione um ou vários ${docentesLabel.toLowerCase()}. O primeiro fica como responsável administrativo da turma.`
                                                     : regime === 'pluridocencia'
-                                                      ? 'O director de turma é o professor responsável administrativo. As disciplinas serão atribuídas individualmente após a criação.'
-                                                      : 'Este professor leccionará todas as disciplinas desta turma.'}
+                                                      ? `Seleccione o director e os ${docentesLabel.toLowerCase()} da turma. O primeiro fica como director; a atribuição por disciplina pode afinar-se depois em Detalhes → Disciplinas.`
+                                                      : regime === 'monodocencia_coadjuvada'
+                                                        ? 'Seleccione o professor titular (primeiro) e, se houver, os coadjuvantes.'
+                                                        : `Pode seleccionar um ou vários ${docentesLabel.toLowerCase()}. O primeiro fica como responsável; se seleccionar só um, ele fica em todas as disciplinas.`}
                                             </p>
+                                            {formData.professor_ids.length === 0 && !loadingProfessores && !(editMode && loadingTurmaProfessores) && (
+                                                <p className="text-xs text-amber-600 mt-1">
+                                                    Seleccione pelo menos um {docenteLabel.toLowerCase()}.
+                                                </p>
+                                            )}
                                         </div>
                                     )}
 
@@ -1254,6 +1462,13 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                         variant="primary"
                                         size="lg"
                                         loading={submitting}
+                                        disabled={
+                                            isEscola &&
+                                            !(editMode && loadingTurmaProfessores) &&
+                                            !loadingProfessores &&
+                                            formData.professor_ids.length === 0 &&
+                                            professores.length > 0
+                                        }
                                         className="flex-1 btn-premium shadow-lg shadow-primary-500/20"
                                     >
                                         {editMode ? 'Salvar Alterações' : 'Criar Turma'}

@@ -94,6 +94,7 @@ export const SuperAdminAuditLog: React.FC = () => {
             'REACTIVATE_LICENSE': { icon: '🔄', label: 'Reactivar Licença', color: 'text-emerald-700', bgColor: 'bg-emerald-100' },
             'APPROVE_SUBSCRIPTION': { icon: '✅', label: 'Aprovar Assinatura', color: 'text-green-700', bgColor: 'bg-green-100' },
             'REJECT_SUBSCRIPTION': { icon: '✗', label: 'Rejeitar Assinatura', color: 'text-red-700', bgColor: 'bg-red-100' },
+            'DELETE_RECIBO_ASSINATURA': { icon: '🗑️', label: 'Eliminar Recibo Assinatura', color: 'text-red-700', bgColor: 'bg-red-100' },
             'UPDATE_PRICE': { icon: '💳', label: 'Actualizar Preço Global', color: 'text-blue-700', bgColor: 'bg-blue-100' },
             'UPDATE_INSTITUTION_PRICE': { icon: '🏛️', label: 'Preço por Instituição', color: 'text-violet-700', bgColor: 'bg-violet-100' },
             'RESTORE_ESCOLA': { icon: '♻️', label: 'Restaurar Escola', color: 'text-teal-700', bgColor: 'bg-teal-100' },
