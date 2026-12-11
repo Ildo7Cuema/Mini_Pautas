@@ -19,12 +19,12 @@ npm run seed:he -- --force
 npm run seed:he:clean
 ```
 
-Requisitos: `.env` com `SUPABASE_URL` (ou `VITE_SUPABASE_URL`) e `SUPABASE_SECRET_KEY` (ou `SUPABASE_SERVICE_ROLE_KEY`).  
+Requisitos: `.env` com `SUPABASE_URL` (`VITE_SUPABASE_URL`) e `SUPABASE_SECRET_KEY` (ou `SUPABASE_SERVICE_ROLE_KEY`).  
 Tabelas HE (`he_cursos`, `he_pacotes`, …) devem estar migradas.
 
 ---
 
-## Palavra-passe comum
+## Palavra-passe comum 
 
 | Campo | Valor |
 |--------|--------|
