@@ -1341,7 +1341,28 @@ export async function getPaymentGatewayAdminConfig(): Promise<PaymentGatewayAdmi
         })
 
         if (error) throw error
-        return data as PaymentGatewayAdminConfig
+        if (!data || data.success === false) return null
+
+        // Edge Function returns { success, config, dados_bancarios, superadmin_whatsapp }
+        const nested = data.config && typeof data.config === 'object' ? data.config : {}
+        return {
+            ...nested,
+            pagamento_online_habilitado: !!nested.pagamento_online_habilitado,
+            provider_ativo: nested.provider_ativo || 'emis_gpo',
+            ambiente: nested.ambiente === 'producao' ? 'producao' : 'sandbox',
+            modo_integracao:
+                nested.modo_integracao === 'webframe' || nested.modo_integracao === 'iframe'
+                    ? 'webframe'
+                    : 'api',
+            merchant_id: nested.merchant_id || '',
+            client_id: nested.client_id || '',
+            api_url: nested.api_url || '',
+            webhook_url: nested.webhook_url || data.webhook_url || '',
+            credenciais_configuradas: !!nested.credenciais_configuradas,
+            dados_bancarios: data.dados_bancarios || nested.dados_bancarios || undefined,
+            superadmin_whatsapp:
+                data.superadmin_whatsapp || nested.superadmin_whatsapp || undefined,
+        } as PaymentGatewayAdminConfig
     } catch (err) {
         console.error('Error loading payment gateway config:', err)
         return null
@@ -1359,8 +1380,32 @@ export async function savePaymentGatewayAdminConfig(
             body: { action: 'save', ...payload }
         })
 
-        if (error) throw error
-        return { success: data?.success ?? true }
+        if (error) {
+            // Surface Edge Function JSON body (e.g. 400 validation messages)
+            let detail: string | undefined
+            const ctx = (error as { context?: Response }).context
+            if (ctx && typeof ctx.json === 'function') {
+                try {
+                    const body = await ctx.json()
+                    detail = typeof body?.error === 'string' ? body.error : undefined
+                } catch {
+                    /* ignore parse errors */
+                }
+            }
+            return {
+                success: false,
+                error: detail || error.message || 'Erro ao guardar configuração',
+            }
+        }
+
+        if (data && data.success === false) {
+            return {
+                success: false,
+                error: typeof data.error === 'string' ? data.error : 'Erro ao guardar configuração',
+            }
+        }
+
+        return { success: true }
     } catch (err) {
         console.error('Error saving payment gateway config:', err)
         return {

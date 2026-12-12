@@ -255,7 +255,23 @@ export const SuperAdminPaymentGateway: React.FC = () => {
                     </div>
                     <button
                         type="button"
-                        onClick={() => setOnlineEnabled(!onlineEnabled)}
+                        onClick={() => {
+                            const next = !onlineEnabled
+                            if (next && provider === 'manual') {
+                                setError(
+                                    'Seleccione um gateway (EMIS GPO, ProxyPay ou AppyPay) e preencha as credenciais antes de activar pagamentos online.',
+                                )
+                                return
+                            }
+                            if (next && !credenciaisConfiguradas && !clientId && !clientSecret && !merchantId) {
+                                setError(
+                                    'Preencha Merchant ID, Client ID e Client Secret antes de activar pagamentos online.',
+                                )
+                                return
+                            }
+                            setError(null)
+                            setOnlineEnabled(next)
+                        }}
                         className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 ${
                             onlineEnabled ? 'bg-primary-600' : 'bg-slate-200'
                         }`}
@@ -287,7 +303,11 @@ export const SuperAdminPaymentGateway: React.FC = () => {
                         <button
                             key={p}
                             type="button"
-                            onClick={() => setProvider(p)}
+                            onClick={() => {
+                                setProvider(p)
+                                // Manual mode cannot run online payments
+                                if (p === 'manual') setOnlineEnabled(false)
+                            }}
                             className={`text-left px-4 py-3 rounded-xl border-2 transition-all ${
                                 provider === p
                                     ? 'border-primary-500 bg-primary-50'

@@ -14,11 +14,12 @@ const corsHeaders = {
 }
 
 type Provider = 'emis_gpo' | 'proxypay' | 'appypay'
+type ProviderAtivo = Provider | 'manual'
 
 interface Body {
     action?: 'get' | 'save'
     pagamento_online_habilitado?: boolean
-    provider_ativo?: Provider
+    provider_ativo?: ProviderAtivo
     ambiente?: 'sandbox' | 'producao'
     modo_integracao?: 'api' | 'webframe'
     merchant_id?: string
@@ -110,13 +111,15 @@ serve(async (req) => {
                 .maybeSingle()
 
             const modo = (modoRow?.valor || {}) as Record<string, unknown>
-            const provider = (modo.provider_ativo as string) || 'emis_gpo'
+            const providerAtivo = (modo.provider_ativo as string) || 'emis_gpo'
+            const secretsProvider =
+                providerAtivo === 'manual' ? 'emis_gpo' : providerAtivo
 
             const { data: secrets } = await admin
                 .from('payment_provider_secrets')
                 .select('client_id, client_secret, merchant_id, webhook_secret, api_url, provider')
                 .eq('escopo', 'plataforma')
-                .eq('provider', provider)
+                .eq('provider', secretsProvider)
                 .maybeSingle()
 
             const credenciais =
@@ -148,15 +151,18 @@ serve(async (req) => {
         }
 
         // SAVE
-        const provider = (body.provider_ativo || 'emis_gpo') as Provider
-        if (!['emis_gpo', 'proxypay', 'appypay'].includes(provider)) {
+        const requestedProvider = (body.provider_ativo || 'emis_gpo') as string
+        if (!['emis_gpo', 'proxypay', 'appypay', 'manual'].includes(requestedProvider)) {
             return new Response(JSON.stringify({ success: false, error: 'Provider inválido' }), {
                 status: 400,
                 headers: corsHeaders,
             })
         }
 
-        // Load existing secrets to merge
+        const isManual = requestedProvider === 'manual'
+        const provider = (isManual ? 'emis_gpo' : requestedProvider) as Provider
+
+        // Load existing secrets to merge (only for real gateways)
         const { data: existing } = await admin
             .from('payment_provider_secrets')
             .select('*')
@@ -203,7 +209,8 @@ serve(async (req) => {
             nextSecrets.merchant_id
         )
 
-        let online = !!body.pagamento_online_habilitado
+        // Manual mode always disables online payments
+        let online = isManual ? false : !!body.pagamento_online_habilitado
         if (online && !credenciaisOk) {
             return new Response(
                 JSON.stringify({
@@ -214,15 +221,18 @@ serve(async (req) => {
             )
         }
 
-        if (existing?.id) {
-            const { error } = await admin
-                .from('payment_provider_secrets')
-                .update(nextSecrets)
-                .eq('id', existing.id)
-            if (error) throw error
-        } else if (nextSecrets.client_id || nextSecrets.merchant_id) {
-            const { error } = await admin.from('payment_provider_secrets').insert(nextSecrets)
-            if (error) throw error
+        // Persist secrets only when configuring a real gateway (not "manual")
+        if (!isManual) {
+            if (existing?.id) {
+                const { error } = await admin
+                    .from('payment_provider_secrets')
+                    .update(nextSecrets)
+                    .eq('id', existing.id)
+                if (error) throw error
+            } else if (nextSecrets.client_id || nextSecrets.merchant_id) {
+                const { error } = await admin.from('payment_provider_secrets').insert(nextSecrets)
+                if (error) throw error
+            }
         }
 
         const { data: modoRow } = await admin
@@ -244,19 +254,25 @@ serve(async (req) => {
             ...prev,
             modo_atual: online ? 'online' : 'manual',
             pagamento_online_habilitado: online,
-            provider_ativo: provider,
+            // Persist UI selection including "manual"
+            provider_ativo: isManual ? 'manual' : provider,
             ambiente: body.ambiente || prev.ambiente || 'sandbox',
             modo_integracao: modoIntegracao,
-            merchant_id: nextSecrets.merchant_id || '',
-            credenciais_configuradas: credenciaisOk,
-            providers_configurados: credenciaisOk
-                ? Array.from(
-                      new Set([
-                          ...((prev.providers_configurados as string[]) || []),
-                          provider,
-                      ]),
-                  )
-                : (prev.providers_configurados as string[]) || [],
+            merchant_id: isManual
+                ? (prev.merchant_id as string) || ''
+                : nextSecrets.merchant_id || '',
+            credenciais_configuradas: isManual
+                ? !!(prev.credenciais_configuradas as boolean)
+                : credenciaisOk,
+            providers_configurados:
+                !isManual && credenciaisOk
+                    ? Array.from(
+                          new Set([
+                              ...((prev.providers_configurados as string[]) || []),
+                              provider,
+                          ]),
+                      )
+                    : (prev.providers_configurados as string[]) || [],
             mensagem_modo_manual:
                 body.mensagem_modo_manual ||
                 (prev.mensagem_modo_manual as string) ||
