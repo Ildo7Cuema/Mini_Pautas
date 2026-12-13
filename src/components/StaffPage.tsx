@@ -13,15 +13,19 @@ import { Card, CardBody } from './ui/Card'
 import { Input } from './ui/Input'
 import { Icons } from './ui/Icons'
 import {
+    EntityViewToggle,
     NativeAvatar,
     NativeIconButton,
     NativeListRow,
     nativeEntityCardClass,
     nativeEntityGridClass,
+    nativeEntityListClass,
+    useEntityViewMode,
 } from './ui/NativeListRow'
 import { translateError } from '../utils/translations'
 import { ConfirmModal } from './ui/ConfirmModal'
 import { FormModal } from './ui/FormModal'
+import { PersonnelListTools, type PersonnelSheetColumn } from './ui/PersonnelListTools'
 import { useAuth } from '../contexts/AuthContext'
 import { FuncionarioEscola } from '../types'
 import { TempoServicoReformaInfo } from './TempoServicoReformaInfo'
@@ -42,6 +46,14 @@ import {
 } from '../utils/staffAccess'
 import { isHigherEdInstituicao } from '../utils/tipoInstituicao'
 import { assertTrialAllowance, guardTrialCreate, TrialLimitError } from '../utils/trialMode'
+import { HeaderConfig, loadHeaderConfig } from '../utils/headerConfigUtils'
+import {
+    exportPersonnelSheetPdf,
+    sheetAtivo,
+    sheetDate,
+    sheetGenero,
+    sheetText,
+} from '../utils/personnelSheetPdf'
 
 interface StaffPageProps {
     onNavigate?: (page: string) => void
@@ -228,6 +240,36 @@ function resolvePerfilConfig(
     }
 }
 
+type StaffSheetColumn = PersonnelSheetColumn & { get: (item: UnifiedStaffItem) => string }
+
+function staffHasLogin(item: UnifiedStaffItem): boolean {
+    return (
+        item.subcategoria === 'TECNICO_SECRETARIA' ||
+        item.subcategoria === 'SECRETARIO' ||
+        item.subcategoria === 'DIRECTOR_PEDAGOGICO' ||
+        item.subcategoria === 'DIRECTOR_ADMINISTRATIVO'
+    )
+}
+
+const STAFF_SHEET_COLUMNS: StaffSheetColumn[] = [
+    { id: 'nome', label: 'Nome completo', group: 'Pessoal', defaultSelected: true, get: (p) => sheetText(p.nome_completo) },
+    { id: 'genero', label: 'Género', group: 'Pessoal', get: (p) => sheetGenero(p.genero) },
+    { id: 'nascimento', label: 'Data de nascimento', group: 'Pessoal', get: (p) => sheetDate(p.data_nascimento) },
+    { id: 'nif', label: 'NIF', group: 'Pessoal', get: (p) => sheetText(p.nif) },
+    { id: 'filhos', label: 'Nº de filhos', group: 'Pessoal', get: (p) => (p.numero_filhos == null ? '' : String(p.numero_filhos)) },
+    { id: 'email', label: 'Email', group: 'Contacto', defaultSelected: true, get: (p) => sheetText(p.email) },
+    { id: 'telefone', label: 'Telefone', group: 'Contacto', defaultSelected: true, get: (p) => sheetText(p.telefone) },
+    { id: 'perfil', label: 'Perfil', group: 'Profissional', defaultSelected: true, get: (p) => sheetText(p.perfilLabel) },
+    { id: 'categoria', label: 'Categoria', group: 'Profissional', defaultSelected: true, get: (p) => sheetText(p.categoria) },
+    { id: 'cargo', label: 'Cargo', group: 'Profissional', get: (p) => sheetText(p.cargo) },
+    { id: 'departamento', label: 'Departamento', group: 'Profissional', get: (p) => sheetText(p.departamento) },
+    { id: 'numero', label: 'Nº de funcionário', group: 'Profissional', defaultSelected: true, get: (p) => sheetText(p.numero_funcionario) },
+    { id: 'admissao', label: 'Data de admissão', group: 'Profissional', get: (p) => sheetDate(p.data_admissao) },
+    { id: 'activo', label: 'Estado', group: 'Situação', defaultSelected: true, get: (p) => sheetAtivo(p.ativo) },
+    { id: 'acesso', label: 'Acesso ao sistema', group: 'Situação', get: (p) => (p.user_id ? 'Registado' : 'Pendente') },
+    { id: 'login', label: 'Perfil com login', group: 'Situação', get: (p) => (staffHasLogin(p) ? 'Sim' : 'Não') },
+]
+
 export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, searchQuery = '' }) => {
     const { escolaProfile } = useAuth()
     const escolaCfg = (escolaProfile?.configuracoes || {}) as Record<string, unknown>
@@ -245,6 +287,9 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
     const [itemToDelete, setItemToDelete] = useState<UnifiedStaffItem | null>(null)
     const [activeTab, setActiveTab] = useState<'pessoal' | 'profissional'>('pessoal')
     const [tipoPerfil, setTipoPerfil] = useState<TipoPerfilStaff>('TECNICO_SECRETARIA')
+    const [viewMode, setViewMode] = useEntityViewMode('edugest-view-staff')
+    const [listFilter, setListFilter] = useState('')
+    const [headerConfig, setHeaderConfig] = useState<HeaderConfig | null>(null)
 
     const [formData, setFormData] = useState({
         nome_completo: '',
@@ -272,6 +317,7 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
     useEffect(() => {
         if (escolaProfile) {
             loadStaff()
+            loadHeaderConfig(escolaProfile.id).then(setHeaderConfig).catch(() => setHeaderConfig(null))
         }
     }, [escolaProfile])
 
@@ -885,16 +931,60 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
         }
     }
 
-    const filteredStaff = staff.filter((item) => {
-        const q = searchQuery.toLowerCase()
-        return (
-            item.nome_completo.toLowerCase().includes(q) ||
-            item.cargo?.toLowerCase().includes(q) ||
-            item.perfilLabel.toLowerCase().includes(q) ||
-            item.email?.toLowerCase().includes(q) ||
-            item.subcategoria.toLowerCase().includes(q)
-        )
-    })
+    const matchesStaffQuery = (item: UnifiedStaffItem, query: string) => {
+        if (!query) return true
+        const haystack = [
+            item.nome_completo,
+            item.email,
+            item.telefone,
+            item.cargo,
+            item.perfilLabel,
+            item.categoria,
+            item.departamento,
+            item.numero_funcionario,
+            item.nif,
+            item.subcategoria,
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+        return haystack.includes(query)
+    }
+
+    const searchFilteredStaff = staff.filter((item) =>
+        matchesStaffQuery(item, searchQuery.trim().toLowerCase()),
+    )
+    const filteredStaff =
+        viewMode === 'list'
+            ? searchFilteredStaff.filter((item) => matchesStaffQuery(item, listFilter.trim().toLowerCase()))
+            : searchFilteredStaff
+
+    const handlePrintStaffList = async (columnIds: string[]) => {
+        const cols = STAFF_SHEET_COLUMNS.filter((column) => columnIds.includes(column.id))
+        const nomeIndex = Math.max(0, cols.findIndex((column) => column.id === 'nome'))
+        const bits = [`${filteredStaff.length} funcionários`]
+        if (listFilter.trim()) bits.push(`Filtro: ${listFilter.trim()}`)
+        if (searchQuery.trim()) bits.push(`Pesquisa: ${searchQuery.trim()}`)
+        const date = new Date().toISOString().slice(0, 10)
+        await exportPersonnelSheetPdf({
+            title: 'LISTA DE FUNCIONÁRIOS',
+            filename: `lista-funcionarios_${date}.pdf`,
+            columns: cols.map((column) => column.label),
+            rows: filteredStaff.map((item) => cols.map((column) => column.get(item))),
+            headerConfig,
+            escola: escolaProfile
+                ? {
+                      nome: escolaProfile.nome,
+                      provincia: escolaProfile.provincia,
+                      municipio: escolaProfile.municipio,
+                  }
+                : undefined,
+            subtitle: bits.join('  ·  '),
+            repeatDataColumn: nomeIndex,
+        })
+        setSuccess('Lista exportada em PDF.')
+        setTimeout(() => setSuccess(null), 3000)
+    }
 
     const isLoginForm =
         tipoPerfil === 'TECNICO_SECRETARIA' ||
@@ -952,36 +1042,39 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                         </p>
                     </div>
                 </div>
-                <button
-                    onClick={() => {
-                        void (async () => {
-                            const blocked = blockWrite('adicionar funcionários')
-                            if (blocked) {
-                                setError(blocked)
-                                return
-                            }
-                            if (escolaProfile?.id) {
-                                const allowed = await guardTrialCreate(
-                                    escolaProfile.id,
-                                    'funcionario',
-                                    escolaCfg,
-                                )
-                                if (!allowed) {
-                                    setError(
-                                        'Limite do modo teste: não pode cadastrar mais funcionários. Adquira uma assinatura.',
-                                    )
+                <div className="flex items-center gap-2 w-full md:w-auto">
+                    <EntityViewToggle value={viewMode} onChange={setViewMode} />
+                    <button
+                        onClick={() => {
+                            void (async () => {
+                                const blocked = blockWrite('adicionar funcionários')
+                                if (blocked) {
+                                    setError(blocked)
                                     return
                                 }
-                            }
-                            resetForm()
-                            setShowModal(true)
-                        })()
-                    }}
-                    className="flex items-center justify-center gap-2 px-4 h-10 md:px-5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-all duration-200 shadow-md shadow-indigo-500/25 touch-feedback w-full md:w-auto"
-                >
-                    <Icons.UserPlus className="!w-4 !h-4" />
-                    <span>Novo Funcionário</span>
-                </button>
+                                if (escolaProfile?.id) {
+                                    const allowed = await guardTrialCreate(
+                                        escolaProfile.id,
+                                        'funcionario',
+                                        escolaCfg,
+                                    )
+                                    if (!allowed) {
+                                        setError(
+                                            'Limite do modo teste: não pode cadastrar mais funcionários. Adquira uma assinatura.',
+                                        )
+                                        return
+                                    }
+                                }
+                                resetForm()
+                                setShowModal(true)
+                            })()
+                        }}
+                        className="flex items-center justify-center gap-2 px-4 h-10 md:px-5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-all duration-200 shadow-md shadow-indigo-500/25 touch-feedback flex-1 md:flex-none md:w-auto"
+                    >
+                        <Icons.UserPlus className="!w-4 !h-4" />
+                        <span>Novo Funcionário</span>
+                    </button>
+                </div>
             </div>
 
             <OfflineDataNotice
@@ -1003,6 +1096,19 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                 </div>
             )}
 
+            {viewMode === 'list' && staff.length > 0 && (
+                <PersonnelListTools
+                    filter={listFilter}
+                    onFilterChange={setListFilter}
+                    placeholder="Filtrar funcionários por nome, perfil, contacto…"
+                    resultCount={filteredStaff.length}
+                    columns={STAFF_SHEET_COLUMNS}
+                    storageKey="edugest-print-staff"
+                    accent="indigo"
+                    onExport={handlePrintStaffList}
+                />
+            )}
+
             {!loading && filteredStaff.length === 0 && !error ? (
                 <Card>
                     <CardBody className="text-center py-12 md:py-16 px-6">
@@ -1010,15 +1116,178 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
                             <Icons.Users className="w-10 h-10 text-slate-400" />
                         </div>
                         <h3 className="text-lg md:text-xl font-semibold text-slate-900 mb-2">
-                            {searchQuery ? 'Nenhum funcionário encontrado' : 'Nenhum funcionário cadastrado'}
+                            {searchQuery || (viewMode === 'list' && listFilter) ? 'Nenhum funcionário encontrado' : 'Nenhum funcionário cadastrado'}
                         </h3>
                         <p className="text-sm text-slate-500 mb-6 max-w-sm mx-auto">
-                            Cadastre perfis como {getStaffCargoLabel('DIRECTOR_PEDAGOGICO', escolaCfg)},{' '}
-                            {getStaffCargoLabel('DIRECTOR_ADMINISTRATIVO', escolaCfg)},{' '}
-                            {getStaffCargoLabel('TECNICO_SECRETARIA', escolaCfg)} e outros funcionários.
+                            {searchQuery || (viewMode === 'list' && listFilter)
+                                ? 'Tente filtrar com outros termos.'
+                                : `Cadastre perfis como ${getStaffCargoLabel('DIRECTOR_PEDAGOGICO', escolaCfg)}, ${getStaffCargoLabel('DIRECTOR_ADMINISTRATIVO', escolaCfg)}, ${getStaffCargoLabel('TECNICO_SECRETARIA', escolaCfg)} e outros funcionários.`}
                         </p>
                     </CardBody>
                 </Card>
+            ) : viewMode === 'list' ? (
+                <div className={nativeEntityListClass}>
+                    <div className="md:hidden divide-y divide-slate-100">
+                        {filteredStaff.map((item) => {
+                            const isLoginProfile =
+                                item.subcategoria === 'TECNICO_SECRETARIA' ||
+                                item.subcategoria === 'SECRETARIO' ||
+                                item.subcategoria === 'DIRECTOR_PEDAGOGICO' ||
+                                item.subcategoria === 'DIRECTOR_ADMINISTRATIVO'
+                            const hasSystemAccess = item.source === 'secretario' || !!item.secretarioId
+                            return (
+                                <div key={`${item.source}-${item.id}`} className="px-3.5 py-3">
+                                    <NativeListRow
+                                        avatar={
+                                            <NativeAvatar tone={hasSystemAccess ? 'emerald' : 'slate'}>
+                                                {item.nome_completo.charAt(0).toUpperCase()}
+                                            </NativeAvatar>
+                                        }
+                                        title={item.nome_completo}
+                                        subtitle={
+                                            <>
+                                                <span>{item.perfilLabel}</span>
+                                                {hasSystemAccess && (
+                                                    <>
+                                                        <span className="text-slate-300 mx-1">·</span>
+                                                        <span className={item.ativo ? 'text-green-600' : 'text-red-600'}>
+                                                            {item.ativo ? 'Ativo' : 'Inativo'}
+                                                        </span>
+                                                    </>
+                                                )}
+                                                {isLoginProfile && (
+                                                    <>
+                                                        <span className="text-slate-300 mx-1">·</span>
+                                                        <span className="text-indigo-600">Login</span>
+                                                    </>
+                                                )}
+                                            </>
+                                        }
+                                        onOpen={() => handleEdit(item)}
+                                        openLabel={`Editar ${item.nome_completo}`}
+                                        actions={
+                                            <>
+                                                {isLoginProfile && !item.user_id && item.email && (
+                                                    <NativeIconButton
+                                                        onClick={() => ensureLoginAccountAndCopyInvite(item)}
+                                                        label="Copiar link de convite"
+                                                        variant="success"
+                                                    >
+                                                        <Icons.Link className="w-4 h-4" />
+                                                    </NativeIconButton>
+                                                )}
+                                                <NativeIconButton
+                                                    onClick={() => handleDeleteClick(item)}
+                                                    label="Excluir"
+                                                    variant="danger"
+                                                >
+                                                    <Icons.Trash className="w-4 h-4" />
+                                                </NativeIconButton>
+                                            </>
+                                        }
+                                    />
+                                </div>
+                            )
+                        })}
+                    </div>
+                    <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full text-sm text-left">
+                            <thead className="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-100">
+                                <tr>
+                                    <th className="px-4 py-3 font-semibold">Nome</th>
+                                    <th className="px-4 py-3 font-semibold">Perfil</th>
+                                    <th className="px-4 py-3 font-semibold">Contacto</th>
+                                    <th className="px-4 py-3 font-semibold">Estado</th>
+                                    <th className="px-4 py-3 font-semibold text-right">Acções</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {filteredStaff.map((item) => {
+                                    const isLoginProfile =
+                                        item.subcategoria === 'TECNICO_SECRETARIA' ||
+                                        item.subcategoria === 'SECRETARIO' ||
+                                        item.subcategoria === 'DIRECTOR_PEDAGOGICO' ||
+                                        item.subcategoria === 'DIRECTOR_ADMINISTRATIVO'
+                                    const hasSystemAccess = item.source === 'secretario' || !!item.secretarioId
+                                    return (
+                                        <tr key={`${item.source}-${item.id}`} className="hover:bg-slate-50/70">
+                                            <td className="px-4 py-3">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleEdit(item)}
+                                                    className="flex items-center gap-3 min-w-0 text-left touch-feedback rounded-xl"
+                                                >
+                                                    <NativeAvatar tone={hasSystemAccess ? 'emerald' : 'slate'}>
+                                                        {item.nome_completo.charAt(0).toUpperCase()}
+                                                    </NativeAvatar>
+                                                    <span className="font-semibold text-slate-900 truncate">{item.nome_completo}</span>
+                                                </button>
+                                            </td>
+                                            <td className="px-4 py-3 text-slate-600">
+                                                <div className="truncate max-w-[14rem]">{item.perfilLabel}</div>
+                                                <div className="text-xs text-slate-400 mt-0.5">{item.categoria}</div>
+                                            </td>
+                                            <td className="px-4 py-3 text-slate-600">
+                                                <div className="truncate max-w-[16rem]">{item.email || '—'}</div>
+                                                {item.telefone ? (
+                                                    <div className="text-xs text-slate-400 mt-0.5">{item.telefone}</div>
+                                                ) : null}
+                                            </td>
+                                            <td className="px-4 py-3">
+                                                <div className="flex flex-wrap gap-1">
+                                                    {isLoginProfile && (
+                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">
+                                                            Login
+                                                        </span>
+                                                    )}
+                                                    {hasSystemAccess && (
+                                                        <>
+                                                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${item.ativo ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                                                                {item.ativo ? 'Ativo' : 'Inativo'}
+                                                            </span>
+                                                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${item.user_id ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                                                                {item.user_id ? 'Registado' : 'Pendente'}
+                                                            </span>
+                                                        </>
+                                                    )}
+                                                    {!hasSystemAccess && !isLoginProfile && (
+                                                        <span className="text-xs text-slate-400">—</span>
+                                                    )}
+                                                </div>
+                                            </td>
+                                            <td className="px-4 py-3">
+                                                <div className="flex items-center justify-end">
+                                                    {isLoginProfile && !item.user_id && item.email && (
+                                                        <NativeIconButton
+                                                            onClick={() => ensureLoginAccountAndCopyInvite(item)}
+                                                            label="Copiar link de convite"
+                                                            variant="success"
+                                                        >
+                                                            <Icons.Link className="w-4 h-4" />
+                                                        </NativeIconButton>
+                                                    )}
+                                                    <NativeIconButton
+                                                        onClick={() => handleEdit(item)}
+                                                        label="Editar"
+                                                    >
+                                                        <Icons.Edit className="w-4 h-4" />
+                                                    </NativeIconButton>
+                                                    <NativeIconButton
+                                                        onClick={() => handleDeleteClick(item)}
+                                                        label="Excluir"
+                                                        variant="danger"
+                                                    >
+                                                        <Icons.Trash className="w-4 h-4" />
+                                                    </NativeIconButton>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    )
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             ) : (
                 <div className={nativeEntityGridClass}>
                     {filteredStaff.map((item) => {

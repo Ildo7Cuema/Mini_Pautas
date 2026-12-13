@@ -3,13 +3,85 @@
  * Usar dentro de cards com `lg:hidden`; o layout desktop fica em `hidden lg:block`.
  */
 
-import React, { ReactNode } from 'react'
+import React, { ReactNode, useState } from 'react'
+import { Icons } from './Icons'
 
 export const nativeEntityGridClass =
     'grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-2.5 lg:gap-4 stagger-children'
 
 export const nativeEntityCardClass =
     'hover:shadow-md lg:hover:shadow-lg transition-all duration-300 border border-slate-200/90 lg:border-slate-200 shadow-sm overflow-hidden rounded-2xl active:scale-[0.99] lg:active:scale-100'
+
+export const nativeEntityListClass =
+    'rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden'
+
+export type EntityViewMode = 'cards' | 'list'
+
+export function useEntityViewMode(
+    storageKey: string,
+    fallback: EntityViewMode = 'cards',
+): [EntityViewMode, (mode: EntityViewMode) => void] {
+    const [mode, setMode] = useState<EntityViewMode>(() => {
+        try {
+            const saved = localStorage.getItem(storageKey)
+            if (saved === 'cards' || saved === 'list') return saved
+        } catch {
+            /* ignore */
+        }
+        return fallback
+    })
+
+    const update = (next: EntityViewMode) => {
+        setMode(next)
+        try {
+            localStorage.setItem(storageKey, next)
+        } catch {
+            /* ignore */
+        }
+    }
+
+    return [mode, update]
+}
+
+export function EntityViewToggle({
+    value,
+    onChange,
+}: {
+    value: EntityViewMode
+    onChange: (mode: EntityViewMode) => void
+}) {
+    const btn = (mode: EntityViewMode, label: string, icon: ReactNode) => {
+        const active = value === mode
+        return (
+            <button
+                type="button"
+                onClick={() => onChange(mode)}
+                aria-pressed={active}
+                aria-label={label}
+                title={label}
+                className={`inline-flex items-center justify-center gap-1.5 h-9 min-w-[2.5rem] px-2.5 rounded-[10px] text-xs font-semibold transition-all duration-150 ${
+                    active
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-500 hover:text-slate-700'
+                }`}
+            >
+                {icon}
+                <span className="hidden sm:inline">{label}</span>
+            </button>
+        )
+    }
+
+    return (
+        <div
+            role="group"
+            aria-label="Modo de visualização"
+            className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200/80 shrink-0"
+        >
+            {btn('cards', 'Cartões', <Icons.Grid className="!w-4 !h-4" />)}
+            {btn('list', 'Lista', <Icons.List className="!w-4 !h-4" />)}
+        </div>
+    )
+}
 
 export interface NativeIconButtonProps {
     onClick: () => void

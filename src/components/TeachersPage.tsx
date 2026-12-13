@@ -13,15 +13,19 @@ import { Card, CardBody } from './ui/Card'
 import { Input } from './ui/Input'
 import { Icons } from './ui/Icons'
 import {
+    EntityViewToggle,
     NativeAvatar,
     NativeIconButton,
     NativeListRow,
     nativeEntityCardClass,
     nativeEntityGridClass,
+    nativeEntityListClass,
+    useEntityViewMode,
 } from './ui/NativeListRow'
 import { translateError } from '../utils/translations'
 import { ConfirmModal } from './ui/ConfirmModal'
 import { FormModal } from './ui/FormModal'
+import { PersonnelListTools, type PersonnelSheetColumn } from './ui/PersonnelListTools'
 import { useAuth } from '../contexts/AuthContext'
 import { Professor } from '../types'
 import { TempoServicoReformaInfo } from './TempoServicoReformaInfo'
@@ -36,6 +40,57 @@ import { readThroughList } from '../offline'
 import type { ReadSource } from '../offline/readThrough'
 import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
 import { assertTrialAllowance, guardTrialCreate, TrialLimitError } from '../utils/trialMode'
+import { HeaderConfig, loadHeaderConfig } from '../utils/headerConfigUtils'
+import {
+    exportPersonnelSheetPdf,
+    sheetAtivo,
+    sheetBool,
+    sheetDate,
+    sheetGenero,
+    sheetText,
+} from '../utils/personnelSheetPdf'
+
+type TeacherSheetColumn = PersonnelSheetColumn & { get: (prof: Professor) => string }
+
+const TEACHER_SHEET_COLUMNS: TeacherSheetColumn[] = [
+    { id: 'nome', label: 'Nome completo', group: 'Pessoal', defaultSelected: true, get: (p) => sheetText(p.nome_completo) },
+    { id: 'genero', label: 'Género', group: 'Pessoal', defaultSelected: true, get: (p) => sheetGenero(p.genero) },
+    { id: 'nascimento', label: 'Data de nascimento', group: 'Pessoal', get: (p) => sheetDate(p.data_nascimento) },
+    { id: 'estado_civil', label: 'Estado civil', group: 'Pessoal', get: (p) => sheetText(p.estado_civil) },
+    { id: 'bi', label: 'Nº do BI', group: 'Pessoal', get: (p) => sheetText(p.numero_bi) },
+    { id: 'nacionalidade', label: 'Nacionalidade', group: 'Pessoal', get: (p) => sheetText(p.nacionalidade) },
+    { id: 'naturalidade', label: 'Naturalidade', group: 'Pessoal', get: (p) => sheetText(p.naturalidade) },
+    { id: 'pai', label: 'Nome do pai', group: 'Pessoal', get: (p) => sheetText(p.nome_pai) },
+    { id: 'mae', label: 'Nome da mãe', group: 'Pessoal', get: (p) => sheetText(p.nome_mae) },
+    { id: 'filhos', label: 'Nº de filhos', group: 'Pessoal', get: (p) => (p.numero_filhos == null ? '' : String(p.numero_filhos)) },
+    { id: 'email', label: 'Email', group: 'Contacto', defaultSelected: true, get: (p) => sheetText(p.email) },
+    { id: 'telefone', label: 'Telefone', group: 'Contacto', defaultSelected: true, get: (p) => sheetText(p.telefone) },
+    { id: 'agente', label: 'Nº de agente', group: 'Profissional', defaultSelected: true, get: (p) => sheetText(p.numero_agente) },
+    { id: 'especialidade', label: 'Especialidade', group: 'Profissional', defaultSelected: true, get: (p) => sheetText(p.especialidade) },
+    { id: 'grau', label: 'Grau académico', group: 'Profissional', get: (p) => sheetText(p.grau_academico) },
+    { id: 'area', label: 'Área de formação', group: 'Profissional', get: (p) => sheetText(p.area_formacao) },
+    { id: 'categoria_docente', label: 'Categoria docente', group: 'Profissional', get: (p) => sheetText(p.categoria_docente).replace(/_/g, ' ') },
+    { id: 'categoria_laboral', label: 'Categoria laboral', group: 'Profissional', get: (p) => sheetText(p.categoria_laboral) },
+    { id: 'inicio', label: 'Início de funções', group: 'Profissional', get: (p) => sheetDate(p.data_inicio_funcoes) },
+    { id: 'inss', label: 'Nº segurança social', group: 'Profissional', get: (p) => sheetText(p.numero_seguranca_social) },
+    { id: 'formacao_ped', label: 'Formação pedagógica', group: 'Profissional', get: (p) => sheetBool(p.formacao_pedagogica) },
+    { id: 'nac_censo', label: 'Nacionalidade (censo)', group: 'Profissional', get: (p) => sheetText(p.nacionalidade_censo) },
+    { id: 'interprete', label: 'Intérprete de língua gestual', group: 'Profissional', get: (p) => sheetBool(p.interprete_lingua_gestual) },
+    { id: 'sala_dif', label: 'Formação diferenciada', group: 'Profissional', get: (p) => sheetBool(p.formacao_diferenciada_sala) },
+    { id: 'dpc', label: 'DPC nos últimos 12 meses', group: 'Profissional', get: (p) => sheetBool(p.participou_dpc_12_meses) },
+    { id: 'diploma', label: 'Nº do diploma', group: 'Profissional', get: (p) => sheetText(p.numero_diploma) },
+    { id: 'instituicao', label: 'Instituição de formação', group: 'Profissional', get: (p) => sheetText(p.instituicao_formacao) },
+    { id: 'ano_conclusao', label: 'Ano de conclusão', group: 'Profissional', get: (p) => (p.ano_conclusao == null ? '' : String(p.ano_conclusao)) },
+    { id: 'funcoes', label: 'Funções', group: 'Profissional', get: (p) => (p.funcoes || []).join(', ') },
+    { id: 'provincia', label: 'Província', group: 'Endereço e banco', get: (p) => sheetText(p.provincia_residencia) },
+    { id: 'municipio', label: 'Município', group: 'Endereço e banco', get: (p) => sheetText(p.municipio_residencia) },
+    { id: 'bairro', label: 'Bairro', group: 'Endereço e banco', get: (p) => sheetText(p.bairro_residencia) },
+    { id: 'endereco', label: 'Endereço', group: 'Endereço e banco', get: (p) => sheetText(p.endereco_completo) },
+    { id: 'iban', label: 'IBAN', group: 'Endereço e banco', get: (p) => sheetText(p.iban) },
+    { id: 'banco', label: 'Banco', group: 'Endereço e banco', get: (p) => sheetText(p.banco) },
+    { id: 'activo', label: 'Estado', group: 'Situação', defaultSelected: true, get: (p) => sheetAtivo(p.ativo) },
+    { id: 'acesso', label: 'Acesso ao sistema', group: 'Situação', get: (p) => (p.user_id ? 'Registado' : 'Pendente') },
+]
 
 
 interface TeachersPageProps {
@@ -63,6 +118,9 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
     const [professorToDelete, setProfessorToDelete] = useState<string | null>(null)
 
     const [activeTab, setActiveTab] = useState<'pessoal' | 'profissional' | 'endereco'>('pessoal')
+    const [viewMode, setViewMode] = useEntityViewMode('edugest-view-teachers')
+    const [listFilter, setListFilter] = useState('')
+    const [headerConfig, setHeaderConfig] = useState<HeaderConfig | null>(null)
 
     // Form data
     const [formData, setFormData] = useState({
@@ -111,6 +169,7 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
     useEffect(() => {
         if (escolaId) {
             loadProfessores()
+            loadHeaderConfig(escolaId).then(setHeaderConfig).catch(() => setHeaderConfig(null))
         }
     }, [escolaId])
 
@@ -392,12 +451,62 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
         }
     }
 
-    // Filter professores based on search query
-    const filteredProfessores = professores.filter(prof =>
-        prof.nome_completo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        prof.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        prof.especialidade?.toLowerCase().includes(searchQuery.toLowerCase())
+    const matchesTeacherQuery = (prof: Professor, query: string) => {
+        if (!query) return true
+        const haystack = [
+            prof.nome_completo,
+            prof.email,
+            prof.telefone,
+            prof.especialidade,
+            prof.numero_agente,
+            prof.categoria_docente,
+            prof.area_formacao,
+            prof.grau_academico,
+            prof.numero_bi,
+            prof.categoria_laboral,
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+        return haystack.includes(query)
+    }
+
+    const searchFilteredProfessores = professores.filter((prof) =>
+        matchesTeacherQuery(prof, searchQuery.trim().toLowerCase()),
     )
+    const filteredProfessores =
+        viewMode === 'list'
+            ? searchFilteredProfessores.filter((prof) =>
+                  matchesTeacherQuery(prof, listFilter.trim().toLowerCase()),
+              )
+            : searchFilteredProfessores
+
+    const handlePrintTeacherList = async (columnIds: string[]) => {
+        const cols = TEACHER_SHEET_COLUMNS.filter((column) => columnIds.includes(column.id))
+        const nomeIndex = Math.max(0, cols.findIndex((column) => column.id === 'nome'))
+        const bits = [`${filteredProfessores.length} ${docentesLabel.toLowerCase()}`]
+        if (listFilter.trim()) bits.push(`Filtro: ${listFilter.trim()}`)
+        if (searchQuery.trim()) bits.push(`Pesquisa: ${searchQuery.trim()}`)
+        const date = new Date().toISOString().slice(0, 10)
+        await exportPersonnelSheetPdf({
+            title: `LISTA DE ${docentesLabel.toUpperCase()}`,
+            filename: `lista-${docentesLabel.toLowerCase().replace(/\s+/g, '-')}_${date}.pdf`,
+            columns: cols.map((column) => column.label),
+            rows: filteredProfessores.map((prof) => cols.map((column) => column.get(prof))),
+            headerConfig,
+            escola: escolaProfile
+                ? {
+                      nome: escolaProfile.nome,
+                      provincia: escolaProfile.provincia,
+                      municipio: escolaProfile.municipio,
+                  }
+                : undefined,
+            subtitle: bits.join('  ·  '),
+            repeatDataColumn: nomeIndex,
+        })
+        setSuccess('Lista exportada em PDF.')
+        setTimeout(() => setSuccess(null), 3000)
+    }
 
     if (loading) {
         return (
@@ -466,33 +575,36 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                         </p>
                     </div>
                 </div>
-                <button
-                    onClick={() => {
-                        void (async () => {
-                            const blocked = blockWrite('adicionar professores')
-                            if (blocked) {
-                                setError(blocked)
-                                return
-                            }
-                            if (escolaId) {
-                                const allowed = await guardTrialCreate(escolaId, 'professor', escolaCfg)
-                                if (!allowed) {
-                                    setError(
-                                        'Limite do modo teste: não pode cadastrar mais professores. Adquira uma assinatura.',
-                                    )
+                <div className="flex items-center gap-2 w-full md:w-auto">
+                    <EntityViewToggle value={viewMode} onChange={setViewMode} />
+                    <button
+                        onClick={() => {
+                            void (async () => {
+                                const blocked = blockWrite('adicionar professores')
+                                if (blocked) {
+                                    setError(blocked)
                                     return
                                 }
-                            }
-                            resetForm()
-                            setShowModal(true)
-                        })()
-                    }}
-                    title={isOffline ? 'Disponível apenas com Internet' : undefined}
-                    className="flex items-center justify-center gap-2 px-4 h-10 md:px-5 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-all duration-200 shadow-md shadow-blue-500/25 touch-feedback w-full md:w-auto"
-                >
-                    <Icons.UserPlus className="!w-4 !h-4" />
-                    <span>Novo {docenteLabel}</span>
-                </button>
+                                if (escolaId) {
+                                    const allowed = await guardTrialCreate(escolaId, 'professor', escolaCfg)
+                                    if (!allowed) {
+                                        setError(
+                                            'Limite do modo teste: não pode cadastrar mais professores. Adquira uma assinatura.',
+                                        )
+                                        return
+                                    }
+                                }
+                                resetForm()
+                                setShowModal(true)
+                            })()
+                        }}
+                        title={isOffline ? 'Disponível apenas com Internet' : undefined}
+                        className="flex items-center justify-center gap-2 px-4 h-10 md:px-5 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium rounded-xl transition-all duration-200 shadow-md shadow-blue-500/25 touch-feedback flex-1 md:flex-none md:w-auto"
+                    >
+                        <Icons.UserPlus className="!w-4 !h-4" />
+                        <span>Novo {docenteLabel}</span>
+                    </button>
+                </div>
             </div>
 
             <OfflineDataNotice
@@ -515,6 +627,19 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                 </div>
             )}
 
+            {viewMode === 'list' && professores.length > 0 && (
+                <PersonnelListTools
+                    filter={listFilter}
+                    onFilterChange={setListFilter}
+                    placeholder={`Filtrar ${docentesLabel.toLowerCase()} por nome, contacto, especialidade…`}
+                    resultCount={filteredProfessores.length}
+                    columns={TEACHER_SHEET_COLUMNS}
+                    storageKey="edugest-print-teachers"
+                    accent="blue"
+                    onExport={handlePrintTeacherList}
+                />
+            )}
+
             {/* Empty State */}
             {!loading && filteredProfessores.length === 0 && !error ? (
                 <Card>
@@ -523,12 +648,12 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                             <Icons.User className="w-10 h-10 text-slate-400" />
                         </div>
                         <h3 className="text-lg md:text-xl font-semibold text-slate-900 mb-2">
-                            {searchQuery ? 'Nenhum professor encontrado' : 'Nenhum professor cadastrado'}
+                            {searchQuery || (viewMode === 'list' && listFilter) ? 'Nenhum professor encontrado' : 'Nenhum professor cadastrado'}
                         </h3>
                         <p className="text-sm text-slate-500 mb-6 max-w-sm mx-auto">
-                            {searchQuery ? 'Tente pesquisar com outros termos' : 'Cadastre os professores para vinculá-los às turmas e disciplinas'}
+                            {searchQuery || (viewMode === 'list' && listFilter) ? 'Tente pesquisar com outros termos' : 'Cadastre os professores para vinculá-los às turmas e disciplinas'}
                         </p>
-                        {!searchQuery && (
+                        {!searchQuery && !(viewMode === 'list' && listFilter) && (
                             <button
                                 onClick={() => {
                                     void (async () => {
@@ -556,6 +681,136 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
                         )}
                     </CardBody>
                 </Card>
+            ) : viewMode === 'list' ? (
+                <div className={nativeEntityListClass}>
+                    <div className="md:hidden divide-y divide-slate-100">
+                        {filteredProfessores.map((prof) => (
+                            <div key={prof.id} className="px-3.5 py-3">
+                                <NativeListRow
+                                    avatar={
+                                        <NativeAvatar tone="slate">
+                                            {prof.nome_completo.charAt(0).toUpperCase()}
+                                        </NativeAvatar>
+                                    }
+                                    title={prof.nome_completo}
+                                    subtitle={
+                                        <>
+                                            <span className={prof.ativo ? 'text-green-600' : 'text-red-600'}>
+                                                {prof.ativo ? 'Ativo' : 'Inativo'}
+                                            </span>
+                                            <span className="text-slate-300 mx-1">·</span>
+                                            <span>{prof.user_id ? 'Registado' : 'Pendente'}</span>
+                                            {prof.especialidade ? (
+                                                <>
+                                                    <span className="text-slate-300 mx-1">·</span>
+                                                    <span>{prof.especialidade}</span>
+                                                </>
+                                            ) : null}
+                                        </>
+                                    }
+                                    onOpen={() => handleEdit(prof)}
+                                    openLabel={`Editar ${prof.nome_completo}`}
+                                    actions={
+                                        <>
+                                            {!prof.user_id && (
+                                                <NativeIconButton
+                                                    onClick={() => handleCopyInvite(prof)}
+                                                    label="Copiar link de convite"
+                                                    variant="primary"
+                                                >
+                                                    <Icons.Link className="w-4 h-4" />
+                                                </NativeIconButton>
+                                            )}
+                                            <NativeIconButton
+                                                onClick={() => handleDeleteClick(prof.id)}
+                                                label="Excluir"
+                                                variant="danger"
+                                            >
+                                                <Icons.Trash className="w-4 h-4" />
+                                            </NativeIconButton>
+                                        </>
+                                    }
+                                />
+                            </div>
+                        ))}
+                    </div>
+                    <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full text-sm text-left">
+                            <thead className="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-100">
+                                <tr>
+                                    <th className="px-4 py-3 font-semibold">Nome</th>
+                                    <th className="px-4 py-3 font-semibold">Contacto</th>
+                                    <th className="px-4 py-3 font-semibold">Estado</th>
+                                    <th className="px-4 py-3 font-semibold">Especialidade</th>
+                                    <th className="px-4 py-3 font-semibold text-right">Acções</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {filteredProfessores.map((prof) => (
+                                    <tr key={prof.id} className="hover:bg-slate-50/70">
+                                        <td className="px-4 py-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleEdit(prof)}
+                                                className="flex items-center gap-3 min-w-0 text-left touch-feedback rounded-xl"
+                                            >
+                                                <NativeAvatar tone="slate">
+                                                    {prof.nome_completo.charAt(0).toUpperCase()}
+                                                </NativeAvatar>
+                                                <span className="font-semibold text-slate-900 truncate">{prof.nome_completo}</span>
+                                            </button>
+                                        </td>
+                                        <td className="px-4 py-3 text-slate-600">
+                                            <div className="truncate max-w-[16rem]">{prof.email || '—'}</div>
+                                            {prof.telefone ? (
+                                                <div className="text-xs text-slate-400 mt-0.5">{prof.telefone}</div>
+                                            ) : null}
+                                        </td>
+                                        <td className="px-4 py-3">
+                                            <div className="flex flex-wrap gap-1">
+                                                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${prof.ativo ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                                                    {prof.ativo ? 'Ativo' : 'Inativo'}
+                                                </span>
+                                                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${prof.user_id ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'}`}>
+                                                    {prof.user_id ? 'Registado' : 'Pendente'}
+                                                </span>
+                                            </div>
+                                        </td>
+                                        <td className="px-4 py-3 text-slate-600 truncate max-w-[12rem]">
+                                            {prof.especialidade || '—'}
+                                        </td>
+                                        <td className="px-4 py-3">
+                                            <div className="flex items-center justify-end">
+                                                {!prof.user_id && (
+                                                    <NativeIconButton
+                                                        onClick={() => handleCopyInvite(prof)}
+                                                        label="Copiar link de convite"
+                                                        variant="primary"
+                                                    >
+                                                        <Icons.Link className="w-4 h-4" />
+                                                    </NativeIconButton>
+                                                )}
+                                                <NativeIconButton
+                                                    onClick={() => handleEdit(prof)}
+                                                    label="Editar"
+                                                >
+                                                    <Icons.Edit className="w-4 h-4" />
+                                                </NativeIconButton>
+                                                <NativeIconButton
+                                                    onClick={() => handleDeleteClick(prof.id)}
+                                                    label="Excluir"
+                                                    variant="danger"
+                                                >
+                                                    <Icons.Trash className="w-4 h-4" />
+                                                </NativeIconButton>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             ) : (
                 <div className={nativeEntityGridClass}>
                     {filteredProfessores.map((prof) => (
