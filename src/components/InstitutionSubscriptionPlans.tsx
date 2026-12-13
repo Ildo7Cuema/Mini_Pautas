@@ -269,7 +269,7 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
                             key={key}
                             type="button"
                             onClick={() => setTipo(key)}
-                            className={`px-3 py-2 rounded-xl text-sm font-medium transition-all ${
+                            className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all whitespace-normal text-left ${
                                 tipo === key
                                     ? 'bg-emerald-600 text-white shadow'
                                     : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
@@ -325,24 +325,24 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
                         Seleccione uma instituição para configurar os planos.
                     </p>
                 ) : loadingPlans ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         {[1, 2, 3].map(i => (
                             <div key={i} className="h-36 rounded-2xl bg-neutral-100 animate-pulse" />
                         ))}
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         {ensurePlanCards().map(plan => (
                             <div
                                 key={plan.plano}
-                                className="relative rounded-2xl border-2 border-neutral-100 p-4 hover:border-emerald-200 transition-all"
+                                className="relative rounded-2xl border-2 border-neutral-100 p-4 hover:border-emerald-200 transition-all min-w-0"
                             >
-                                <div className="flex items-start justify-between gap-2 mb-2">
-                                    <h3 className="font-bold text-neutral-800">
+                                <div className="flex items-start justify-between gap-2 mb-2 min-w-0">
+                                    <h3 className="font-bold text-neutral-800 break-words leading-snug min-w-0">
                                         {PLANO_ASSINATURA_LABELS[plan.plano]}
                                     </h3>
                                     <span
-                                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full shrink-0 ${
                                             plan.origem === 'instituicao'
                                                 ? 'bg-violet-100 text-violet-700'
                                                 : 'bg-slate-100 text-slate-600'
@@ -351,7 +351,7 @@ export const InstitutionSubscriptionPlans: React.FC<InstitutionSubscriptionPlans
                                         {plan.origem === 'instituicao' ? 'Personalizado' : 'Global'}
                                     </span>
                                 </div>
-                                <p className="text-xl font-extrabold text-emerald-600 truncate">
+                                <p className="text-[clamp(1rem,4.4vw,1.25rem)] md:text-xl font-extrabold text-emerald-600 leading-tight break-all">
                                     {formatCurrency(plan.valor)}
                                 </p>
                                 {plan.desconto_percentual > 0 && (

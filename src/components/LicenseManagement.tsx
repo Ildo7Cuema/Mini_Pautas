@@ -291,22 +291,20 @@ export const LicenseManagement: React.FC = () => {
     const formatCurrency = (value: number | null | undefined) => {
         const n = Number(value)
         if (!Number.isFinite(n) || n <= 0) return '—'
-        return new Intl.NumberFormat('pt-AO', {
-            style: 'currency',
-            currency: 'AOA',
-            minimumFractionDigits: 0,
-            maximumFractionDigits: 0
-        }).format(n)
+        const grouped = Math.round(n)
+            .toString()
+            .replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+        return `${grouped} Kz`
     }
 
     const formatCurrencyShort = (value: number | null | undefined) => {
         const n = Number(value)
         if (!Number.isFinite(n) || n <= 0) return '—'
         if (n >= 1000000) {
-            return `${(n / 1000000).toFixed(1)}M Kz`
+            return `${(n / 1000000).toFixed(n >= 10000000 ? 0 : 1).replace('.', ',')} M Kz`
         }
         if (n >= 1000) {
-            return `${(n / 1000).toFixed(0)}K Kz`
+            return `${Math.round(n / 1000)} mil Kz`
         }
         return `${n} Kz`
     }
@@ -336,7 +334,7 @@ export const LicenseManagement: React.FC = () => {
 
     if (loading) {
         return (
-            <div className="min-h-screen bg-neutral-50 pb-24 md:pb-8">
+            <div className="min-h-screen bg-neutral-50 pb-24 md:pb-8 -mx-4 md:mx-0">
                 {/* Header Skeleton */}
                 <div className="bg-gradient-to-r from-emerald-600 via-teal-700 to-cyan-800 text-white px-4 py-6 md:px-8">
                     <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -362,7 +360,7 @@ export const LicenseManagement: React.FC = () => {
     }
 
     return (
-        <div className="min-h-screen bg-neutral-50 pb-24 md:pb-8">
+        <div className="min-h-screen bg-neutral-50 pb-24 md:pb-8 -mx-4 md:mx-0">
             {/* Header with Gradient */}
             <div className="bg-gradient-to-r from-emerald-600 via-teal-700 to-cyan-800 text-white px-4 py-6 md:px-8 relative overflow-hidden">
                 <div className="absolute inset-0 opacity-10">
@@ -371,10 +369,10 @@ export const LicenseManagement: React.FC = () => {
                 </div>
 
                 <div className="relative flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                    <div className="animate-fade-in">
-                        <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3">
-                            <span className="text-3xl">📋</span>
-                            <span className="truncate">Gestão de Licenças</span>
+                    <div className="animate-fade-in min-w-0">
+                        <h1 className="text-xl sm:text-2xl md:text-3xl font-bold flex items-center gap-2 sm:gap-3 min-w-0">
+                            <span className="text-2xl sm:text-3xl shrink-0">📋</span>
+                            <span className="break-words leading-tight">Gestão de Licenças</span>
                         </h1>
                         <p className="text-emerald-100 mt-1 text-sm md:text-base">
                             Gerir licenças e subscrições
@@ -403,16 +401,16 @@ export const LicenseManagement: React.FC = () => {
 
                 {/* Pending Approvals Section */}
                 {pendingApprovals.length > 0 && (
-                    <div className="bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-300 rounded-2xl p-5 animate-slide-up">
-                        <div className="flex items-center justify-between mb-4">
-                            <div className="flex items-center gap-3">
-                                <div className="w-12 h-12 bg-amber-100 rounded-xl flex items-center justify-center">
-                                    <span className="text-2xl">⏳</span>
-                                </div>
-                                <div>
-                                    <h3 className="font-bold text-amber-900">Aprovações Pendentes</h3>
-                                    <p className="text-sm text-amber-700">{pendingApprovals.length} solicitação(ões) aguardando aprovação</p>
-                                </div>
+                    <div className="bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-300 rounded-2xl p-4 sm:p-5 animate-slide-up min-w-0">
+                        <div className="flex items-start gap-3 mb-4 min-w-0">
+                            <div className="w-11 h-11 sm:w-12 sm:h-12 bg-amber-100 rounded-xl flex items-center justify-center shrink-0">
+                                <span className="text-2xl">⏳</span>
+                            </div>
+                            <div className="min-w-0">
+                                <h3 className="font-bold text-amber-900 break-words">Aprovações Pendentes</h3>
+                                <p className="text-sm text-amber-700 break-words">
+                                    {pendingApprovals.length} solicitação(ões) aguardando aprovação
+                                </p>
                             </div>
                         </div>
                         <div className="space-y-3">
@@ -422,15 +420,15 @@ export const LicenseManagement: React.FC = () => {
                                 const instTipo = trans.tipo_instituicao
                                 return (
                                     <div key={trans.id} className="bg-white rounded-xl p-4 border border-amber-200">
-                                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                                            <div className="flex-1">
-                                                <p className="font-bold text-neutral-800">{instNome}</p>
+                                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 min-w-0">
+                                            <div className="flex-1 min-w-0">
+                                                <p className="font-bold text-neutral-800 break-words">{instNome}</p>
                                                 {instTipo && instTipo !== 'ESCOLA' && (
                                                     <p className="text-xs text-primary-600 font-semibold capitalize">
                                                         {instTipo === 'DIRECAO_MUNICIPAL' ? 'Direção Municipal' : 'Direção Provincial'}
                                                     </p>
                                                 )}
-                                                <p className="text-sm text-neutral-500 font-mono">{escola?.codigo_escola || trans.metadata?.codigo}</p>
+                                                <p className="text-sm text-neutral-500 font-mono break-all">{escola?.codigo_escola || trans.metadata?.codigo}</p>
                                                 <div className="mt-2 flex flex-wrap gap-2 text-xs">
                                                     <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded-full font-medium capitalize">
                                                         {trans.metadata?.plano || 'N/A'}
@@ -438,12 +436,12 @@ export const LicenseManagement: React.FC = () => {
                                                     <span className="px-2 py-1 bg-neutral-100 text-neutral-700 rounded-full font-mono">
                                                         {trans.metadata?.reference || 'N/A'}
                                                     </span>
-                                                    <span className="px-2 py-1 bg-green-100 text-green-700 rounded-full font-semibold">
+                                                    <span className="px-2 py-1 bg-green-100 text-green-700 rounded-full font-semibold break-all">
                                                         {formatCurrency(trans.valor)}
                                                     </span>
                                                 </div>
                                             </div>
-                                            <div className="flex gap-2">
+                                            <div className="flex flex-wrap gap-2">
                                                 <button
                                                     onClick={() => {
                                                         setApprovingTransaction(trans)
@@ -479,7 +477,7 @@ export const LicenseManagement: React.FC = () => {
                         <StatCard icon="✅" title="Activas" value={stats.licencas_ativas} color="green" />
                         <StatCard icon="⏰" title="Expiradas" value={stats.licencas_expiradas} color="yellow" />
                         <StatCard icon="🚫" title="Suspensas" value={stats.licencas_suspensas} color="red" />
-                        <div className="col-span-2 md:col-span-1">
+                        <div className="col-span-2 md:col-span-1 min-w-0">
                             <StatCard icon="💰" title="Receita" value={formatCurrencyShort(stats.receita_ano)} color="purple" isText />
                         </div>
                     </div>
@@ -500,21 +498,28 @@ export const LicenseManagement: React.FC = () => {
                                 key={seg}
                                 type="button"
                                 onClick={() => setPriceSegmento(seg)}
-                                className={`px-3 py-2 rounded-xl text-sm font-medium transition-all touch-feedback ${
+                                className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all touch-feedback max-w-full whitespace-normal text-left ${
                                     priceSegmento === seg
                                         ? 'bg-emerald-600 text-white shadow-sm'
                                         : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
                                 }`}
                             >
-                                {SEGMENTO_PRECIFICACAO_LABELS[seg]}
+                                {seg === 'SUPERIOR_FP' ? (
+                                    <>
+                                        <span className="sm:hidden">Superior / FP</span>
+                                        <span className="hidden sm:inline">{SEGMENTO_PRECIFICACAO_LABELS[seg]}</span>
+                                    </>
+                                ) : (
+                                    SEGMENTO_PRECIFICACAO_LABELS[seg]
+                                )}
                             </button>
                         ))}
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         {pricesForSegmento.map((price, index) => (
                             <div
                                 key={price.id}
-                                className="relative bg-white rounded-2xl p-4 border-2 border-neutral-100 hover:border-emerald-200 hover:shadow-lg transition-all"
+                                className="relative bg-white rounded-2xl p-4 border-2 border-neutral-100 hover:border-emerald-200 hover:shadow-lg transition-all min-w-0"
                                 style={{ animationDelay: `${index * 50}ms` }}
                             >
                                 <button
@@ -529,13 +534,15 @@ export const LicenseManagement: React.FC = () => {
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                                     </svg>
                                 </button>
-                                <p className="text-[11px] font-medium text-emerald-700 mb-1">
+                                <p className="text-[11px] font-medium text-emerald-700 mb-1 break-words pr-8">
                                     {SEGMENTO_PRECIFICACAO_LABELS[normalizeSegmentoPrecificacao(price.segmento)]}
                                 </p>
-                                <h3 className="text-base font-bold text-neutral-800">
+                                <h3 className="text-base font-bold text-neutral-800 pr-8 break-words">
                                     {PLANO_ASSINATURA_LABELS[price.plano] || price.plano}
                                 </h3>
-                                <p className="text-xl md:text-2xl font-extrabold text-emerald-600 mt-1 truncate">{formatCurrency(price.valor)}</p>
+                                <p className="text-[clamp(1rem,4.4vw,1.5rem)] md:text-2xl font-extrabold text-emerald-600 mt-1 leading-tight break-all">
+                                    {formatCurrency(price.valor)}
+                                </p>
                                 {price.desconto_percentual > 0 && (
                                     <span className="inline-block mt-2 px-2 py-0.5 bg-green-100 text-green-700 text-xs font-bold rounded-full">
                                         -{price.desconto_percentual}%
@@ -613,12 +620,12 @@ export const LicenseManagement: React.FC = () => {
                             return (
                                 <div
                                     key={license.id}
-                                    className="bg-white rounded-2xl p-4 shadow-sm border border-neutral-100 animate-slide-up"
+                                    className="bg-white rounded-2xl p-4 shadow-sm border border-neutral-100 animate-slide-up min-w-0"
                                     style={{ animationDelay: `${index * 30}ms` }}
                                 >
-                                    <div className="flex justify-between items-start gap-2 mb-3">
+                                    <div className="flex justify-between items-start gap-2 mb-3 min-w-0">
                                         <div className="flex-1 min-w-0">
-                                            <p className="font-bold text-neutral-800 truncate">{displayNome}</p>
+                                            <p className="font-bold text-neutral-800 break-words leading-snug">{displayNome}</p>
                                             {license.tipo_instituicao && license.tipo_instituicao !== 'ESCOLA' && (
                                                 <p className="text-[10px] text-primary-600 font-semibold">
                                                     {license.tipo_instituicao === 'DIRECAO_MUNICIPAL' ? 'Dir. Municipal' : 'Dir. Provincial'}
@@ -628,19 +635,25 @@ export const LicenseManagement: React.FC = () => {
                                         </div>
                                         <EstadoBadge estado={estadoEfectivo} />
                                     </div>
-                                    <div className="grid grid-cols-2 gap-2 text-sm mb-3">
-                                        <div className="bg-neutral-50 rounded-lg p-2">
-                                            <p className="text-neutral-500 text-xs">Plano</p>
-                                            <p className="font-semibold capitalize text-sm">{license.plano}</p>
+                                    <div className="space-y-2 text-sm mb-3">
+                                        <div className="flex items-start justify-between gap-3 bg-neutral-50 rounded-lg p-2 min-w-0">
+                                            <p className="text-neutral-500 text-xs shrink-0">Plano</p>
+                                            <p className="font-semibold capitalize text-sm break-words leading-snug text-right">{license.plano}</p>
                                         </div>
-                                        <div className="bg-neutral-50 rounded-lg p-2">
-                                            <p className="text-neutral-500 text-xs">Valor</p>
-                                            <p className="font-semibold text-sm truncate">{formatLicenseValorShort(license.valor)}</p>
+                                        <div className="flex items-start justify-between gap-3 bg-neutral-50 rounded-lg p-2 min-w-0">
+                                            <p className="text-neutral-500 text-xs shrink-0">Valor</p>
+                                            <p className="font-semibold text-sm leading-snug text-right [overflow-wrap:anywhere]">
+                                                {formatLicenseValor(license.valor)}
+                                            </p>
                                         </div>
-                                    </div>
-                                    <div className="bg-neutral-50 rounded-lg p-2 mb-3">
-                                        <p className="text-neutral-500 text-xs">Validade</p>
-                                        <p className="font-medium text-sm">{formatDate(license.data_inicio)} → {formatDate(license.data_fim)}</p>
+                                        <div className="flex items-start justify-between gap-3 bg-neutral-50 rounded-lg p-2 min-w-0">
+                                            <p className="text-neutral-500 text-xs shrink-0">Validade</p>
+                                            <p className="font-medium text-xs sm:text-sm leading-snug text-right [overflow-wrap:anywhere]">
+                                                {formatDate(license.data_inicio)}
+                                                <span className="text-neutral-400"> → </span>
+                                                {formatDate(license.data_fim)}
+                                            </p>
+                                        </div>
                                     </div>
                                     <div className="flex gap-2 pt-3 border-t border-neutral-100">
                                         {estadoEfectivo === 'ativa' ? (
@@ -890,9 +903,11 @@ export const LicenseManagement: React.FC = () => {
                             <div className="w-12 h-12 bg-red-100 rounded-xl flex items-center justify-center">
                                 <span className="text-2xl">🚫</span>
                             </div>
-                            <div>
+                            <div className="min-w-0">
                                 <h2 className="text-xl font-bold text-neutral-800">Suspender Licença</h2>
-                                <p className="text-sm text-neutral-500 truncate max-w-[200px]">{(suspendingLicense as any).escolas?.nome}</p>
+                                <p className="text-sm text-neutral-500 break-words">
+                                    {(suspendingLicense as any).escolas?.nome || suspendingLicense.instituicao_nome}
+                                </p>
                             </div>
                         </div>
 
@@ -1093,20 +1108,20 @@ export const LicenseManagement: React.FC = () => {
 // Helper Components
 const StatCard: React.FC<{ icon: string; title: string; value: number | string; color: string; isText?: boolean }> = ({ icon, title, value, color }) => {
     const colorMap: Record<string, string> = {
-        primary: 'from-blue-500 to-blue-600',
-        green: 'from-emerald-500 to-emerald-600',
-        yellow: 'from-amber-500 to-amber-600',
-        red: 'from-red-500 to-red-600',
-        purple: 'from-purple-500 to-purple-600'
+        primary: 'text-blue-600',
+        green: 'text-emerald-600',
+        yellow: 'text-amber-600',
+        red: 'text-red-600',
+        purple: 'text-purple-600'
     }
 
     return (
-        <div className="bg-white rounded-2xl p-3 md:p-4 shadow-sm border border-neutral-100 hover:shadow-md transition-shadow">
-            <div className="flex items-center gap-1.5 mb-1">
-                <span className="text-base md:text-lg">{icon}</span>
-                <span className="text-xs text-neutral-500 font-medium truncate">{title}</span>
+        <div className="bg-white rounded-2xl p-3 md:p-4 shadow-sm border border-neutral-100 hover:shadow-md transition-shadow min-w-0 h-full overflow-visible">
+            <div className="flex items-center gap-1.5 mb-1 min-w-0">
+                <span className="text-base md:text-lg shrink-0">{icon}</span>
+                <span className="text-xs text-neutral-500 font-medium leading-tight break-words">{title}</span>
             </div>
-            <p className={`text-lg md:text-xl font-bold bg-gradient-to-r ${colorMap[color]} bg-clip-text text-transparent truncate`}>
+            <p className={`text-[clamp(0.95rem,4vw,1.25rem)] md:text-xl font-bold ${colorMap[color]} leading-tight [overflow-wrap:anywhere]`}>
                 {value}
             </p>
         </div>
@@ -1138,9 +1153,9 @@ const EstadoBadge: React.FC<{ estado: string }> = ({ estado }) => {
     const { bg, text, icon } = config[estado] || config.cancelada
 
     return (
-        <span className={`inline-flex items-center gap-1 px-2 py-0.5 ${bg} ${text} text-xs font-semibold rounded-full whitespace-nowrap`}>
-            <span>{icon}</span>
-            <span className="hidden sm:inline">{estado.charAt(0).toUpperCase() + estado.slice(1)}</span>
+        <span className={`inline-flex items-center gap-1 px-2 py-0.5 ${bg} ${text} text-[11px] sm:text-xs font-semibold rounded-full shrink-0`}>
+            <span className="shrink-0">{icon}</span>
+            <span className="capitalize">{estado}</span>
         </span>
     )
 }
