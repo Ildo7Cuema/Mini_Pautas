@@ -389,43 +389,48 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                 }
             }
 
-            // Sempre regista em turma_professores — senão docentes sem disciplina
-            // (quando todas já têm professor) não ficam ligados à turma.
+            // Regista em turma_professores só disciplinas deste docente.
+            // Nunca usar disciplina de outro professor como "âncora" — isso
+            // fazia o Lançamento de Notas mostrar disciplinas alheias.
             const { data: discRows } = await supabase
                 .from('disciplinas')
                 .select('id, professor_id')
                 .eq('turma_id', turmaId)
 
-            const anchorDiscId =
-                (discRows || []).find((d) => d.professor_id && newIds.includes(d.professor_id))?.id ||
-                (discRows || [])[0]?.id ||
-                null
-
-            if (anchorDiscId) {
-                for (const professorId of newIds) {
+            let linkedAny = false
+            for (const professorId of newIds) {
+                const ownDiscs = (discRows || []).filter((d) => d.professor_id === professorId)
+                for (const disc of ownDiscs) {
                     const { data: existingLink } = await supabase
                         .from('turma_professores')
                         .select('id')
                         .eq('turma_id', turmaId)
                         .eq('professor_id', professorId)
+                        .eq('disciplina_id', disc.id)
                         .limit(1)
                         .maybeSingle()
-                    if (existingLink) continue
-
-                    const preferredDisc =
-                        (discRows || []).find((d) => d.professor_id === professorId)?.id ||
-                        anchorDiscId
+                    if (existingLink) {
+                        linkedAny = true
+                        continue
+                    }
 
                     const { error: linkErr } = await supabase.from('turma_professores').insert({
                         turma_id: turmaId,
                         professor_id: professorId,
-                        disciplina_id: preferredDisc,
+                        disciplina_id: disc.id,
                     })
                     if (linkErr && !String(linkErr.message).includes('duplicate')) throw linkErr
+                    linkedAny = true
                 }
-            } else if ((disciplinas || []).length === 0) {
+            }
+
+            if (!linkedAny && (disciplinas || []).length === 0) {
                 console.warn(
                     '[ClassDetails] Turma sem disciplinas — vínculo só via turmas.professor_id',
+                )
+            } else if (!linkedAny) {
+                console.warn(
+                    '[ClassDetails] Docente(s) sem disciplinas próprias nesta turma — sem vínculo turma_professores',
                 )
             }
 

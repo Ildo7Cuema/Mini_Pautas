@@ -269,22 +269,6 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
         const localTurmas = await listEntities<Turma>(escolaId, 'turmas')
 
         if (isProfessor && professorProfile) {
-            const localTp = await listEntities<{
-                turma_id: string
-                professor_id: string
-                disciplina_id?: string
-            }>(escolaId, 'turma_professores')
-            const allowed = new Set(
-                localTp
-                    .filter((tp) => tp.professor_id === professorProfile.id)
-                    .map((tp) => tp.turma_id),
-            )
-
-            if (allowed.size > 0) {
-                return localTurmas.filter((t) => allowed.has(t.id))
-            }
-
-            // Legacy mirror: turmas via disciplinas.professor_id
             const localDisc = await listEntities<{ turma_id?: string; professor_id?: string }>(
                 escolaId,
                 'disciplinas',
@@ -325,9 +309,10 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
             if (isProfessor && professorProfile) {
                 console.log('📊 GradesPage: Loading turmas for professor:', professorProfile.id)
 
-                // Try NEW MODEL first: Get turmas via turma_professores
-                const { data: turmaProfsData, error: turmaProfsError } = await supabase
-                    .from('turma_professores')
+                // Só turmas onde o professor tem disciplina(s) atribuídas —
+                // evita turmas vindas de vínculos turma_professores incorrectos.
+                const { data, error } = await supabase
+                    .from('disciplinas')
                     .select(`
                         turma_id,
                         turmas!inner (
@@ -340,72 +325,23 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                     `)
                     .eq('professor_id', professorProfile.id)
 
-                console.log('📊 GradesPage: Turma_professores query result:', {
-                    count: turmaProfsData?.length || 0,
-                    error: turmaProfsError
+                if (error) throw error
+
+                const turmasMap = new Map<string, Turma>()
+                data?.forEach((disc) => {
+                    const turma = entityFromJoin(disc.turmas as Turma | Turma[])
+                    if (turma && !turmasMap.has(turma.id)) {
+                        turmasMap.set(turma.id, {
+                            id: turma.id,
+                            nome: turma.nome,
+                            codigo_turma: turma.codigo_turma,
+                            trimestre: turma.trimestre,
+                            nivel_ensino: turma.nivel_ensino,
+                        })
+                    }
                 })
 
-                let turmasData: Turma[] = []
-
-                if (!turmaProfsError && turmaProfsData && turmaProfsData.length > 0) {
-                    // NEW MODEL: Extract unique turmas from turma_professores
-                    console.log('✅ GradesPage: Using NEW model (turma_professores)')
-                    const turmasMap = new Map<string, Turma>()
-                    turmaProfsData.forEach((tp) => {
-                        const turma = entityFromJoin(tp.turmas as Turma | Turma[])
-                        if (turma && !turmasMap.has(turma.id)) {
-                            turmasMap.set(turma.id, {
-                                id: turma.id,
-                                nome: turma.nome,
-                                codigo_turma: turma.codigo_turma,
-                                trimestre: turma.trimestre,
-                                nivel_ensino: turma.nivel_ensino,
-                            })
-                        }
-                    })
-                    turmasData = Array.from(turmasMap.values())
-                } else {
-                    // OLD MODEL fallback: Get turmas via disciplinas
-                    console.log('⚠️ GradesPage: Falling back to OLD model (disciplinas.professor_id)')
-
-                    const { data, error } = await supabase
-                        .from('disciplinas')
-                        .select(`
-                            turma_id,
-                            turmas!inner (
-                                id,
-                                nome,
-                                codigo_turma,
-                                trimestre,
-                                nivel_ensino
-                            )
-                        `)
-                        .eq('professor_id', professorProfile.id)
-
-                    if (error) throw error
-
-                    // Extract unique turmas
-                    const turmasMap = new Map<string, Turma>()
-                    data?.forEach((disc) => {
-                        const turma = entityFromJoin(disc.turmas as Turma | Turma[])
-                        if (turma && !turmasMap.has(turma.id)) {
-                            turmasMap.set(turma.id, {
-                                id: turma.id,
-                                nome: turma.nome,
-                                codigo_turma: turma.codigo_turma,
-                                trimestre: turma.trimestre,
-                                nivel_ensino: turma.nivel_ensino,
-                            })
-                        }
-                    })
-
-                    turmasData = Array.from(turmasMap.values())
-
-                    console.log('📊 GradesPage: Old model query result:', {
-                        count: turmasData.length
-                    })
-                }
-
+                const turmasData = Array.from(turmasMap.values())
                 setTurmas(turmasData)
                 console.log('✅ GradesPage: Loaded', turmasData.length, 'turmas')
             } else {
@@ -463,26 +399,8 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
         const inTurma = local.filter((d) => d.turma_id === turmaId)
 
         if (isProfessor && professorProfile) {
-            const localTp = await listEntities<{
-                turma_id: string
-                professor_id: string
-                disciplina_id?: string
-            }>(escolaId, 'turma_professores')
-            const allowedDisc = new Set(
-                localTp
-                    .filter(
-                        (tp) =>
-                            tp.professor_id === professorProfile.id &&
-                            tp.turma_id === turmaId &&
-                            tp.disciplina_id,
-                    )
-                    .map((tp) => String(tp.disciplina_id)),
-            )
-
-            if (allowedDisc.size > 0) {
-                return inTurma.filter((d) => allowedDisc.has(d.id))
-            }
-
+            // Só disciplinas deste professor — nunca disciplinas de outros docentes
+            // (turma_professores pode ter vínculos "âncora" incorrectos).
             return inTurma.filter((d) => d.professor_id === professorProfile.id)
         }
 
@@ -518,7 +436,8 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
             if (isProfessor && professorProfile) {
                 console.log('📊 GradesPage: Loading disciplinas for professor:', professorProfile.id, 'turma:', selectedTurma)
 
-                // Try NEW MODEL first: Get disciplinas via turma_professores
+                // Fonte de verdade: disciplinas.professor_id (o professor só vê as suas).
+                // turma_professores sozinho pode incluir vínculos incorrectos a disciplinas de outros.
                 const { data: turmaProfsData, error: turmaProfsError } = await supabase
                     .from('turma_professores')
                     .select(`
@@ -549,14 +468,16 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                 let disciplinasData: Disciplina[] = []
 
                 if (!turmaProfsError && turmaProfsData && turmaProfsData.length > 0) {
-                    // NEW MODEL: Extract disciplinas from turma_professores
-                    console.log('✅ GradesPage: Using NEW model (turma_professores)')
                     disciplinasData = turmaProfsData
                         .map((tp) => entityFromJoin(tp.disciplinas as Disciplina | Disciplina[]))
-                        .filter((d): d is Disciplina => d != null)
-                } else {
-                    // OLD MODEL fallback: Query disciplinas directly
-                    console.log('⚠️ GradesPage: Falling back to OLD model (disciplinas.professor_id)')
+                        .filter(
+                            (d): d is Disciplina =>
+                                d != null && d.professor_id === professorProfile.id,
+                        )
+                }
+
+                if (disciplinasData.length === 0) {
+                    console.log('⚠️ GradesPage: Using disciplinas.professor_id for professor scope')
 
                     const { data, error } = await supabase
                         .from('disciplinas')
@@ -580,10 +501,6 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
 
                     if (error) throw error
                     disciplinasData = (data || []) as Disciplina[]
-
-                    console.log('📊 GradesPage: Old model disciplinas query result:', {
-                        count: disciplinasData.length
-                    })
                 }
 
                 setDisciplinas(disciplinasData)
@@ -1487,7 +1404,11 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                                 >
                                     <option value="">Selecionar</option>
                                     {disciplinas.map((disciplina) => {
-                                        const professorName = (disciplina as any).professores?.nome_completo
+                                        // Escola vê o docente; professor já só vê as suas — sem sufixo
+                                        const professorName = !isProfessor
+                                            ? (disciplina as { professores?: { nome_completo?: string } }).professores
+                                                  ?.nome_completo
+                                            : undefined
                                         return (
                                             <option key={disciplina.id} value={disciplina.id}>
                                                 {disciplina.nome}{professorName ? ` (Prof. ${professorName})` : ''}

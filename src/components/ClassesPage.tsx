@@ -300,33 +300,38 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
             disc.professor_id = nextId
         }
 
-        // Manter turma_professores alinhado com a selecção (vínculo real da turma)
+        // Manter turma_professores alinhado: só disciplina(s) de cada docente
         const { data: existingLinks, error: linksErr } = await supabase
             .from('turma_professores')
             .select('id, professor_id, disciplina_id')
             .eq('turma_id', turmaId)
         if (linksErr) throw linksErr
 
-        const linkedProfessors = new Set((existingLinks || []).map((l) => l.professor_id))
-        const anchorDiscId = (disciplinas || [])[0]?.id || null
+        const existingKey = new Set(
+            (existingLinks || []).map((l) => `${l.professor_id}:${l.disciplina_id}`),
+        )
+        const discOwner = new Map((disciplinas || []).map((d) => [d.id, d.professor_id as string | null]))
 
-        if (anchorDiscId) {
-            for (const professorId of professorIds) {
-                if (linkedProfessors.has(professorId)) continue
-                const preferredDisc =
-                    (disciplinas || []).find((d) => d.professor_id === professorId)?.id ||
-                    anchorDiscId
+        for (const professorId of professorIds) {
+            const ownDiscs = (disciplinas || []).filter((d) => d.professor_id === professorId)
+            for (const disc of ownDiscs) {
+                const key = `${professorId}:${disc.id}`
+                if (existingKey.has(key)) continue
                 const { error: linkErr } = await supabase.from('turma_professores').insert({
                     turma_id: turmaId,
                     professor_id: professorId,
-                    disciplina_id: preferredDisc,
+                    disciplina_id: disc.id,
                 })
                 if (linkErr && !String(linkErr.message).includes('duplicate')) throw linkErr
             }
         }
 
-        // Remover vínculos de docentes desmarcados
-        const toRemove = (existingLinks || []).filter((l) => !selected.has(l.professor_id))
+        // Remover: docentes desmarcados OU vínculos a disciplinas que não são dele
+        const toRemove = (existingLinks || []).filter((l) => {
+            if (!selected.has(l.professor_id)) return true
+            const owner = discOwner.get(l.disciplina_id)
+            return owner != null && owner !== l.professor_id
+        })
         if (toRemove.length > 0) {
             const { error: delErr } = await supabase
                 .from('turma_professores')
