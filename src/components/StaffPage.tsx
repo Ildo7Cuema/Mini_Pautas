@@ -25,7 +25,11 @@ import {
 import { translateError } from '../utils/translations'
 import { ConfirmModal } from './ui/ConfirmModal'
 import { FormModal } from './ui/FormModal'
-import { PersonnelListTools, type PersonnelSheetColumn } from './ui/PersonnelListTools'
+import {
+    PersonnelListTools,
+    type PersonnelExportFormat,
+    type PersonnelSheetColumn,
+} from './ui/PersonnelListTools'
 import { useAuth } from '../contexts/AuthContext'
 import { FuncionarioEscola } from '../types'
 import { TempoServicoReformaInfo } from './TempoServicoReformaInfo'
@@ -54,6 +58,7 @@ import {
     sheetGenero,
     sheetText,
 } from '../utils/personnelSheetPdf'
+import { exportPersonnelSheetExcel } from '../utils/personnelSheetExcel'
 
 interface StaffPageProps {
     onNavigate?: (page: string) => void
@@ -959,30 +964,43 @@ export const StaffPage: React.FC<StaffPageProps> = ({ onNavigate: _onNavigate, s
             ? searchFilteredStaff.filter((item) => matchesStaffQuery(item, listFilter.trim().toLowerCase()))
             : searchFilteredStaff
 
-    const handlePrintStaffList = async (columnIds: string[]) => {
+    const handlePrintStaffList = async (columnIds: string[], format: PersonnelExportFormat) => {
         const cols = STAFF_SHEET_COLUMNS.filter((column) => columnIds.includes(column.id))
         const nomeIndex = Math.max(0, cols.findIndex((column) => column.id === 'nome'))
         const bits = [`${filteredStaff.length} funcionários`]
         if (listFilter.trim()) bits.push(`Filtro: ${listFilter.trim()}`)
         if (searchQuery.trim()) bits.push(`Pesquisa: ${searchQuery.trim()}`)
         const date = new Date().toISOString().slice(0, 10)
-        await exportPersonnelSheetPdf({
-            title: 'LISTA DE FUNCIONÁRIOS',
-            filename: `lista-funcionarios_${date}.pdf`,
-            columns: cols.map((column) => column.label),
-            rows: filteredStaff.map((item) => cols.map((column) => column.get(item))),
-            headerConfig,
-            escola: escolaProfile
-                ? {
-                      nome: escolaProfile.nome,
-                      provincia: escolaProfile.provincia,
-                      municipio: escolaProfile.municipio,
-                  }
-                : undefined,
-            subtitle: bits.join('  ·  '),
-            repeatDataColumn: nomeIndex,
-        })
-        setSuccess('Lista exportada em PDF.')
+        const columns = cols.map((column) => column.label)
+        const rows = filteredStaff.map((item) => cols.map((column) => column.get(item)))
+
+        if (format === 'excel') {
+            exportPersonnelSheetExcel({
+                sheetName: 'Lista Funcionários',
+                filename: `lista-funcionarios_${date}.xlsx`,
+                columns,
+                rows,
+            })
+            setSuccess('Lista exportada em Excel.')
+        } else {
+            await exportPersonnelSheetPdf({
+                title: 'LISTA DE FUNCIONÁRIOS',
+                filename: `lista-funcionarios_${date}.pdf`,
+                columns,
+                rows,
+                headerConfig,
+                escola: escolaProfile
+                    ? {
+                          nome: escolaProfile.nome,
+                          provincia: escolaProfile.provincia,
+                          municipio: escolaProfile.municipio,
+                      }
+                    : undefined,
+                subtitle: bits.join('  ·  '),
+                repeatDataColumn: nomeIndex,
+            })
+            setSuccess('Lista exportada em PDF.')
+        }
         setTimeout(() => setSuccess(null), 3000)
     }
 

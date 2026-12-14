@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { Icons } from './Icons'
 import { FormModal } from './FormModal'
 
+export type PersonnelExportFormat = 'pdf' | 'excel'
+
 export interface PersonnelSheetColumn {
     id: string
     label: string
@@ -17,7 +19,7 @@ interface PersonnelListToolsProps {
     columns: PersonnelSheetColumn[]
     storageKey: string
     accent?: 'blue' | 'indigo'
-    onExport: (columnIds: string[]) => Promise<void>
+    onExport: (columnIds: string[], format: PersonnelExportFormat) => Promise<void>
 }
 
 function readSelection(storageKey: string, columns: PersonnelSheetColumn[]): string[] {
@@ -49,6 +51,7 @@ export function PersonnelListTools({
     onExport,
 }: PersonnelListToolsProps) {
     const [open, setOpen] = useState(false)
+    const [exportFormat, setExportFormat] = useState<PersonnelExportFormat>('pdf')
     const [selected, setSelected] = useState<string[]>(() => readSelection(storageKey, columns))
     const [busy, setBusy] = useState(false)
     const [localError, setLocalError] = useState<string | null>(null)
@@ -86,6 +89,17 @@ export function PersonnelListTools({
             ? 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-500/25'
             : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/25'
 
+    const excelClass =
+        accent === 'indigo'
+            ? 'bg-emerald-700 hover:bg-emerald-800 shadow-emerald-600/20'
+            : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/25'
+
+    const openPicker = (format: PersonnelExportFormat) => {
+        setExportFormat(format)
+        setLocalError(null)
+        setOpen(true)
+    }
+
     const handleExport = async () => {
         const ordered = columns.filter((column) => selectedSet.has(column.id)).map((column) => column.id)
         if (!ordered.length) {
@@ -93,20 +107,26 @@ export function PersonnelListTools({
             return
         }
         if (resultCount === 0) {
-            setLocalError('Não há registos para imprimir com o filtro actual.')
+            setLocalError('Não há registos para exportar com o filtro actual.')
             return
         }
         setBusy(true)
         setLocalError(null)
         try {
-            await onExport(ordered)
+            await onExport(ordered, exportFormat)
             setOpen(false)
         } catch (err) {
-            setLocalError(err instanceof Error ? err.message : 'Não foi possível gerar o PDF.')
+            const fallback =
+                exportFormat === 'excel'
+                    ? 'Não foi possível gerar o Excel.'
+                    : 'Não foi possível gerar o PDF.'
+            setLocalError(err instanceof Error ? err.message : fallback)
         } finally {
             setBusy(false)
         }
     }
+
+    const isExcel = exportFormat === 'excel'
 
     return (
         <>
@@ -122,18 +142,26 @@ export function PersonnelListTools({
                         className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-300"
                     />
                 </div>
-                <button
-                    type="button"
-                    onClick={() => {
-                        setLocalError(null)
-                        setOpen(true)
-                    }}
-                    disabled={resultCount === 0}
-                    className={`inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl text-white text-sm font-medium shadow-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed touch-feedback shrink-0 ${printClass}`}
-                >
-                    <Icons.Download className="!w-4 !h-4" />
-                    Imprimir PDF
-                </button>
+                <div className="flex flex-col xs:flex-row gap-2 shrink-0">
+                    <button
+                        type="button"
+                        onClick={() => openPicker('pdf')}
+                        disabled={resultCount === 0}
+                        className={`inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl text-white text-sm font-medium shadow-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed touch-feedback ${printClass}`}
+                    >
+                        <Icons.Download className="!w-4 !h-4" />
+                        Imprimir PDF
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => openPicker('excel')}
+                        disabled={resultCount === 0}
+                        className={`inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl text-white text-sm font-medium shadow-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed touch-feedback ${excelClass}`}
+                    >
+                        <Icons.FileSpreadsheet className="!w-4 !h-4" />
+                        Exportar Excel
+                    </button>
+                </div>
             </div>
             <p className="text-xs text-slate-500 -mt-1">
                 {resultCount === 1 ? '1 registo na lista' : `${resultCount} registos na lista`}
@@ -144,9 +172,13 @@ export function PersonnelListTools({
                 onClose={() => {
                     if (!busy) setOpen(false)
                 }}
-                title="Campos a imprimir"
-                subtitle="Escolha a informação que entra na folha. O PDF sai em grelha, com o cabeçalho da instituição."
-                icon={<Icons.Download />}
+                title={isExcel ? 'Campos a exportar' : 'Campos a imprimir'}
+                subtitle={
+                    isExcel
+                        ? 'Escolha a informação que entra na folha Excel. O ficheiro sai em grelha com as colunas seleccionadas.'
+                        : 'Escolha a informação que entra na folha. O PDF sai em grelha, com o cabeçalho da instituição.'
+                }
+                icon={isExcel ? <Icons.FileSpreadsheet /> : <Icons.Download />}
                 accent={accent}
                 size="xl"
                 busy={busy}
@@ -218,9 +250,15 @@ export function PersonnelListTools({
                             type="button"
                             onClick={() => void handleExport()}
                             disabled={busy || selected.length === 0}
-                            className={`h-10 px-4 rounded-xl text-sm font-medium text-white shadow-md disabled:opacity-50 ${printClass}`}
+                            className={`h-10 px-4 rounded-xl text-sm font-medium text-white shadow-md disabled:opacity-50 ${
+                                isExcel ? excelClass : printClass
+                            }`}
                         >
-                            {busy ? 'A gerar…' : `Gerar PDF (${resultCount})`}
+                            {busy
+                                ? 'A gerar…'
+                                : isExcel
+                                  ? `Gerar Excel (${resultCount})`
+                                  : `Gerar PDF (${resultCount})`}
                         </button>
                     </div>
                 </div>

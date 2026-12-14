@@ -25,7 +25,11 @@ import {
 import { translateError } from '../utils/translations'
 import { ConfirmModal } from './ui/ConfirmModal'
 import { FormModal } from './ui/FormModal'
-import { PersonnelListTools, type PersonnelSheetColumn } from './ui/PersonnelListTools'
+import {
+    PersonnelListTools,
+    type PersonnelExportFormat,
+    type PersonnelSheetColumn,
+} from './ui/PersonnelListTools'
 import { useAuth } from '../contexts/AuthContext'
 import { Professor } from '../types'
 import { TempoServicoReformaInfo } from './TempoServicoReformaInfo'
@@ -49,6 +53,7 @@ import {
     sheetGenero,
     sheetText,
 } from '../utils/personnelSheetPdf'
+import { exportPersonnelSheetExcel } from '../utils/personnelSheetExcel'
 
 type TeacherSheetColumn = PersonnelSheetColumn & { get: (prof: Professor) => string }
 
@@ -481,30 +486,44 @@ export const TeachersPage: React.FC<TeachersPageProps> = ({ onNavigate: _onNavig
               )
             : searchFilteredProfessores
 
-    const handlePrintTeacherList = async (columnIds: string[]) => {
+    const handlePrintTeacherList = async (columnIds: string[], format: PersonnelExportFormat) => {
         const cols = TEACHER_SHEET_COLUMNS.filter((column) => columnIds.includes(column.id))
         const nomeIndex = Math.max(0, cols.findIndex((column) => column.id === 'nome'))
         const bits = [`${filteredProfessores.length} ${docentesLabel.toLowerCase()}`]
         if (listFilter.trim()) bits.push(`Filtro: ${listFilter.trim()}`)
         if (searchQuery.trim()) bits.push(`Pesquisa: ${searchQuery.trim()}`)
         const date = new Date().toISOString().slice(0, 10)
-        await exportPersonnelSheetPdf({
-            title: `LISTA DE ${docentesLabel.toUpperCase()}`,
-            filename: `lista-${docentesLabel.toLowerCase().replace(/\s+/g, '-')}_${date}.pdf`,
-            columns: cols.map((column) => column.label),
-            rows: filteredProfessores.map((prof) => cols.map((column) => column.get(prof))),
-            headerConfig,
-            escola: escolaProfile
-                ? {
-                      nome: escolaProfile.nome,
-                      provincia: escolaProfile.provincia,
-                      municipio: escolaProfile.municipio,
-                  }
-                : undefined,
-            subtitle: bits.join('  ·  '),
-            repeatDataColumn: nomeIndex,
-        })
-        setSuccess('Lista exportada em PDF.')
+        const slug = docentesLabel.toLowerCase().replace(/\s+/g, '-')
+        const columns = cols.map((column) => column.label)
+        const rows = filteredProfessores.map((prof) => cols.map((column) => column.get(prof)))
+
+        if (format === 'excel') {
+            exportPersonnelSheetExcel({
+                sheetName: `Lista ${docentesLabel}`,
+                filename: `lista-${slug}_${date}.xlsx`,
+                columns,
+                rows,
+            })
+            setSuccess('Lista exportada em Excel.')
+        } else {
+            await exportPersonnelSheetPdf({
+                title: `LISTA DE ${docentesLabel.toUpperCase()}`,
+                filename: `lista-${slug}_${date}.pdf`,
+                columns,
+                rows,
+                headerConfig,
+                escola: escolaProfile
+                    ? {
+                          nome: escolaProfile.nome,
+                          provincia: escolaProfile.provincia,
+                          municipio: escolaProfile.municipio,
+                      }
+                    : undefined,
+                subtitle: bits.join('  ·  '),
+                repeatDataColumn: nomeIndex,
+            })
+            setSuccess('Lista exportada em PDF.')
+        }
         setTimeout(() => setSuccess(null), 3000)
     }
 
