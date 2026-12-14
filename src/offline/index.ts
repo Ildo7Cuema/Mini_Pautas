@@ -52,7 +52,7 @@ export {
     ensureTurmaNotasMirrored,
     reportsCanOnline,
 } from './reportReads'
-export { fetchAllPaged, fetchAllInChunks } from './supabasePaged'
+export { fetchAllPaged, fetchAllInChunks, fetchInChunks } from './supabasePaged'
 export {
     listEntities,
     putEntities,

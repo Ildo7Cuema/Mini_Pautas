@@ -389,14 +389,19 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                 }
             }
 
-            const { data: anyDisc } = await supabase
+            // Sempre regista em turma_professores — senão docentes sem disciplina
+            // (quando todas já têm professor) não ficam ligados à turma.
+            const { data: discRows } = await supabase
                 .from('disciplinas')
                 .select('id, professor_id')
                 .eq('turma_id', turmaId)
-                .limit(1)
-                .maybeSingle()
 
-            if (anyDisc && !assignUnassignedDisciplinas) {
+            const anchorDiscId =
+                (discRows || []).find((d) => d.professor_id && newIds.includes(d.professor_id))?.id ||
+                (discRows || [])[0]?.id ||
+                null
+
+            if (anchorDiscId) {
                 for (const professorId of newIds) {
                     const { data: existingLink } = await supabase
                         .from('turma_professores')
@@ -407,13 +412,21 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
                         .maybeSingle()
                     if (existingLink) continue
 
+                    const preferredDisc =
+                        (discRows || []).find((d) => d.professor_id === professorId)?.id ||
+                        anchorDiscId
+
                     const { error: linkErr } = await supabase.from('turma_professores').insert({
                         turma_id: turmaId,
                         professor_id: professorId,
-                        disciplina_id: anyDisc.id,
+                        disciplina_id: preferredDisc,
                     })
                     if (linkErr && !String(linkErr.message).includes('duplicate')) throw linkErr
                 }
+            } else if ((disciplinas || []).length === 0) {
+                console.warn(
+                    '[ClassDetails] Turma sem disciplinas — vínculo só via turmas.professor_id',
+                )
             }
 
             setSuccess(

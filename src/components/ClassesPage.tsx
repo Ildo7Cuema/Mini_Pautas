@@ -253,7 +253,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
         })
     }
 
-    /** Sync turmas.professor_id + disciplinas when school edits assigned teachers */
+    /** Sync turmas.professor_id + disciplinas + turma_professores when school edits assigned teachers */
     const syncTurmaProfessores = async (turmaId: string, professorIds: string[]) => {
         if (professorIds.length === 0) {
             throw new Error(`Seleccione pelo menos um ${docenteLabel.toLowerCase()} para a turma.`)
@@ -274,14 +274,16 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
             .eq('turma_id', turmaId)
         if (discErr) throw discErr
 
-        for (const disc of disciplinas || []) {
+        for (let i = 0; i < (disciplinas || []).length; i++) {
+            const disc = (disciplinas || [])[i]
             const current = disc.professor_id as string | null
+            // Com vários docentes: mantém o actual se ainda seleccionado; senão distribui em round-robin
             const nextId =
                 professorIds.length === 1
                     ? primaryId
                     : current && selected.has(current)
                       ? current
-                      : primaryId
+                      : professorIds[i % professorIds.length]
 
             if (current === nextId) continue
 
@@ -290,6 +292,45 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                 .update({ professor_id: nextId })
                 .eq('id', disc.id)
             if (updErr) throw updErr
+            disc.professor_id = nextId
+        }
+
+        // Manter turma_professores alinhado com a selecção (vínculo real da turma)
+        const { data: existingLinks, error: linksErr } = await supabase
+            .from('turma_professores')
+            .select('id, professor_id, disciplina_id')
+            .eq('turma_id', turmaId)
+        if (linksErr) throw linksErr
+
+        const linkedProfessors = new Set((existingLinks || []).map((l) => l.professor_id))
+        const anchorDiscId = (disciplinas || [])[0]?.id || null
+
+        if (anchorDiscId) {
+            for (const professorId of professorIds) {
+                if (linkedProfessors.has(professorId)) continue
+                const preferredDisc =
+                    (disciplinas || []).find((d) => d.professor_id === professorId)?.id ||
+                    anchorDiscId
+                const { error: linkErr } = await supabase.from('turma_professores').insert({
+                    turma_id: turmaId,
+                    professor_id: professorId,
+                    disciplina_id: preferredDisc,
+                })
+                if (linkErr && !String(linkErr.message).includes('duplicate')) throw linkErr
+            }
+        }
+
+        // Remover vínculos de docentes desmarcados
+        const toRemove = (existingLinks || []).filter((l) => !selected.has(l.professor_id))
+        if (toRemove.length > 0) {
+            const { error: delErr } = await supabase
+                .from('turma_professores')
+                .delete()
+                .in(
+                    'id',
+                    toRemove.map((l) => l.id),
+                )
+            if (delErr) throw delErr
         }
     }
 

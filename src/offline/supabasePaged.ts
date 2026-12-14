@@ -58,3 +58,28 @@ export async function fetchAllInChunks<T extends Record<string, unknown>>(
     }
     return { data: all, error: null }
 }
+
+type SimpleResult<T> = PromiseLike<{ data: T[] | null; error: { message?: string } | null }>
+
+/**
+ * Chunk an `.in(column, ids)` query without pagination (for small result sets / aggregates).
+ * Keeps PostgREST URL length under the ~8–16KB limit that otherwise returns HTTP 400.
+ */
+export async function fetchInChunks<T>(
+    ids: string[],
+    buildForIds: (chunk: string[]) => SimpleResult<T>,
+    options?: { chunkSize?: number },
+): Promise<{ data: T[]; error: Error | null }> {
+    const chunkSize = options?.chunkSize ?? 40
+    const all: T[] = []
+    for (let i = 0; i < ids.length; i += chunkSize) {
+        const chunk = ids.slice(i, i + chunkSize)
+        if (!chunk.length) continue
+        const { data, error } = await buildForIds(chunk)
+        if (error) {
+            return { data: all, error: new Error(error.message || 'Falha ao carregar dados') }
+        }
+        all.push(...(data || []))
+    }
+    return { data: all, error: null }
+}

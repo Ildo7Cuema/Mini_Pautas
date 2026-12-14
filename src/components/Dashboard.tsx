@@ -19,7 +19,13 @@ import {
     labelPeriodoLectivo,
     labelUnidadeCurricular,
 } from '../utils/tipoInstituicao'
-import { getConnectivitySnapshot, listEntities, refreshConnectivity } from '../offline'
+import {
+    fetchAllInChunks,
+    fetchInChunks,
+    getConnectivitySnapshot,
+    listEntities,
+    refreshConnectivity,
+} from '../offline'
 
 function isNetworkFetchError(err: unknown): boolean {
     const msg =
@@ -269,13 +275,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, searchQuery = 
                 let alunosCount = 0
                 const turmaIdList = turmasIds?.map((t) => t.id) || []
                 if (turmasIds && turmasIds.length > 0) {
-                    const { count, error: alunosError } = await supabase
-                        .from('alunos')
-                        .select('*', { count: 'exact', head: true })
-                        .in('turma_id', turmaIdList)
-
-                    if (!alunosError) {
-                        alunosCount = count || 0
+                    // Contagem em chunks — IN com demasiadas turmas também rebenta o URL (400)
+                    for (let i = 0; i < turmaIdList.length; i += 40) {
+                        const chunk = turmaIdList.slice(i, i + 40)
+                        const { count, error: alunosError } = await supabase
+                            .from('alunos')
+                            .select('*', { count: 'exact', head: true })
+                            .in('turma_id', chunk)
+                        if (!alunosError) {
+                            alunosCount += count || 0
+                        }
                     }
                 }
 
@@ -302,78 +311,112 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, searchQuery = 
 
                 let mediaGeral = 0
                 let taxaAprovacao = 0
+                // MF/NF IDs scoped to this school's disciplinas (avoids global IN + URL 400)
+                let componenteMfSet = new Set<string>()
 
                 if (turmaIdList.length > 0) {
-                    const { data: alunosData, error: alunosDataError } = await supabase
-                        .from('alunos')
-                        .select('id, turma_id')
-                        .in('turma_id', turmaIdList)
+                    const { data: alunosData, error: alunosDataError } = await fetchInChunks<{
+                        id: string
+                        turma_id: string
+                    }>(turmaIdList, (chunk) =>
+                        supabase.from('alunos').select('id, turma_id').in('turma_id', chunk),
+                    )
 
-                    const { data: turmasNivel } = await supabase
-                        .from('turmas')
-                        .select('id, nivel_ensino, nome')
-                        .in('id', turmaIdList)
+                    const { data: turmasNivel } = await fetchInChunks<{
+                        id: string
+                        nivel_ensino: string | null
+                        nome: string
+                    }>(turmaIdList, (chunk) =>
+                        supabase.from('turmas').select('id, nivel_ensino, nome').in('id', chunk),
+                    )
 
                     const nivelByTurma = new Map(
                         (turmasNivel || []).map((t) => [t.id, t.nivel_ensino || t.nome || null]),
                     )
                     const alunoTurma = new Map((alunosData || []).map((a) => [a.id, a.turma_id]))
 
-                    if (!alunosDataError && alunosData && alunosData.length > 0) {
-                        const alunoIds = alunosData.map((a) => a.id)
+                    const { data: disciplinasEscola } = await fetchInChunks<{ id: string }>(
+                        turmaIdList,
+                        (chunk) => supabase.from('disciplinas').select('id').in('turma_id', chunk),
+                    )
+                    const disciplinaIds = (disciplinasEscola || []).map((d) => d.id).filter(Boolean)
 
-                        const { data: componentesMF, error: componentesMFError } = await supabase
-                            .from('componentes_avaliacao')
-                            .select('id, disciplina_id, codigo_componente')
-                            .in('codigo_componente', ['MF', 'NF', 'MT', 'CF'])
+                    if (disciplinaIds.length > 0) {
+                        const { data: componentesMF } = await fetchInChunks<{ id: string }>(
+                            disciplinaIds,
+                            (chunk) =>
+                                supabase
+                                    .from('componentes_avaliacao')
+                                    .select('id')
+                                    .in('disciplina_id', chunk)
+                                    .in('codigo_componente', ['MF', 'NF', 'MT', 'CF']),
+                        )
+                        componenteMfSet = new Set((componentesMF || []).map((c) => c.id))
+                    }
 
-                        if (!componentesMFError && componentesMF && componentesMF.length > 0) {
-                            const componenteMFIds = componentesMF.map((c) => c.id)
+                    if (
+                        !alunosDataError &&
+                        alunosData &&
+                        alunosData.length > 0 &&
+                        componenteMfSet.size > 0
+                    ) {
+                        // Query by turma_id (chunked + paged) — never dual IN(aluno×componente)
+                        const { data: notasRaw, error: notasError } = await fetchAllInChunks<{
+                            aluno_id: string
+                            componente_id: string
+                            valor: number | null
+                        }>(
+                            turmaIdList,
+                            (chunk) =>
+                                supabase
+                                    .from('notas')
+                                    .select('aluno_id, componente_id, valor')
+                                    .in('turma_id', chunk)
+                                    .order('id'),
+                            { chunkSize: 20, pageSize: 1000 },
+                        )
 
-                            const { data: notasData, error: notasError } = await supabase
-                                .from('notas')
-                                .select('aluno_id, componente_id, valor')
-                                .in('aluno_id', alunoIds)
-                                .in('componente_id', componenteMFIds)
+                        const notasData = (notasRaw || []).filter(
+                            (n) =>
+                                n.componente_id &&
+                                componenteMfSet.has(n.componente_id) &&
+                                n.valor !== null &&
+                                n.valor !== undefined,
+                        )
 
-                            if (!notasError && notasData && notasData.length > 0) {
-                                const notasPorAluno: Record<string, number[]> = {}
+                        if (!notasError && notasData.length > 0) {
+                            const notasPorAluno: Record<string, number[]> = {}
 
-                                notasData.forEach((nota) => {
-                                    if (nota.valor !== null && nota.valor !== undefined) {
-                                        if (!notasPorAluno[nota.aluno_id]) {
-                                            notasPorAluno[nota.aluno_id] = []
-                                        }
-                                        notasPorAluno[nota.aluno_id].push(nota.valor)
-                                    }
-                                })
-
-                                const mediasAlunos: number[] = []
-                                let alunosAprovados = 0
-                                let totalAlunosComNotas = 0
-
-                                Object.entries(notasPorAluno).forEach(([alunoId, notas]) => {
-                                    if (notas.length > 0) {
-                                        const mediaAluno =
-                                            notas.reduce((sum, n) => sum + n, 0) / notas.length
-                                        mediasAlunos.push(mediaAluno)
-                                        totalAlunosComNotas++
-
-                                        const nivel =
-                                            nivelByTurma.get(alunoTurma.get(alunoId) || '') || null
-                                        if (mediaAluno >= getApprovalThreshold(nivel)) {
-                                            alunosAprovados++
-                                        }
-                                    }
-                                })
-
-                                if (mediasAlunos.length > 0) {
-                                    mediaGeral =
-                                        mediasAlunos.reduce((sum, m) => sum + m, 0) /
-                                        mediasAlunos.length
-                                    taxaAprovacao =
-                                        (alunosAprovados / totalAlunosComNotas) * 100
+                            notasData.forEach((nota) => {
+                                if (!notasPorAluno[nota.aluno_id]) {
+                                    notasPorAluno[nota.aluno_id] = []
                                 }
+                                notasPorAluno[nota.aluno_id].push(nota.valor as number)
+                            })
+
+                            const mediasAlunos: number[] = []
+                            let alunosAprovados = 0
+                            let totalAlunosComNotas = 0
+
+                            Object.entries(notasPorAluno).forEach(([alunoId, notas]) => {
+                                if (notas.length > 0) {
+                                    const mediaAluno =
+                                        notas.reduce((sum, n) => sum + n, 0) / notas.length
+                                    mediasAlunos.push(mediaAluno)
+                                    totalAlunosComNotas++
+
+                                    const nivel =
+                                        nivelByTurma.get(alunoTurma.get(alunoId) || '') || null
+                                    if (mediaAluno >= getApprovalThreshold(nivel)) {
+                                        alunosAprovados++
+                                    }
+                                }
+                            })
+
+                            if (mediasAlunos.length > 0) {
+                                mediaGeral =
+                                    mediasAlunos.reduce((sum, m) => sum + m, 0) / mediasAlunos.length
+                                taxaAprovacao = (alunosAprovados / totalAlunosComNotas) * 100
                             }
                         }
                     }
@@ -383,38 +426,23 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, searchQuery = 
                     (turmasData || []).map(async (turma) => {
                         let mediaTurma = 0
 
-                        const { data: alunosTurma } = await supabase
-                            .from('alunos')
-                            .select('id')
+                        const { data: notasTurma } = await supabase
+                            .from('notas')
+                            .select('valor, componente_id')
                             .eq('turma_id', turma.id)
 
-                        if (alunosTurma && alunosTurma.length > 0) {
-                            const alunoIdsTurma = alunosTurma.map((a) => a.id)
-
-                            const { data: componentesMF } = await supabase
-                                .from('componentes_avaliacao')
-                                .select('id')
-                                .in('codigo_componente', ['MF', 'NF', 'MT', 'CF'])
-
-                            if (componentesMF && componentesMF.length > 0) {
-                                const componenteMFIds = componentesMF.map((c) => c.id)
-
-                                const { data: notasTurma } = await supabase
-                                    .from('notas')
-                                    .select('valor')
-                                    .in('aluno_id', alunoIdsTurma)
-                                    .in('componente_id', componenteMFIds)
-
-                                if (notasTurma && notasTurma.length > 0) {
-                                    const notasValidas = notasTurma.filter(
-                                        (n) => n.valor !== null && n.valor !== undefined,
-                                    )
-                                    if (notasValidas.length > 0) {
-                                        mediaTurma =
-                                            notasValidas.reduce((sum, n) => sum + n.valor, 0) /
-                                            notasValidas.length
-                                    }
-                                }
+                        if (notasTurma && notasTurma.length > 0 && componenteMfSet.size > 0) {
+                            const notasValidas = notasTurma.filter(
+                                (n) =>
+                                    n.valor !== null &&
+                                    n.valor !== undefined &&
+                                    n.componente_id &&
+                                    componenteMfSet.has(n.componente_id),
+                            )
+                            if (notasValidas.length > 0) {
+                                mediaTurma =
+                                    notasValidas.reduce((sum, n) => sum + (n.valor as number), 0) /
+                                    notasValidas.length
                             }
                         }
 
