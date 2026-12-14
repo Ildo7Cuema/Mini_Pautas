@@ -6,10 +6,14 @@
  * - Plano curricular do Ensino Primário (INADE) — classes 1ª–6ª
  * - Plano curricular do Iº Ciclo do Ensino Secundário Geral — 7ª–9ª
  * - Estrutura do IIº Ciclo do Ensino Secundário Geral — 10ª–13ª
+ * - Educação de Adultos (Módulos I–V): LBSEE art. 55.º (Lei n.º 17/16 / 32/20);
+ *   Regulamento do Programa Nacional de Alfabetização e Recuperação do Atraso
+ *   Escolar; planos de estudo INACUA/PAC (primário adultos)
  * - Avaliação: MAC / NPT / MT / MF (prática RAA usada no sistema)
  * - Exame combinado (NEE / NEO / MEC): Decreto Executivo n.º 276/20,
  *   Calendário Escolar MED e Decreto Executivo n.º 424/25 —
  *   Língua Portuguesa e línguas estrangeiras no I/II Ciclo (classes de exame)
+ *   — aplica-se apenas às classes regulares 9ª/12ª/13ª (não aos módulos)
  *
  * Os templates gerados são editáveis: a escola pode adicionar, alterar ou apagar.
  */
@@ -20,6 +24,7 @@ import {
     CLASSES_ENSINO_PRIMARIO,
     CLASSES_ENSINO_SECUNDARIO_I,
     CLASSES_ENSINO_SECUNDARIO_II,
+    MODULOS_EDUCACAO_ADULTOS,
     type TipoEscolaCenso,
 } from '../modules/censo_escolar/utils/escolaModalidade'
 
@@ -46,7 +51,7 @@ export interface MedComponenteDef {
 
 export interface MedClasseCurriculum {
     classe: string
-    nivel: 'primario' | 'secundario_i' | 'secundario_ii'
+    nivel: 'primario' | 'secundario_i' | 'secundario_ii' | 'educacao_adultos'
     disciplinas: MedDisciplinaDef[]
 }
 
@@ -157,7 +162,26 @@ export function isLinguaComExameCombinado(codigoDisciplina: string): boolean {
     return MED_LINGUAS_EXAME_COMBINADO.has(String(codigoDisciplina || '').trim().toUpperCase())
 }
 
+/** Extrai o índice romano do módulo (I=1 … V=5) ou null se não for módulo. */
+export function parseModuloAdultosIndex(classe: string): number | null {
+    // Alternância do mais longo para o mais curto (evita IV → I, III → I)
+    const m = String(classe || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .match(/modulo\s*(iv|iii|ii|i|v)\b/i)
+    if (!m) return null
+    const roman = m[1].toUpperCase()
+    const map: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5 }
+    return map[roman] ?? null
+}
+
+export function isModuloEducacaoAdultos(classe: string): boolean {
+    return parseModuloAdultosIndex(classe) != null
+}
+
 export function classeTemExameCombinado(classe: string): boolean {
+    // Exame combinado só nas classes regulares 9ª/12ª/13ª — não nos módulos
+    if (isModuloEducacaoAdultos(classe)) return false
     const num = parseInt(String(classe).match(/(\d+)/)?.[1] || '0', 10)
     return MED_CLASSES_EXAME_COMBINADO.has(num)
 }
@@ -260,7 +284,59 @@ const SECUNDARIO_II: MedDisciplinaDef[] = [
     { nome: 'Educação Física', codigo_disciplina: 'EF', carga_horaria: 2, ordem: 11, is_obrigatoria: false },
 ]
 
+/**
+ * Módulo I — Alfabetização (INACUA/PAC): 4 áreas de conhecimento.
+ * Cargas: tempos lectivos semanais típicos do plano de aceleração.
+ */
+const ADULTOS_MODULO_I: MedDisciplinaDef[] = [
+    { nome: 'Língua Portuguesa', codigo_disciplina: 'LP', carga_horaria: 3, ordem: 1, is_obrigatoria: true },
+    { nome: 'Língua de Angola', codigo_disciplina: 'LA', carga_horaria: 3, ordem: 2, is_obrigatoria: true },
+    { nome: 'Matemática', codigo_disciplina: 'MAT', carga_horaria: 3, ordem: 3, is_obrigatoria: true },
+    { nome: 'Ciências Integradas', codigo_disciplina: 'CI', carga_horaria: 3, ordem: 4, is_obrigatoria: true },
+]
+
+/**
+ * Módulos II e III — Pós-alfabetização (INACUA/PAC).
+ * Mesmas 4 áreas; cargas semanais superiores (aceleração).
+ */
+const ADULTOS_MODULO_II_III: MedDisciplinaDef[] = [
+    { nome: 'Língua Portuguesa', codigo_disciplina: 'LP', carga_horaria: 6, ordem: 1, is_obrigatoria: true },
+    { nome: 'Língua de Angola', codigo_disciplina: 'LA', carga_horaria: 6, ordem: 2, is_obrigatoria: true },
+    { nome: 'Matemática', codigo_disciplina: 'MAT', carga_horaria: 6, ordem: 3, is_obrigatoria: true },
+    { nome: 'Ciências Integradas', codigo_disciplina: 'CI', carga_horaria: 6, ordem: 4, is_obrigatoria: true },
+]
+
+/**
+ * Módulo IV — I Ciclo Secundário (Educação de Adultos).
+ * Plano de Estudo INACUA/PAC: 9 disciplinas (não o I Ciclo regular de 12).
+ */
+const ADULTOS_MODULO_IV: MedDisciplinaDef[] = [
+    { nome: 'Língua Portuguesa', codigo_disciplina: 'LP', carga_horaria: 4, ordem: 1, is_obrigatoria: true },
+    { nome: 'Língua de Angola', codigo_disciplina: 'LA', carga_horaria: 3, ordem: 2, is_obrigatoria: true },
+    { nome: 'Língua Estrangeira', codigo_disciplina: 'ING', carga_horaria: 3, ordem: 3, is_obrigatoria: true },
+    { nome: 'Ciências da Vida', codigo_disciplina: 'CV', carga_horaria: 5, ordem: 4, is_obrigatoria: true },
+    { nome: 'Física', codigo_disciplina: 'FIS', carga_horaria: 3, ordem: 5, is_obrigatoria: true },
+    { nome: 'Matemática', codigo_disciplina: 'MAT', carga_horaria: 4, ordem: 6, is_obrigatoria: true },
+    { nome: 'Ciências Sociais', codigo_disciplina: 'CS', carga_horaria: 4, ordem: 7, is_obrigatoria: true },
+    { nome: 'Desenho', codigo_disciplina: 'DES', carga_horaria: 2, ordem: 8, is_obrigatoria: false },
+    { nome: 'Educação Física', codigo_disciplina: 'EF', carga_horaria: 2, ordem: 9, is_obrigatoria: false },
+]
+
+/**
+ * Módulo V — II Ciclo Secundário (Educação de Adultos).
+ * O Programa de Alfabetização mapeia o Módulo 5 ao II Ciclo; o plano INACUA
+ * publicado detalha sobretudo o I Ciclo de adultos — usa-se o núcleo do II Ciclo
+ * Geral como referência normativa editável pela escola.
+ */
+const ADULTOS_MODULO_V: MedDisciplinaDef[] = SECUNDARIO_II
+
 function disciplinasForClasse(classe: string): MedDisciplinaDef[] {
+    const modulo = parseModuloAdultosIndex(classe)
+    if (modulo === 1) return ADULTOS_MODULO_I
+    if (modulo === 2 || modulo === 3) return ADULTOS_MODULO_II_III
+    if (modulo === 4) return ADULTOS_MODULO_IV
+    if (modulo === 5) return ADULTOS_MODULO_V
+
     const num = parseInt(String(classe).match(/(\d+)/)?.[1] || '0', 10)
     if (num >= 1 && num <= 4) return PRIMARIO_1_4
     if (num >= 5 && num <= 6) return PRIMARIO_5_6
@@ -270,28 +346,36 @@ function disciplinasForClasse(classe: string): MedDisciplinaDef[] {
 }
 
 function nivelForClasse(classe: string): MedClasseCurriculum['nivel'] {
+    if (isModuloEducacaoAdultos(classe)) return 'educacao_adultos'
     const num = parseInt(String(classe).match(/(\d+)/)?.[1] || '0', 10)
     if (num >= 1 && num <= 6) return 'primario'
     if (num >= 7 && num <= 9) return 'secundario_i'
     return 'secundario_ii'
 }
 
-/** Classes oficiais a pré-cadastrar conforme o tipo de estabelecimento. */
+/**
+ * Classes/módulos oficiais a pré-cadastrar conforme o tipo de estabelecimento.
+ * Módulos I–V da Educação de Adultos são sempre incluídos (todas as escolas MED).
+ */
 export function classesForTipoEscola(
     tipo: Exclude<TipoEscolaCenso, 'desconhecido'>
 ): string[] {
-    if (tipo === 'primario') return [...CLASSES_ENSINO_PRIMARIO]
-    if (tipo === 'secundario') {
-        return [...CLASSES_ENSINO_SECUNDARIO_I, ...CLASSES_ENSINO_SECUNDARIO_II]
+    let regular: string[]
+    if (tipo === 'primario') {
+        regular = [...CLASSES_ENSINO_PRIMARIO]
+    } else if (tipo === 'secundario') {
+        regular = [...CLASSES_ENSINO_SECUNDARIO_I, ...CLASSES_ENSINO_SECUNDARIO_II]
+    } else {
+        regular = [
+            ...CLASSES_ENSINO_PRIMARIO,
+            ...CLASSES_ENSINO_SECUNDARIO_I,
+            ...CLASSES_ENSINO_SECUNDARIO_II,
+        ]
     }
-    return [
-        ...CLASSES_ENSINO_PRIMARIO,
-        ...CLASSES_ENSINO_SECUNDARIO_I,
-        ...CLASSES_ENSINO_SECUNDARIO_II,
-    ]
+    return [...regular, ...MODULOS_EDUCACAO_ADULTOS]
 }
 
-/** Currículo completo (disciplinas por classe) para um tipo de escola. */
+/** Currículo completo (disciplinas por classe/módulo) para um tipo de escola. */
 export function getMedCurriculumForTipo(
     tipo: Exclude<TipoEscolaCenso, 'desconhecido'>
 ): MedClasseCurriculum[] {
@@ -304,3 +388,6 @@ export function getMedCurriculumForTipo(
 
 export const MED_CURRICULUM_SOURCE_LABEL =
     'Currículo oficial MED/INADE — editável pela escola'
+
+export const MED_ADULTOS_CURRICULUM_SOURCE_LABEL =
+    'Currículo Educação de Adultos (LBSEE / INACUA) — editável pela escola'

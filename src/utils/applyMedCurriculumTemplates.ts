@@ -16,7 +16,10 @@ import {
     getAllMedComponenteDefs,
     getMedComponentesForDisciplina,
     getMedCurriculumForTipo,
+    isModuloEducacaoAdultos,
+    MED_ADULTOS_CURRICULUM_SOURCE_LABEL,
     MED_CURRICULUM_SOURCE_LABEL,
+    parseModuloAdultosIndex,
     type MedComponenteDef,
 } from './medCurriculumCatalog'
 import type { TipoEscolaCenso } from '../modules/censo_escolar/utils/escolaModalidade'
@@ -38,9 +41,21 @@ function scaleForClasse(
     if (isPrivateInstitution(natureza)) {
         return { escala_minima: 0, escala_maxima: 20 }
     }
+    const modulo = parseModuloAdultosIndex(classe)
+    if (modulo != null) {
+        // Módulos I–III ≡ primário; IV–V ≡ secundário
+        if (modulo >= 1 && modulo <= 3) return { escala_minima: 1, escala_maxima: 10 }
+        return { escala_minima: 0, escala_maxima: 20 }
+    }
     const num = parseInt(String(classe).match(/(\d+)/)?.[1] || '0', 10)
     if (num >= 1 && num <= 6) return { escala_minima: 1, escala_maxima: 10 }
     return { escala_minima: 0, escala_maxima: 20 }
+}
+
+function sourceLabelForClasse(classe: string): string {
+    return isModuloEducacaoAdultos(classe)
+        ? MED_ADULTOS_CURRICULUM_SOURCE_LABEL
+        : MED_CURRICULUM_SOURCE_LABEL
 }
 
 function buildComponenteRows(
@@ -377,7 +392,7 @@ export async function applyMedCurriculumTemplates(opts: {
                 carga_horaria: disc.carga_horaria,
                 ordem: disc.ordem,
                 is_obrigatoria: disc.is_obrigatoria,
-                descricao: MED_CURRICULUM_SOURCE_LABEL,
+                descricao: sourceLabelForClasse(bloco.classe),
             })
         }
     }
@@ -427,9 +442,9 @@ export async function applyMedCurriculumTemplates(opts: {
 
     const message =
         parts.length > 0
-            ? `Currículo MED aplicado: ${parts.join(' e ')} pré-cadastrados (inclui NEE/NEO/MEC nas línguas das classes de exame, quando aplicável). Pode editar, apagar ou adicionar livremente.`
+            ? `Currículo oficial aplicado: ${parts.join(' e ')} pré-cadastrados (classes MED/INADE e módulos de Educação de Adultos INACUA/LBSEE; inclui NEE/NEO/MEC nas línguas das classes de exame, quando aplicável). Pode editar, apagar ou adicionar livremente.`
             : skippedDisciplinas > 0
-              ? 'Todas as disciplinas e componentes normativos aplicáveis já estavam cadastrados. Nenhuma alteração foi feita.'
+              ? 'Todas as disciplinas e componentes normativos aplicáveis (classes e módulos) já estavam cadastrados. Nenhuma alteração foi feita.'
               : 'Nenhuma disciplina normativa aplicável para este tipo de escola.'
 
     return {

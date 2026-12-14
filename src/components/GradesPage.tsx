@@ -266,19 +266,30 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
     }, [hasChanges, errors])
 
     const loadTurmasFromLocal = async (escolaId: string): Promise<Turma[]> => {
-        const localTurmas = await listEntities<Turma>(escolaId, 'turmas')
+        type TurmaLocal = Turma & { professor_id?: string | null }
+        const localTurmas = await listEntities<TurmaLocal>(escolaId, 'turmas')
 
         if (isProfessor && professorProfile) {
-            const localDisc = await listEntities<{ turma_id?: string; professor_id?: string }>(
-                escolaId,
-                'disciplinas',
-            )
-            const fromDisc = new Set(
-                localDisc
-                    .filter((d) => d.professor_id === professorProfile.id && d.turma_id)
-                    .map((d) => String(d.turma_id)),
-            )
-            return localTurmas.filter((t) => fromDisc.has(t.id))
+            const professorId = professorProfile.id
+            const [localDisc, localLinks] = await Promise.all([
+                listEntities<{ turma_id?: string; professor_id?: string }>(escolaId, 'disciplinas'),
+                listEntities<{ turma_id?: string; professor_id?: string }>(escolaId, 'turma_professores'),
+            ])
+            // União: disciplina atribuída, responsável da turma, ou vínculo turma_professores
+            // (alinhado com o modal Adicionar Docentes).
+            const accessible = new Set<string>()
+            for (const d of localDisc) {
+                if (d.professor_id === professorId && d.turma_id) accessible.add(String(d.turma_id))
+            }
+            for (const t of localTurmas) {
+                if (t.professor_id === professorId) accessible.add(t.id)
+            }
+            for (const link of localLinks) {
+                if (link.professor_id === professorId && link.turma_id) {
+                    accessible.add(String(link.turma_id))
+                }
+            }
+            return localTurmas.filter((t) => accessible.has(t.id))
         }
 
         return localTurmas
@@ -309,28 +320,39 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
             if (isProfessor && professorProfile) {
                 console.log('📊 GradesPage: Loading turmas for professor:', professorProfile.id)
 
-                // Só turmas onde o professor tem disciplina(s) atribuídas —
-                // evita turmas vindas de vínculos turma_professores incorrectos.
-                const { data, error } = await supabase
-                    .from('disciplinas')
-                    .select(`
-                        turma_id,
-                        turmas!inner (
-                            id,
-                            nome,
-                            codigo_turma,
-                            trimestre,
-                            nivel_ensino
-                        )
-                    `)
-                    .eq('professor_id', professorProfile.id)
+                // União das fontes usadas no modal Adicionar Docentes:
+                // 1) disciplinas.professor_id  2) turmas.professor_id (responsável)
+                // 3) turma_professores — só para listar a turma (disciplinas continuam filtradas).
+                const turmaSelect =
+                    'id, nome, codigo_turma, trimestre, nivel_ensino' as const
+                const professorId = professorProfile.id
 
-                if (error) throw error
+                const [
+                    { data: discRows, error: discErr },
+                    { data: asResponsavel, error: respErr },
+                    { data: linkRows, error: linkErr },
+                ] = await Promise.all([
+                    supabase
+                        .from('disciplinas')
+                        .select(`turma_id, turmas!inner (${turmaSelect})`)
+                        .eq('professor_id', professorId),
+                    supabase
+                        .from('turmas')
+                        .select(turmaSelect)
+                        .eq('professor_id', professorId),
+                    supabase
+                        .from('turma_professores')
+                        .select(`turma_id, turmas!inner (${turmaSelect})`)
+                        .eq('professor_id', professorId),
+                ])
+
+                if (discErr) throw discErr
+                if (respErr) throw respErr
+                if (linkErr) console.warn('GradesPage: turma_professores turmas:', linkErr.message)
 
                 const turmasMap = new Map<string, Turma>()
-                data?.forEach((disc) => {
-                    const turma = entityFromJoin(disc.turmas as Turma | Turma[])
-                    if (turma && !turmasMap.has(turma.id)) {
+                const addTurma = (turma: Turma | null) => {
+                    if (turma?.id && !turmasMap.has(turma.id)) {
                         turmasMap.set(turma.id, {
                             id: turma.id,
                             nome: turma.nome,
@@ -339,9 +361,19 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                             nivel_ensino: turma.nivel_ensino,
                         })
                     }
+                }
+
+                discRows?.forEach((disc) => {
+                    addTurma(entityFromJoin(disc.turmas as Turma | Turma[]))
+                })
+                asResponsavel?.forEach((turma) => addTurma(turma as Turma))
+                linkRows?.forEach((link) => {
+                    addTurma(entityFromJoin(link.turmas as Turma | Turma[]))
                 })
 
-                const turmasData = Array.from(turmasMap.values())
+                const turmasData = Array.from(turmasMap.values()).sort((a, b) =>
+                    (a.nome || '').localeCompare(b.nome || '', 'pt'),
+                )
                 setTurmas(turmasData)
                 console.log('✅ GradesPage: Loaded', turmasData.length, 'turmas')
             } else {
@@ -1456,7 +1488,9 @@ export const GradesPage: React.FC<GradesPageProps> = ({ searchQuery: topbarSearc
                     {selectedTurma && disciplinas.length === 0 && (
                         <div className="mt-2 p-2 md:p-3 bg-amber-50 border border-amber-200 rounded-xl">
                             <p className="text-xs md:text-sm font-medium text-amber-800">
-                                Nenhuma {ucLabel.toLowerCase()} cadastrada nesta turma.
+                                {isProfessor
+                                    ? `Nenhuma ${ucLabel.toLowerCase()} atribuída a si nesta turma. Peça à escola para o associar às disciplinas em Gestão de Disciplinas.`
+                                    : `Nenhuma ${ucLabel.toLowerCase()} cadastrada nesta turma.`}
                             </p>
                         </div>
                     )}

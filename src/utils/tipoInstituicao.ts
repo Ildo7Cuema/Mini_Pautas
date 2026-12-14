@@ -187,6 +187,7 @@ export function niveisEnsinoOptions(
     return [
         { value: 'Ensino Primário', label: 'Ensino Primário' },
         { value: 'Ensino Secundário', label: 'Ensino Secundário' },
+        { value: 'Educação de Adultos', label: 'Educação de Adultos' },
     ]
 }
 

@@ -425,13 +425,30 @@ export const ClassDetailsPage: React.FC<ClassDetailsPageProps> = ({ turmaId, onN
             }
 
             if (!linkedAny && (disciplinas || []).length === 0) {
+                // Responsável sem disciplinas: aparece na turma, mas precisa de UCs para lançar notas
                 console.warn(
                     '[ClassDetails] Turma sem disciplinas — vínculo só via turmas.professor_id',
                 )
-            } else if (!linkedAny) {
+                setSuccess(
+                    newIds.length === 1
+                        ? `${docenteLabel} definido como responsável. Crie e atribua disciplinas para o Lançamento de Notas.`
+                        : `${docentesLabel} associados. Crie e atribua disciplinas para o Lançamento de Notas.`,
+                )
+                setShowAddDocentesModal(false)
+                await loadTurmaDetails()
+                return
+            }
+
+            if (!linkedAny) {
+                // Nenhuma disciplina ficou com estes docentes — sem vínculo útil para notas
                 console.warn(
                     '[ClassDetails] Docente(s) sem disciplinas próprias nesta turma — sem vínculo turma_professores',
                 )
+                setError(
+                    `Não foi possível vincular para lançamento de notas: todas as disciplinas desta turma já têm ${docenteLabel.toLowerCase()}. ` +
+                        `Atribua pelo menos uma disciplina a este ${docenteLabel.toLowerCase()} em Gestão de Disciplinas.`,
+                )
+                return
             }
 
             setSuccess(

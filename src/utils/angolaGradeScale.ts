@@ -45,9 +45,38 @@ export function isPrivateInstitution(natureza?: EscolaNatureza | null): boolean 
     return natureza === 'privada'
 }
 
+/**
+ * Índice romano do módulo de Educação de Adultos (I=1 … V=5), ou null.
+ * Módulos I–III ≡ primário; IV–V ≡ secundário (Programa de Alfabetização / LBSEE).
+ */
+function parseModuloAdultosIndexFromNivel(nivelEnsino: string): number | null {
+    const n = nivelEnsino
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+    // Alternância do mais longo para o mais curto (evita IV → I, III → I)
+    const m = n.match(/modulo\s*(iv|iii|ii|i|v)\b/)
+    if (!m) return null
+    const roman = m[1].toUpperCase()
+    const map: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5 }
+    return map[roman] ?? null
+}
+
 export function resolveEducationSubsystem(nivelEnsino?: string | null): EducationSubsystem {
     if (!nivelEnsino) return 'desconhecido'
     const n = nivelEnsino.toLowerCase()
+
+    const modulo = parseModuloAdultosIndexFromNivel(nivelEnsino)
+    if (modulo != null) {
+        if (modulo >= 1 && modulo <= 3) return 'primario'
+        return 'secundario'
+    }
+
+    if (n.includes('educa') && n.includes('adulto')) {
+        // Nível genérico «Educação de Adultos» sem módulo: fallback secundário seguro
+        return 'secundario'
+    }
+
     if (n.includes('primár') || n.includes('primar')) return 'primario'
     if (n.includes('secund')) return 'secundario'
     // Classes 1ª–6ª sem texto de nível explícito
@@ -55,7 +84,7 @@ export function resolveEducationSubsystem(nivelEnsino?: string | null): Educatio
     if (classeMatch) {
         const num = parseInt(classeMatch[1], 10)
         if (num >= 1 && num <= 6) return 'primario'
-        if (num >= 7 && num <= 12) return 'secundario'
+        if (num >= 7 && num <= 13) return 'secundario'
     }
     return 'desconhecido'
 }

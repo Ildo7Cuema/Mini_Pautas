@@ -114,6 +114,19 @@ export const CLASSES_ENSINO_SECUNDARIO_II = [
     '13ª Classe',
 ] as const
 
+/**
+ * Educação de Adultos — Programa de Alfabetização e Aceleração Escolar
+ * (LBSEE art. 55.º; Regulamento do Programa Nacional de Alfabetização).
+ * Sempre disponível nos Templates MED, paralelo às classes 1.ª–13.ª.
+ */
+export const MODULOS_EDUCACAO_ADULTOS = [
+    'Módulo I — Alfabetização',
+    'Módulo II — Pós-alfabetização',
+    'Módulo III — Pós-alfabetização',
+    'Módulo IV — I Ciclo Secundário',
+    'Módulo V — II Ciclo Secundário',
+] as const
+
 export const TIPO_ESCOLA_OPTIONS: Array<{ value: Exclude<TipoEscolaCenso, 'desconhecido'>; label: string }> = [
     { value: 'primario', label: 'Ensino Primário' },
     { value: 'secundario', label: 'Ensino Secundário' },
@@ -123,9 +136,10 @@ export const TIPO_ESCOLA_OPTIONS: Array<{ value: Exclude<TipoEscolaCenso, 'desco
 /**
  * Quais grupos de classes mostrar nos Templates, conforme o tipo da escola.
  * `desconhecido` → todos (até a escola declarar o tipo).
+ * Educação de Adultos (Módulos I–V) é sempre anexada (todas as escolas MED).
  */
 export function templateClassGroupsForTipo(tipo: TipoEscolaCenso): Array<{
-    id: 'primario' | 'secundario_i' | 'secundario_ii'
+    id: 'primario' | 'secundario_i' | 'secundario_ii' | 'educacao_adultos'
     title: string
     classes: readonly string[]
 }> {
@@ -144,11 +158,16 @@ export function templateClassGroupsForTipo(tipo: TipoEscolaCenso): Array<{
         title: 'Ensino Secundário - II Ciclo',
         classes: CLASSES_ENSINO_SECUNDARIO_II,
     }
+    const adultos = {
+        id: 'educacao_adultos' as const,
+        title: 'Educação de Adultos',
+        classes: MODULOS_EDUCACAO_ADULTOS,
+    }
 
-    if (tipo === 'primario') return [primario]
-    if (tipo === 'secundario') return [secI, secII]
-    // complexo ou desconhecido: todos os grupos
-    return [primario, secI, secII]
+    if (tipo === 'primario') return [primario, adultos]
+    if (tipo === 'secundario') return [secI, secII, adultos]
+    // complexo ou desconhecido: todos os grupos + adultos
+    return [primario, secI, secII, adultos]
 }
 
 export function parseTipoEscolaFromConfig(

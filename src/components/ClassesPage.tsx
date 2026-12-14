@@ -40,6 +40,8 @@ import {
     niveisEnsinoOptions,
     placeholderNomeTurma,
 } from '../utils/tipoInstituicao'
+import { MODULOS_EDUCACAO_ADULTOS } from '../modules/censo_escolar/utils/escolaModalidade'
+import { parseModuloAdultosIndex } from '../utils/medCurriculumCatalog'
 import { listEntities, mutateEntity, readThroughList } from '../offline'
 import type { ReadSource } from '../offline/readThrough'
 import { OfflineDataNotice, useOfflineWriteGuard } from './offline/OfflineDataNotice'
@@ -107,13 +109,15 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
     const [viewMode, setViewMode] = useEntityViewMode('edugest-view-classes')
     const [listFilter, setListFilter] = useState('')
 
-    // Classes list based on nivel_ensino
+    // Classes / módulos based on nivel_ensino (ensino regular + Educação de Adultos)
     const getClassesForNivel = (nivel: string): string[] => {
         switch (nivel) {
             case 'Ensino Primário':
                 return ['1ª Classe', '2ª Classe', '3ª Classe', '4ª Classe', '5ª Classe', '6ª Classe']
             case 'Ensino Secundário':
                 return ['7ª Classe', '8ª Classe', '9ª Classe', '10ª Classe', '11ª Classe', '12ª Classe', '13ª Classe']
+            case 'Educação de Adultos':
+                return [...MODULOS_EDUCACAO_ADULTOS]
             default:
                 return []
         }
@@ -125,6 +129,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
      * - Ensino Primário 1ª-4ª: monodocência pura (1 teacher for all subjects)
      * - Ensino Primário 5ª-6ª: monodocência coadjuvada (1 main teacher, possible assistants)
      * - Ensino Secundário 7ª-12ª: pluridocência (specialist teacher per subject)
+     * - Educação de Adultos: Módulos I–III monodocência; IV–V pluridocência
      */
     const getDocenciaRegime = (nivel: string, classe: string): 'monodocencia' | 'monodocencia_coadjuvada' | 'pluridocencia' | null => {
         if (nivel === 'Ensino Primário') {
@@ -133,6 +138,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
             if (classeNum >= 5 && classeNum <= 6) return 'monodocencia_coadjuvada'
         }
         if (nivel === 'Ensino Secundário') return 'pluridocencia'
+        if (nivel === 'Educação de Adultos') {
+            const modulo = parseModuloAdultosIndex(classe)
+            if (modulo != null && modulo <= 3) return 'monodocencia'
+            if (modulo != null && modulo >= 4) return 'pluridocencia'
+        }
         return null
     }
 
@@ -1392,11 +1402,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                         </div>
                                     </div>
 
-                                    {/* Class Selection — MED only (classes oficiais + templates INADE) */}
+                                    {/* Class / Module Selection — MED only (classes oficiais + módulos adultos + templates) */}
                                     {!editMode && isEscola && !isHigherEd && (
                                         <div>
                                             <label className="form-label block text-sm font-medium text-slate-700 mb-1.5">
-                                                Classe
+                                                {formData.nivel_ensino === 'Educação de Adultos' ? 'Módulo' : 'Classe'}
                                                 <span className="text-slate-400 font-normal ml-1">(opcional)</span>
                                             </label>
                                             <div className="relative">
@@ -1405,7 +1415,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                                     onChange={(e) => setFormData({ ...formData, classe: e.target.value })}
                                                     className="w-full appearance-none bg-white border border-slate-300 text-slate-900 text-sm rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 block p-3 pr-10 shadow-sm transition-all hover:border-slate-400"
                                                 >
-                                                    <option value="">Seleccionar classe...</option>
+                                                    <option value="">
+                                                        {formData.nivel_ensino === 'Educação de Adultos'
+                                                            ? 'Seleccionar módulo...'
+                                                            : 'Seleccionar classe...'}
+                                                    </option>
                                                     {getClassesForNivel(formData.nivel_ensino).map(classe => (
                                                         <option key={classe} value={classe}>{classe}</option>
                                                     ))}

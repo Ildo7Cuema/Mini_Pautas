@@ -38,6 +38,7 @@ import {
     type TipoEscolaCenso,
 } from '../modules/censo_escolar/utils/escolaModalidade'
 import { applyMedCurriculumTemplates } from '../utils/applyMedCurriculumTemplates'
+import { isModuloEducacaoAdultos } from '../utils/medCurriculumCatalog'
 
 interface TemplatesManagementProps {
     onClose?: () => void
@@ -1030,7 +1031,7 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
                     </div>
                     <div className="min-w-0">
                         <h2 className="text-xl md:text-2xl font-bold text-slate-900 truncate">Templates de Disciplinas</h2>
-                        <p className="text-sm text-slate-500 leading-snug">Configure disciplinas padrão por classe</p>
+                        <p className="text-sm text-slate-500 leading-snug">Configure disciplinas padrão por classe ou módulo</p>
                     </div>
                 </div>
                 <div className="flex items-center gap-2 w-full md:w-auto">
@@ -1155,7 +1156,7 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
                     <CardHeader>
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                             <h3 className="text-base md:text-lg font-semibold text-slate-900 truncate">
-                                Templates para {selectedClasse}
+                                Disciplinas — {selectedClasse}
                             </h3>
                             <Button
                                 size="sm"
@@ -1181,8 +1182,26 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
                                     </svg>
                                 </div>
-                                <h4 className="text-base md:text-lg font-semibold text-slate-700 mb-2">Nenhum template definido</h4>
-                                <p className="text-sm text-slate-500 mb-4">Comece por adicionar as disciplinas padrão para a {selectedClasse}</p>
+                                <h4 className="text-base md:text-lg font-semibold text-slate-700 mb-2">
+                                    Nenhuma disciplina adicionada
+                                </h4>
+                                <p className="text-sm text-slate-500 mb-4 max-w-md mx-auto">
+                                    {isModuloEducacaoAdultos(selectedClasse)
+                                        ? `Ainda não há disciplinas neste módulo. Adicione manualmente ou use «Completar disciplinas oficiais» para carregar o currículo INACUA/LBSEE do ${selectedClasse}.`
+                                        : `Ainda não há disciplinas nesta classe. Adicione manualmente ou use «Completar disciplinas oficiais» para carregar o currículo MED da ${selectedClasse}.`}
+                                </p>
+                                {tipoEscola !== 'desconhecido' && (
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
+                                        loading={loadingMedCurriculum}
+                                        onClick={handleLoadMedCurriculum}
+                                        className="!w-auto !min-h-[40px] h-10 px-4 text-sm"
+                                    >
+                                        Completar disciplinas oficiais
+                                    </Button>
+                                )}
                             </div>
                         ) : (
                             <div className="space-y-2.5 md:space-y-4">
@@ -1349,85 +1368,81 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
             )}
 
             {/* Add/Edit Template Modal */}
-            {(showAddModal || showEditModal) && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
-                        <div className="p-6 border-b border-slate-200">
-                            <h3 className="text-xl font-bold text-slate-900">
-                                {showAddModal ? 'Adicionar Template' : 'Editar Template'}
-                            </h3>
-                        </div>
-                        <form onSubmit={showAddModal ? handleAddTemplate : handleEditTemplate}>
-                            <div className="p-6 space-y-4">
-                                <Input
-                                    label="Nome da Disciplina"
-                                    value={formData.nome}
-                                    onChange={(e) => handleNomeChange(e.target.value)}
-                                    placeholder="Ex: Matemática"
-                                    required
-                                />
-                                <Input
-                                    label="Código"
-                                    value={formData.codigo_disciplina}
-                                    onChange={(e) => setFormData({ ...formData, codigo_disciplina: e.target.value })}
-                                    placeholder="Ex: MAT001"
-                                    required
-                                />
-                                <div className="grid grid-cols-2 gap-4">
-                                    <Input
-                                        label="Carga Horária (h)"
-                                        type="number"
-                                        value={formData.carga_horaria}
-                                        onChange={(e) => setFormData({ ...formData, carga_horaria: e.target.value })}
-                                        placeholder="Ex: 120"
-                                    />
-                                    <Input
-                                        label="Ordem"
-                                        type="number"
-                                        value={formData.ordem}
-                                        onChange={(e) => setFormData({ ...formData, ordem: e.target.value })}
-                                        min="1"
-                                    />
-                                </div>
-                                <Input
-                                    label="Descrição"
-                                    value={formData.descricao}
-                                    onChange={(e) => setFormData({ ...formData, descricao: e.target.value })}
-                                    placeholder="Descrição opcional"
-                                />
-                                <label className="flex items-center gap-3 p-3 bg-amber-50 border border-amber-200 rounded-xl cursor-pointer">
-                                    <input
-                                        type="checkbox"
-                                        checked={formData.is_obrigatoria}
-                                        onChange={(e) => setFormData({ ...formData, is_obrigatoria: e.target.checked })}
-                                        className="w-5 h-5 rounded border-amber-300 text-amber-600 focus:ring-amber-500"
-                                    />
-                                    <div>
-                                        <span className="font-medium text-amber-800">Disciplina Obrigatória</span>
-                                        <p className="text-sm text-amber-600">Usada nas regras de transição (ex: LP e Matemática)</p>
-                                    </div>
-                                </label>
-
-                                {showEditModal && selectedTemplate && (selectedTemplate.turmas_count || 0) > 0 && (
-                                    <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl">
-                                        <p className="text-sm text-blue-700">
-                                            <strong>Nota:</strong> Esta alteração será sincronizada automaticamente em {selectedTemplate.turmas_count} turma(s).
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
-                            <div className="p-6 border-t border-slate-200 flex gap-3 justify-end">
-                                <Button type="button" variant="secondary" onClick={closeModals}>
-                                    Cancelar
-                                </Button>
-                                <Button type="submit">
-                                    {showAddModal ? 'Criar Template' : 'Guardar Alterações'}
-                                </Button>
-                            </div>
-                        </form>
+            <FormModal
+                isOpen={showAddModal || showEditModal}
+                onClose={closeModals}
+                title={showAddModal ? 'Adicionar disciplina' : 'Editar disciplina'}
+                subtitle={selectedClasse || undefined}
+                icon={<Icons.BookOpen />}
+                accent="violet"
+                size="sm"
+            >
+                <form onSubmit={showAddModal ? handleAddTemplate : handleEditTemplate} className="px-5 py-3.5 space-y-3">
+                    <Input
+                        label="Nome"
+                        value={formData.nome}
+                        onChange={(e) => handleNomeChange(e.target.value)}
+                        placeholder="Ex: Matemática"
+                        required
+                    />
+                    <div className="grid grid-cols-3 gap-2.5">
+                        <Input
+                            label="Código"
+                            value={formData.codigo_disciplina}
+                            onChange={(e) => setFormData({ ...formData, codigo_disciplina: e.target.value })}
+                            placeholder="MAT"
+                            required
+                        />
+                        <Input
+                            label="Carga (h)"
+                            type="number"
+                            value={formData.carga_horaria}
+                            onChange={(e) => setFormData({ ...formData, carga_horaria: e.target.value })}
+                            placeholder="120"
+                        />
+                        <Input
+                            label="Ordem"
+                            type="number"
+                            value={formData.ordem}
+                            onChange={(e) => setFormData({ ...formData, ordem: e.target.value })}
+                            min="1"
+                        />
                     </div>
-                </div>
-            )}
+                    <Input
+                        label="Descrição"
+                        value={formData.descricao}
+                        onChange={(e) => setFormData({ ...formData, descricao: e.target.value })}
+                        placeholder="Opcional"
+                    />
+                    <label className="flex items-start gap-2.5 px-2.5 py-2 rounded-lg bg-amber-50/80 border border-amber-100 cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={formData.is_obrigatoria}
+                            onChange={(e) => setFormData({ ...formData, is_obrigatoria: e.target.checked })}
+                            className="mt-0.5 w-4 h-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500"
+                        />
+                        <span className="text-sm text-amber-900 leading-snug">
+                            <span className="font-medium">Obrigatória</span>
+                            <span className="text-amber-700"> — regras de transição</span>
+                        </span>
+                    </label>
+
+                    {showEditModal && selectedTemplate && (selectedTemplate.turmas_count || 0) > 0 && (
+                        <p className="text-xs text-blue-700 bg-blue-50 border border-blue-100 rounded-lg px-2.5 py-2">
+                            Alteração sincronizada em {selectedTemplate.turmas_count} turma(s).
+                        </p>
+                    )}
+
+                    <div className="flex gap-2 justify-end pt-1">
+                        <Button type="button" variant="secondary" size="sm" onClick={closeModals} className="!w-auto !min-h-[40px] h-10 px-3">
+                            Cancelar
+                        </Button>
+                        <Button type="submit" size="sm" className="!w-auto !min-h-[40px] h-10 px-3">
+                            {showAddModal ? 'Criar' : 'Guardar'}
+                        </Button>
+                    </div>
+                </form>
+            </FormModal>
 
             {/* Delete Template Modal */}
             {showDeleteModal && selectedTemplate && (
@@ -1758,122 +1773,101 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
                 </div>
             )}
 
-            {/* Apply Template to Turma Modal */}
-            {showApplyModal && selectedTemplate && (
-                <div className="fixed inset-0 bg-black/50 flex items-end md:items-center justify-center md:p-4 z-50">
-                    <div className="bg-white w-full md:max-w-lg md:rounded-2xl rounded-t-2xl max-h-[90vh] overflow-y-auto animate-slide-up">
-                        <div className="p-6 border-b border-slate-200">
-                            <div className="flex items-center gap-3">
-                                <div className="w-12 h-12 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
-                                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                    </svg>
-                                </div>
-                                <div>
-                                    <h3 className="text-lg font-bold text-slate-900">Aplicar Template a Turma</h3>
-                                    <p className="text-sm text-slate-500">{selectedTemplate.nome}</p>
-                                </div>
-                            </div>
-                        </div>
-                        <div className="p-6 space-y-4">
-                            {applyError && (
-                                <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl flex items-center shadow-sm animate-slide-down">
-                                    <svg className="w-5 h-5 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                    </svg>
-                                    <span className="flex-1 font-medium">{applyError}</span>
-                                </div>
-                            )}
-                            {applySuccess && (
-                                <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-xl flex items-center shadow-sm animate-slide-down">
-                                    <svg className="w-5 h-5 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                    </svg>
-                                    <span className="flex-1 font-medium">{applySuccess}</span>
-                                </div>
-                            )}
-                            <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
-                                <div className="flex gap-2">
-                                    <svg className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                    </svg>
-                                    <p className="text-sm text-blue-800">
-                                        Esta acção irá criar uma disciplina "{selectedTemplate.nome}" na turma seleccionada,
-                                        juntamente com {selectedTemplate.componentes_count || 0} componentes de avaliação.
-                                    </p>
-                                </div>
-                            </div>
+            <FormModal
+                isOpen={!!(showApplyModal && selectedTemplate)}
+                onClose={() => !applyingTemplate && setShowApplyModal(false)}
+                title="Aplicar a turma"
+                subtitle={
+                    selectedTemplate
+                        ? `${selectedTemplate.nome} · ${selectedTemplate.componentes_count || 0} componente(s)`
+                        : undefined
+                }
+                icon={<Icons.CheckCircle />}
+                accent="emerald"
+                size="sm"
+                busy={applyingTemplate}
+            >
+                <div className="px-5 py-3.5 space-y-3">
+                    {applyError && (
+                        <p className="text-sm text-red-700 bg-red-50 border border-red-100 rounded-lg px-2.5 py-2">
+                            {applyError}
+                        </p>
+                    )}
+                    {applySuccess && (
+                        <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg px-2.5 py-2">
+                            {applySuccess}
+                        </p>
+                    )}
 
-                            <div>
-                                <label className="form-label">Turma *</label>
-                                <select
-                                    value={selectedTurmaId}
-                                    onChange={(e) => setSelectedTurmaId(e.target.value)}
-                                    className="form-input"
-                                    required
-                                >
-                                    <option value="">Seleccione uma turma</option>
-                                    {turmasDisponiveis.map(turma => (
-                                        <option key={turma.id} value={turma.id}>
-                                            {turma.nome} ({turma.codigo_turma})
-                                        </option>
-                                    ))}
-                                </select>
-                                {turmasDisponiveis.length === 0 && (
-                                    <p className="text-sm text-amber-600 mt-1">
-                                        Este template já foi aplicado a todas as turmas ou não existem turmas cadastradas.
-                                    </p>
-                                )}
-                            </div>
+                    <div>
+                        <label className="block text-sm font-medium text-slate-700 mb-1">Turma *</label>
+                        <select
+                            value={selectedTurmaId}
+                            onChange={(e) => setSelectedTurmaId(e.target.value)}
+                            className="form-input w-full"
+                            required
+                        >
+                            <option value="">Seleccione…</option>
+                            {turmasDisponiveis.map((turma) => (
+                                <option key={turma.id} value={turma.id}>
+                                    {turma.nome} ({turma.codigo_turma})
+                                </option>
+                            ))}
+                        </select>
+                        {turmasDisponiveis.length === 0 && (
+                            <p className="text-xs text-amber-600 mt-1">
+                                Sem turmas disponíveis para este template.
+                            </p>
+                        )}
+                    </div>
 
-                            <div>
-                                <label className="form-label">Professor Responsável *</label>
-                                <select
-                                    value={selectedProfessorId}
-                                    onChange={(e) => setSelectedProfessorId(e.target.value)}
-                                    className="form-input"
-                                    required
-                                >
-                                    <option value="">Seleccione um professor</option>
-                                    {professoresDisponiveis.map(prof => (
-                                        <option key={prof.id} value={prof.id}>
-                                            {prof.nome_completo}
-                                        </option>
-                                    ))}
-                                </select>
-                                {professoresDisponiveis.length === 0 && (
-                                    <p className="text-sm text-amber-600 mt-1">
-                                        Nenhum professor cadastrado. Cadastre professores primeiro.
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-                        <div className="p-6 border-t border-slate-200 flex gap-3 justify-end">
-                            <Button
-                                variant="secondary"
-                                onClick={() => setShowApplyModal(false)}
-                                disabled={applyingTemplate}
-                            >
-                                Cancelar
-                            </Button>
-                            <Button
-                                variant="primary"
-                                onClick={handleApplyToTurma}
-                                disabled={!selectedTurmaId || !selectedProfessorId || applyingTemplate}
-                            >
-                                {applyingTemplate ? (
-                                    <>
-                                        <span className="inline-block animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent mr-2"></span>
-                                        A aplicar...
-                                    </>
-                                ) : (
-                                    'Aplicar Template'
-                                )}
-                            </Button>
-                        </div>
+                    <div>
+                        <label className="block text-sm font-medium text-slate-700 mb-1">Professor *</label>
+                        <select
+                            value={selectedProfessorId}
+                            onChange={(e) => setSelectedProfessorId(e.target.value)}
+                            className="form-input w-full"
+                            required
+                        >
+                            <option value="">Seleccione…</option>
+                            {professoresDisponiveis.map((prof) => (
+                                <option key={prof.id} value={prof.id}>
+                                    {prof.nome_completo}
+                                </option>
+                            ))}
+                        </select>
+                        {professoresDisponiveis.length === 0 && (
+                            <p className="text-xs text-amber-600 mt-1">
+                                Cadastre professores primeiro.
+                            </p>
+                        )}
+                    </div>
+
+                    <div className="flex gap-2 justify-end pt-1">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setShowApplyModal(false)}
+                            disabled={applyingTemplate}
+                            className="!w-auto !min-h-[40px] h-10 px-3"
+                        >
+                            Cancelar
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            onClick={handleApplyToTurma}
+                            disabled={!selectedTurmaId || !selectedProfessorId || applyingTemplate}
+                            loading={applyingTemplate}
+                            className="!w-auto !min-h-[40px] h-10 px-3"
+                        >
+                            Aplicar
+                        </Button>
                     </div>
                 </div>
-            )}
+            </FormModal>
         </div>
     )
 }
