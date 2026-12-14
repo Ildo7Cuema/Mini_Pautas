@@ -81,7 +81,7 @@ CREATE TABLE alunos (
 -- Subjects/Disciplines Table
 CREATE TABLE disciplinas (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    professor_id UUID NOT NULL REFERENCES professores(id) ON DELETE CASCADE,
+    professor_id UUID REFERENCES professores(id) ON DELETE CASCADE,
     turma_id UUID NOT NULL REFERENCES turmas(id) ON DELETE CASCADE,
     nome TEXT NOT NULL,
     codigo_disciplina TEXT NOT NULL,

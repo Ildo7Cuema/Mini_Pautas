@@ -7,7 +7,7 @@ component-meta:
   tested-on: [360x800, 768x1024, 1440x900]
 */
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabaseClient'
 import { Card, CardBody } from './ui/Card'
@@ -24,7 +24,7 @@ interface DisciplinesManagementProps {
 
 interface Disciplina {
     id: string
-    professor_id: string
+    professor_id: string | null
     turma_id: string
     nome: string
     codigo_disciplina: string
@@ -68,17 +68,28 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
 
     // Professors state
     const [professores, setProfessores] = useState<{ id: string, nome_completo: string, especialidade: string | null }[]>([])
+    /** Evita onChange espúrio do <select> nativo (alguns browsers disparam o 1.º item ao montar). */
+    const professorSelectReadyRef = useRef(false)
 
     // Auth context
     const { escolaProfile } = useAuth()
 
     useEffect(() => {
-        loadDisciplinas()
-        loadDisciplinasObrigatorias()
+        professorSelectReadyRef.current = false
+        void bootstrapDisciplinas()
         if (escolaProfile) {
             loadProfessores()
         }
-    }, [turmaId, escolaProfile])
+    }, [turmaId, escolaProfile, turmaNome])
+
+    useEffect(() => {
+        professorSelectReadyRef.current = false
+        if (professores.length === 0) return
+        const timer = window.setTimeout(() => {
+            professorSelectReadyRef.current = true
+        }, 150)
+        return () => window.clearTimeout(timer)
+    }, [professores])
 
     const loadProfessores = async () => {
         try {
@@ -96,19 +107,146 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
         }
     }
 
+    /**
+     * Valor do select: vazio enquanto a lista não carrega ou não há professor atribuído.
+     * Nunca cai no 1.º da lista por omissão do browser.
+     */
+    const resolveProfessorSelectValue = (professorId: string | null | undefined): string => {
+        if (!professorId || professores.length === 0) return ''
+        return professorId
+    }
+
     const isPluridocencia = nivelEnsino === 'Ensino Secundário'
 
+    /** Extrai a classe do nome da turma para casar com disciplinas_template.classe */
+    const extractTemplateClasse = (nome: string): string | null => {
+        const n = (nome || '').trim()
+        const ciencias = n.match(/(\d+)\s*[ªº]\s*Classe\s+Ci[eê]ncias/i)
+        if (ciencias) return `${ciencias[1]}ª Classe Ciências`
+        const humanidades = n.match(/(\d+)\s*[ªº]\s*Classe\s+Humanidades/i)
+        if (humanidades) return `${humanidades[1]}ª Classe Humanidades`
+        const classe = n.match(/(\d+)\s*[ªº]\s*Classe/i)
+        if (classe) return `${classe[1]}ª Classe`
+        const short = n.match(/(\d+)\s*[ªº]/i)
+        if (short) return `${short[1]}ª Classe`
+        return null
+    }
+
+    /**
+     * Aplica templates da classe ainda não ligados a esta turma
+     * (ex.: Educação Musical adicionada depois da criação da turma).
+     */
+    const syncMissingTemplates = async (): Promise<number> => {
+        const classe = extractTemplateClasse(turmaNome)
+        if (!classe) return 0
+
+        const { data: turmaRow, error: turmaErr } = await supabase
+            .from('turmas')
+            .select('id, professor_id, escola_id')
+            .eq('id', turmaId)
+            .maybeSingle()
+        if (turmaErr) throw turmaErr
+        if (!turmaRow?.escola_id) return 0
+
+        let professorId = turmaRow.professor_id as string | null
+        if (!professorId) {
+            const { data: discProf } = await supabase
+                .from('disciplinas')
+                .select('professor_id')
+                .eq('turma_id', turmaId)
+                .not('professor_id', 'is', null)
+                .limit(1)
+                .maybeSingle()
+            professorId = discProf?.professor_id || null
+        }
+        if (!professorId) {
+            console.warn('[DisciplinesManagement] Sem professor para sincronizar templates em falta')
+            return 0
+        }
+
+        // Templates já ligados — para limpar professor só nas disciplinas novas
+        const { data: beforeLinks } = await supabase
+            .from('turma_template_link')
+            .select('disciplina_id')
+            .eq('turma_id', turmaId)
+        const beforeDiscIds = new Set(
+            (beforeLinks || []).map((l) => l.disciplina_id).filter(Boolean),
+        )
+
+        const { data: appliedCount, error: rpcError } = await supabase.rpc(
+            'apply_all_class_templates_to_turma',
+            {
+                p_turma_id: turmaId,
+                p_classe: classe,
+                p_professor_id: professorId,
+            },
+        )
+        if (rpcError) throw rpcError
+
+        const synced =
+            typeof appliedCount === 'number' ? appliedCount : Number(appliedCount) || 0
+
+        // Disciplinas novas ficam sem professor até escolha explícita no dropdown
+        // (evita aparecer o 1.º nome da lista / professor da turma por omissão).
+        if (synced > 0) {
+            const { data: afterLinks } = await supabase
+                .from('turma_template_link')
+                .select('disciplina_id')
+                .eq('turma_id', turmaId)
+            const newDiscIds = (afterLinks || [])
+                .map((l) => l.disciplina_id as string | null)
+                .filter((id): id is string => Boolean(id) && !beforeDiscIds.has(id))
+
+            if (newDiscIds.length > 0) {
+                const { error: clearErr } = await supabase
+                    .from('disciplinas')
+                    .update({ professor_id: null })
+                    .in('id', newDiscIds)
+                if (clearErr) {
+                    console.warn(
+                        '[DisciplinesManagement] Não foi possível deixar novas disciplinas sem professor:',
+                        clearErr,
+                    )
+                }
+            }
+        }
+
+        return synced
+    }
+
     const loadDisciplinas = async () => {
+        const { data, error } = await supabase
+            .from('disciplinas')
+            .select('*')
+            .eq('turma_id', turmaId)
+            .order('nome')
+
+        if (error) throw error
+        setDisciplinas(data || [])
+    }
+
+    const bootstrapDisciplinas = async () => {
         try {
             setLoading(true)
-            const { data, error } = await supabase
-                .from('disciplinas')
-                .select('*')
-                .eq('turma_id', turmaId)
-                .order('nome')
+            setError(null)
 
-            if (error) throw error
-            setDisciplinas(data || [])
+            let synced = 0
+            try {
+                synced = await syncMissingTemplates()
+            } catch (syncErr) {
+                console.warn('[DisciplinesManagement] Sync de templates:', syncErr)
+            }
+
+            await Promise.all([loadDisciplinas(), loadDisciplinasObrigatorias()])
+
+            if (synced > 0) {
+                setSuccess(
+                    synced === 1
+                        ? '1 disciplina do template foi adicionada a esta turma.'
+                        : `${synced} disciplinas do template foram adicionadas a esta turma.`,
+                )
+                setTimeout(() => setSuccess(null), 4000)
+            }
         } catch (err: any) {
             const errorMessage = err?.message || err?.error_description || 'Erro ao carregar disciplinas'
             setError(translateError(errorMessage))
@@ -192,21 +330,27 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
     // Única edição de disciplina permitida na turma: trocar o professor responsável.
     // Criar/editar/apagar disciplinas e componentes é feito na página de Templates.
     const handleChangeProfessor = async (disciplinaId: string, professorId: string) => {
-        if (!professorId) return
         setError(null)
+        const nextProfessorId = professorId.trim() ? professorId : null
 
         try {
             const { data, error: updateError } = await supabase
                 .from('disciplinas')
-                .update({ professor_id: professorId })
+                .update({ professor_id: nextProfessorId })
                 .eq('id', disciplinaId)
                 .select('id')
 
             if (updateError) throw updateError
             if (!data || data.length === 0) throw new Error('Não foi possível alterar o professor (sem permissão).')
 
-            setDisciplinas(prev => prev.map(d => d.id === disciplinaId ? { ...d, professor_id: professorId } : d))
-            setSuccess('Professor actualizado com sucesso!')
+            setDisciplinas((prev) =>
+                prev.map((d) => (d.id === disciplinaId ? { ...d, professor_id: nextProfessorId } : d)),
+            )
+            setSuccess(
+                nextProfessorId
+                    ? 'Professor actualizado com sucesso!'
+                    : 'Professor removido — seleccione um docente para esta disciplina.',
+            )
             setTimeout(() => setSuccess(null), 2500)
         } catch (err: any) {
             const errorMessage = err?.message || err?.error_description || 'Erro ao actualizar professor'
@@ -361,18 +505,28 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
                 <div className="flex-1">
                     <p className="text-sm font-bold text-indigo-800">Disciplinas e componentes são geridos nos Templates</p>
                     <p className="text-xs text-indigo-600 mt-0.5">
-                        Para criar, editar ou remover disciplinas e componentes de avaliação, use a página de Templates.
-                        Aqui pode consultar, trocar o professor e marcar as disciplinas obrigatórias.
+                        Ao abrir esta secção, templates da classe ainda não aplicados são sincronizados automaticamente.
+                        Para criar ou editar disciplinas e componentes, use a página de Templates.
                     </p>
                 </div>
-                <button
-                    type="button"
-                    onClick={goToTemplates}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-r from-primary-600 to-indigo-600 text-white font-bold rounded-xl shadow-lg shadow-primary-500/20 hover:shadow-primary-500/30 transition-all hover:-translate-y-0.5"
-                >
-                    Gerir nos Templates
-                    <span aria-hidden>→</span>
-                </button>
+                <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+                    <button
+                        type="button"
+                        onClick={() => void bootstrapDisciplinas()}
+                        disabled={loading}
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 bg-white text-indigo-700 font-bold rounded-xl border border-indigo-200 hover:bg-indigo-50 transition-all disabled:opacity-60"
+                    >
+                        Sincronizar templates
+                    </button>
+                    <button
+                        type="button"
+                        onClick={goToTemplates}
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-r from-primary-600 to-indigo-600 text-white font-bold rounded-xl shadow-lg shadow-primary-500/20 hover:shadow-primary-500/30 transition-all hover:-translate-y-0.5"
+                    >
+                        Gerir nos Templates
+                        <span aria-hidden>→</span>
+                    </button>
+                </div>
             </div>
 
             {/* Disciplines List */}
@@ -428,24 +582,46 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
                                                         </p>
                                                         <div className="mt-2 flex items-center gap-1.5 max-w-xs">
                                                             <Icons.User className="w-3.5 h-3.5 flex-shrink-0 text-slate-400" />
-                                                            <select
-                                                                value={disciplina.professor_id || ''}
-                                                                onChange={(e) => handleChangeProfessor(disciplina.id, e.target.value)}
-                                                                aria-label={`Professor de ${disciplina.nome}`}
-                                                                title="Alterar professor"
-                                                                className="flex-1 min-w-0 text-xs text-slate-600 bg-white border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
-                                                            >
-                                                                {!professores.some(p => p.id === disciplina.professor_id) && (
-                                                                    <option value={disciplina.professor_id || ''}>
-                                                                        {professores.length === 0 ? 'A carregar...' : 'Professor não encontrado'}
-                                                                    </option>
-                                                                )}
-                                                                {professores.map(prof => (
-                                                                    <option key={prof.id} value={prof.id}>
-                                                                        {prof.nome_completo}{prof.especialidade ? ` — ${prof.especialidade}` : ''}
-                                                                    </option>
-                                                                ))}
-                                                            </select>
+                                                            {professores.length === 0 ? (
+                                                                <select
+                                                                    disabled
+                                                                    aria-label={`Professor de ${disciplina.nome}`}
+                                                                    className="flex-1 min-w-0 text-xs text-slate-400 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5"
+                                                                    value=""
+                                                                >
+                                                                    <option value="">A carregar professores...</option>
+                                                                </select>
+                                                            ) : (
+                                                                <select
+                                                                    key={`${disciplina.id}-ready-${disciplina.professor_id || 'none'}`}
+                                                                    value={resolveProfessorSelectValue(disciplina.professor_id)}
+                                                                    onChange={(e) => {
+                                                                        if (!professorSelectReadyRef.current) return
+                                                                        void handleChangeProfessor(disciplina.id, e.target.value)
+                                                                    }}
+                                                                    aria-label={`Professor de ${disciplina.nome}`}
+                                                                    title="Seleccione o professor que lecciona esta disciplina"
+                                                                    className={`flex-1 min-w-0 text-xs bg-white border rounded-lg px-2 py-1.5 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 ${
+                                                                        resolveProfessorSelectValue(disciplina.professor_id)
+                                                                            ? 'text-slate-600 border-slate-200'
+                                                                            : 'text-slate-400 border-amber-200'
+                                                                    }`}
+                                                                >
+                                                                    <option value="">Seleccionar professor...</option>
+                                                                    {disciplina.professor_id &&
+                                                                        !professores.some((p) => p.id === disciplina.professor_id) && (
+                                                                            <option value={disciplina.professor_id}>
+                                                                                Professor não encontrado
+                                                                            </option>
+                                                                        )}
+                                                                    {professores.map((prof) => (
+                                                                        <option key={prof.id} value={prof.id}>
+                                                                            {prof.nome_completo}
+                                                                            {prof.especialidade ? ` — ${prof.especialidade}` : ''}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+                                                            )}
                                                         </div>
                                                     </div>
                                                     {/* Action buttons - always visible */}

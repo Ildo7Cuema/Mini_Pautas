@@ -58,60 +58,28 @@ export const ProfessorDashboard: React.FC = () => {
 
             console.log('📊 ProfessorDashboard: Loading stats for professor:', professorProfile.id)
 
-            // Try NEW MODEL first: Get disciplinas via turma_professores
-            const { data: turmaProfsData, error: turmaProfsError } = await supabase
-                .from('turma_professores')
+            // Só disciplinas que o professor lecciona (disciplinas.professor_id).
+            // turma_professores pode ter vínculos incorrectos a disciplinas de outros.
+            const { data: discData, error: discError } = await supabase
+                .from('disciplinas')
                 .select(`
-                    disciplina_id,
-                    disciplinas!inner (
+                    id,
+                    nome,
+                    turma_id,
+                    turmas!inner (
                         id,
                         nome,
-                        turma_id,
-                        turmas!inner (
-                            id,
-                            nome,
-                            alunos (count)
-                        )
+                        alunos (count)
                     )
                 `)
                 .eq('professor_id', professorProfile.id)
 
-            console.log('📊 ProfessorDashboard: Turma_professores query result:', {
-                count: turmaProfsData?.length || 0,
-                error: turmaProfsError
+            if (discError) throw discError
+            const disciplinas = discData || []
+
+            console.log('📊 ProfessorDashboard: Disciplinas do professor:', {
+                count: disciplinas.length
             })
-
-            let disciplinas: any[] = []
-
-            if (!turmaProfsError && turmaProfsData && turmaProfsData.length > 0) {
-                // NEW MODEL: Use turma_professores data
-                console.log('✅ ProfessorDashboard: Using NEW model (turma_professores)')
-                disciplinas = turmaProfsData.map((tp: any) => tp.disciplinas)
-            } else {
-                // OLD MODEL fallback: Query disciplinas directly by professor_id
-                console.log('⚠️ ProfessorDashboard: Falling back to OLD model (disciplinas.professor_id)')
-
-                const { data: discData, error: discError } = await supabase
-                    .from('disciplinas')
-                    .select(`
-                        id,
-                        nome,
-                        turma_id,
-                        turmas!inner (
-                            id,
-                            nome,
-                            alunos (count)
-                        )
-                    `)
-                    .eq('professor_id', professorProfile.id)
-
-                if (discError) throw discError
-                disciplinas = discData || []
-
-                console.log('📊 ProfessorDashboard: Old model query result:', {
-                    count: disciplinas.length
-                })
-            }
 
             // Processar dados
             const disciplinasStats: DisciplinaStats[] = disciplinas?.map((disc: any) => ({
