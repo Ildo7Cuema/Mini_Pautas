@@ -16,8 +16,10 @@ import { translateError } from '../utils/translations'
 interface DisciplinaStats {
     id: string
     nome: string
+    codigo: string | null
     turma_nome: string
     turma_id: string
+    total_turmas: number
     total_alunos: number
 }
 
@@ -26,6 +28,21 @@ interface ProfessorStats {
     totalDisciplinas: number
     totalAlunos: number
     disciplinas: DisciplinaStats[]
+}
+
+/** Agrupa a mesma disciplina em turmas diferentes pelo nome (não pela linha na BD). */
+const normalizeDisciplinaKey = (nome: string, codigo?: string | null): string => {
+    const nameKey = (nome || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\be\b/g, ' ')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim()
+        .replace(/\s+/g, ' ')
+    if (nameKey) return `name:${nameKey}`
+    const code = (codigo || '').trim().toLowerCase()
+    return code ? `code:${code}` : 'name:sem-nome'
 }
 
 export const ProfessorDashboard: React.FC = () => {
@@ -59,12 +76,13 @@ export const ProfessorDashboard: React.FC = () => {
             console.log('📊 ProfessorDashboard: Loading stats for professor:', professorProfile.id)
 
             // Só disciplinas que o professor lecciona (disciplinas.professor_id).
-            // turma_professores pode ter vínculos incorrectos a disciplinas de outros.
+            // Na BD há 1 linha por turma; no dashboard agregamos pelo mesmo nome/código.
             const { data: discData, error: discError } = await supabase
                 .from('disciplinas')
                 .select(`
                     id,
                     nome,
+                    codigo_disciplina,
                     turma_id,
                     turmas!inner (
                         id,
@@ -77,44 +95,84 @@ export const ProfessorDashboard: React.FC = () => {
             if (discError) throw discError
             const disciplinas = discData || []
 
-            console.log('📊 ProfessorDashboard: Disciplinas do professor:', {
-                count: disciplinas.length
-            })
+            const entityFromJoin = (rel: any) => (Array.isArray(rel) ? rel[0] : rel)
 
-            // Processar dados
-            const disciplinasStats: DisciplinaStats[] = disciplinas?.map((disc: any) => ({
-                id: disc.id,
-                nome: disc.nome,
-                turma_nome: disc.turmas.nome,
-                turma_id: disc.turmas.id,
-                total_alunos: disc.turmas.alunos?.[0]?.count || 0
-            })) || []
+            type Agg = {
+                id: string
+                nome: string
+                codigo: string | null
+                turmaNomes: Set<string>
+                turmaIds: Set<string>
+                alunosPorTurma: Map<string, number>
+            }
 
-            console.log('📊 ProfessorDashboard: Processed disciplinas:', disciplinasStats.length)
-
-            // Calcular estatísticas agregadas
-            const turmasUnicas = new Set(disciplinasStats.map(d => d.turma_id))
-
-            // Contar alunos únicos por turma
-            const alunosPorTurma = new Map<string, number>()
-            disciplinasStats.forEach(d => {
-                if (!alunosPorTurma.has(d.turma_id)) {
-                    alunosPorTurma.set(d.turma_id, d.total_alunos)
+            const byKey = new Map<string, Agg>()
+            for (const disc of disciplinas as any[]) {
+                const turma = entityFromJoin(disc.turmas)
+                const turmaId = String(turma?.id || disc.turma_id || '')
+                const turmaNome = String(turma?.nome || '—').trim()
+                const alunos = Number(turma?.alunos?.[0]?.count || 0)
+                const key = normalizeDisciplinaKey(disc.nome, disc.codigo_disciplina)
+                const existing = byKey.get(key)
+                if (!existing) {
+                    byKey.set(key, {
+                        id: disc.id,
+                        nome: disc.nome,
+                        codigo: disc.codigo_disciplina || null,
+                        turmaNomes: new Set(turmaNome ? [turmaNome] : []),
+                        turmaIds: new Set(turmaId ? [turmaId] : []),
+                        alunosPorTurma: new Map(turmaId ? [[turmaId, alunos]] : []),
+                    })
+                    continue
                 }
-            })
-            const totalAlunosUnicos = Array.from(alunosPorTurma.values()).reduce((sum, count) => sum + count, 0)
+                if (turmaNome) existing.turmaNomes.add(turmaNome)
+                if (turmaId) {
+                    existing.turmaIds.add(turmaId)
+                    if (!existing.alunosPorTurma.has(turmaId)) {
+                        existing.alunosPorTurma.set(turmaId, alunos)
+                    }
+                }
+            }
+
+            const disciplinasUnicas: DisciplinaStats[] = Array.from(byKey.values())
+                .map((agg) => ({
+                    id: agg.id,
+                    nome: agg.nome,
+                    codigo: agg.codigo,
+                    turma_id: Array.from(agg.turmaIds)[0] || '',
+                    turma_nome: Array.from(agg.turmaNomes).sort((a, b) => a.localeCompare(b, 'pt')).join(', '),
+                    total_turmas: agg.turmaIds.size,
+                    total_alunos: Array.from(agg.alunosPorTurma.values()).reduce((s, n) => s + n, 0),
+                }))
+                .sort((a, b) => a.nome.localeCompare(b.nome, 'pt'))
+
+            const turmasUnicas = new Set<string>()
+            const alunosPorTurma = new Map<string, number>()
+            for (const disc of disciplinas as any[]) {
+                const turma = entityFromJoin(disc.turmas)
+                const turmaId = String(turma?.id || disc.turma_id || '')
+                if (!turmaId || turmasUnicas.has(turmaId)) continue
+                turmasUnicas.add(turmaId)
+                alunosPorTurma.set(turmaId, Number(turma?.alunos?.[0]?.count || 0))
+            }
+            const totalAlunosUnicos = Array.from(alunosPorTurma.values()).reduce(
+                (sum, count) => sum + count,
+                0,
+            )
 
             setStats({
                 totalTurmas: turmasUnicas.size,
-                totalDisciplinas: disciplinasStats.length,
+                // Sempre nomes/códigos distintos — nunca o nº de linhas na BD
+                totalDisciplinas: disciplinasUnicas.length,
                 totalAlunos: totalAlunosUnicos,
-                disciplinas: disciplinasStats
+                disciplinas: disciplinasUnicas,
             })
 
             console.log('✅ ProfessorDashboard: Stats loaded successfully:', {
+                linhasBd: disciplinas.length,
                 turmas: turmasUnicas.size,
-                disciplinas: disciplinasStats.length,
-                alunos: totalAlunosUnicos
+                disciplinasDistintas: disciplinasUnicas.length,
+                alunos: totalAlunosUnicos,
             })
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : 'Erro ao carregar estatísticas'
@@ -236,7 +294,7 @@ export const ProfessorDashboard: React.FC = () => {
                     </CardBody>
                 </Card>
 
-                {/* Total Disciplinas */}
+                {/* Total Disciplinas (nomes distintos — mesma disciplina em N turmas conta 1) */}
                 <Card className="bg-gradient-to-br from-green-50 to-white border-green-200">
                     <CardBody className="p-4 md:p-6">
                         <div className="flex items-center justify-between">
@@ -293,14 +351,18 @@ export const ProfessorDashboard: React.FC = () => {
                         <div className="space-y-3">
                             {stats.disciplinas.map((disc) => (
                                 <div
-                                    key={disc.id}
+                                    key={normalizeDisciplinaKey(disc.nome, disc.codigo)}
                                     className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200 hover:border-primary-300 hover:shadow-sm transition-all"
                                 >
-                                    <div className="flex-1">
+                                    <div className="flex-1 min-w-0">
                                         <h4 className="font-semibold text-slate-900">{disc.nome}</h4>
-                                        <p className="text-sm text-slate-600 mt-0.5">{disc.turma_nome}</p>
+                                        <p className="text-sm text-slate-600 mt-0.5">
+                                            {disc.total_turmas > 1
+                                                ? `${disc.total_turmas} turmas · ${disc.turma_nome}`
+                                                : disc.turma_nome}
+                                        </p>
                                     </div>
-                                    <div className="flex items-center gap-2 text-slate-600">
+                                    <div className="flex items-center gap-2 text-slate-600 shrink-0">
                                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
                                         </svg>

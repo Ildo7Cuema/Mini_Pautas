@@ -7,7 +7,7 @@ component-meta:
   tested-on: [360x800, 768x1024, 1440x900]
 */
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabaseClient'
 import { Card, CardBody } from './ui/Card'
@@ -68,35 +68,26 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
 
     // Professors state
     const [professores, setProfessores] = useState<{ id: string, nome_completo: string, especialidade: string | null }[]>([])
-    /** Evita onChange espúrio do <select> nativo (alguns browsers disparam o 1.º item ao montar). */
-    const professorSelectReadyRef = useRef(false)
+    const [professoresLoaded, setProfessoresLoaded] = useState(false)
 
     // Auth context
     const { escolaProfile } = useAuth()
 
     useEffect(() => {
-        professorSelectReadyRef.current = false
         void bootstrapDisciplinas()
-        if (escolaProfile) {
-            loadProfessores()
-        }
-    }, [turmaId, escolaProfile, turmaNome])
+    }, [turmaId, turmaNome])
 
     useEffect(() => {
-        professorSelectReadyRef.current = false
-        if (professores.length === 0) return
-        const timer = window.setTimeout(() => {
-            professorSelectReadyRef.current = true
-        }, 150)
-        return () => window.clearTimeout(timer)
-    }, [professores])
+        if (!escolaProfile?.id) return
+        void loadProfessores(escolaProfile.id)
+    }, [escolaProfile?.id])
 
-    const loadProfessores = async () => {
+    const loadProfessores = async (escolaId: string) => {
         try {
             const { data, error } = await supabase
                 .from('professores')
                 .select('id, nome_completo, especialidade')
-                .eq('escola_id', escolaProfile?.id)
+                .eq('escola_id', escolaId)
                 .eq('ativo', true)
                 .order('nome_completo')
 
@@ -104,15 +95,19 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
             setProfessores(data || [])
         } catch (err) {
             console.error('Erro ao carregar professores:', err)
+            setProfessores([])
+        } finally {
+            setProfessoresLoaded(true)
         }
     }
 
     /**
-     * Valor do select: vazio enquanto a lista não carrega ou não há professor atribuído.
-     * Nunca cai no 1.º da lista por omissão do browser.
+     * Valor do select: vazio só se não há professor atribuído.
+     * Mantém o id gravado mesmo enquanto a lista de professores ainda carrega
+     * (evita o dropdown “voltar” a “Seleccionar…” após F5 / re-render).
      */
     const resolveProfessorSelectValue = (professorId: string | null | undefined): string => {
-        if (!professorId || professores.length === 0) return ''
+        if (!professorId) return ''
         return professorId
     }
 
@@ -164,14 +159,13 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
             return 0
         }
 
-        // Templates já ligados — para limpar professor só nas disciplinas novas
-        const { data: beforeLinks } = await supabase
-            .from('turma_template_link')
-            .select('disciplina_id')
+        // Snapshot das disciplinas já existentes nesta turma.
+        // Nunca limpar professor_id de registos que já existiam (preserva selecções após F5).
+        const { data: beforeDiscs } = await supabase
+            .from('disciplinas')
+            .select('id')
             .eq('turma_id', turmaId)
-        const beforeDiscIds = new Set(
-            (beforeLinks || []).map((l) => l.disciplina_id).filter(Boolean),
-        )
+        const beforeDiscIds = new Set((beforeDiscs || []).map((d) => d.id))
 
         const { data: appliedCount, error: rpcError } = await supabase.rpc(
             'apply_all_class_templates_to_turma',
@@ -186,16 +180,15 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
         const synced =
             typeof appliedCount === 'number' ? appliedCount : Number(appliedCount) || 0
 
-        // Disciplinas novas ficam sem professor até escolha explícita no dropdown
-        // (evita aparecer o 1.º nome da lista / professor da turma por omissão).
+        // Só disciplinas realmente novas ficam sem professor até escolha explícita.
         if (synced > 0) {
-            const { data: afterLinks } = await supabase
-                .from('turma_template_link')
-                .select('disciplina_id')
+            const { data: afterDiscs } = await supabase
+                .from('disciplinas')
+                .select('id')
                 .eq('turma_id', turmaId)
-            const newDiscIds = (afterLinks || [])
-                .map((l) => l.disciplina_id as string | null)
-                .filter((id): id is string => Boolean(id) && !beforeDiscIds.has(id))
+            const newDiscIds = (afterDiscs || [])
+                .map((d) => d.id as string)
+                .filter((id) => id && !beforeDiscIds.has(id))
 
             if (newDiscIds.length > 0) {
                 const { error: clearErr } = await supabase
@@ -332,20 +325,73 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
     const handleChangeProfessor = async (disciplinaId: string, professorId: string) => {
         setError(null)
         const nextProfessorId = professorId.trim() ? professorId : null
+        const previous = disciplinas.find((d) => d.id === disciplinaId)?.professor_id ?? null
+
+        // Optimistic UI — reverte se a gravação falhar
+        setDisciplinas((prev) =>
+            prev.map((d) => (d.id === disciplinaId ? { ...d, professor_id: nextProfessorId } : d)),
+        )
 
         try {
-            const { data, error: updateError } = await supabase
-                .from('disciplinas')
-                .update({ professor_id: nextProfessorId })
-                .eq('id', disciplinaId)
-                .select('id')
+            if (nextProfessorId) {
+                // Remove vínculo antigo (se mudou de professor)
+                if (previous && previous !== nextProfessorId) {
+                    await supabase.rpc('remove_professor_from_disciplina', {
+                        p_turma_id: turmaId,
+                        p_professor_id: previous,
+                        p_disciplina_id: disciplinaId,
+                    })
+                }
 
-            if (updateError) throw updateError
-            if (!data || data.length === 0) throw new Error('Não foi possível alterar o professor (sem permissão).')
+                const { data: rpcResult, error: rpcError } = await supabase.rpc(
+                    'assign_professor_to_disciplina',
+                    {
+                        p_turma_id: turmaId,
+                        p_professor_id: nextProfessorId,
+                        p_disciplina_id: disciplinaId,
+                    },
+                )
+                if (rpcError) throw rpcError
+                if (rpcResult && rpcResult.success === false) {
+                    throw new Error(rpcResult.error || 'Não foi possível atribuir o professor.')
+                }
+            } else {
+                // Limpar atribuição
+                if (previous) {
+                    await supabase.rpc('remove_professor_from_disciplina', {
+                        p_turma_id: turmaId,
+                        p_professor_id: previous,
+                        p_disciplina_id: disciplinaId,
+                    })
+                }
+                const { data, error: updateError } = await supabase
+                    .from('disciplinas')
+                    .update({ professor_id: null })
+                    .eq('id', disciplinaId)
+                    .select('id')
+                    .maybeSingle()
+                if (updateError) throw updateError
+                if (!data) {
+                    throw new Error('Não foi possível remover o professor (sem permissão).')
+                }
+            }
+
+            // Relê o valor real da BD para o select sobreviver a F5
+            const { data: confirmed, error: confirmErr } = await supabase
+                .from('disciplinas')
+                .select('id, professor_id')
+                .eq('id', disciplinaId)
+                .maybeSingle()
+            if (confirmErr) throw confirmErr
 
             setDisciplinas((prev) =>
-                prev.map((d) => (d.id === disciplinaId ? { ...d, professor_id: nextProfessorId } : d)),
+                prev.map((d) =>
+                    d.id === disciplinaId
+                        ? { ...d, professor_id: confirmed?.professor_id ?? null }
+                        : d,
+                ),
             )
+
             setSuccess(
                 nextProfessorId
                     ? 'Professor actualizado com sucesso!'
@@ -353,6 +399,9 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
             )
             setTimeout(() => setSuccess(null), 2500)
         } catch (err: any) {
+            setDisciplinas((prev) =>
+                prev.map((d) => (d.id === disciplinaId ? { ...d, professor_id: previous } : d)),
+            )
             const errorMessage = err?.message || err?.error_description || 'Erro ao actualizar professor'
             setError(translateError(errorMessage))
         }
@@ -582,46 +631,38 @@ export const DisciplinesManagement: React.FC<DisciplinesManagementProps> = ({ tu
                                                         </p>
                                                         <div className="mt-2 flex items-center gap-1.5 max-w-xs">
                                                             <Icons.User className="w-3.5 h-3.5 flex-shrink-0 text-slate-400" />
-                                                            {professores.length === 0 ? (
-                                                                <select
-                                                                    disabled
-                                                                    aria-label={`Professor de ${disciplina.nome}`}
-                                                                    className="flex-1 min-w-0 text-xs text-slate-400 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5"
-                                                                    value=""
-                                                                >
-                                                                    <option value="">A carregar professores...</option>
-                                                                </select>
-                                                            ) : (
-                                                                <select
-                                                                    key={`${disciplina.id}-ready-${disciplina.professor_id || 'none'}`}
-                                                                    value={resolveProfessorSelectValue(disciplina.professor_id)}
-                                                                    onChange={(e) => {
-                                                                        if (!professorSelectReadyRef.current) return
-                                                                        void handleChangeProfessor(disciplina.id, e.target.value)
-                                                                    }}
-                                                                    aria-label={`Professor de ${disciplina.nome}`}
-                                                                    title="Seleccione o professor que lecciona esta disciplina"
-                                                                    className={`flex-1 min-w-0 text-xs bg-white border rounded-lg px-2 py-1.5 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 ${
-                                                                        resolveProfessorSelectValue(disciplina.professor_id)
-                                                                            ? 'text-slate-600 border-slate-200'
-                                                                            : 'text-slate-400 border-amber-200'
-                                                                    }`}
-                                                                >
-                                                                    <option value="">Seleccionar professor...</option>
-                                                                    {disciplina.professor_id &&
-                                                                        !professores.some((p) => p.id === disciplina.professor_id) && (
-                                                                            <option value={disciplina.professor_id}>
-                                                                                Professor não encontrado
-                                                                            </option>
-                                                                        )}
-                                                                    {professores.map((prof) => (
-                                                                        <option key={prof.id} value={prof.id}>
-                                                                            {prof.nome_completo}
-                                                                            {prof.especialidade ? ` — ${prof.especialidade}` : ''}
+                                                            <select
+                                                                value={resolveProfessorSelectValue(disciplina.professor_id)}
+                                                                onChange={(e) => {
+                                                                    void handleChangeProfessor(disciplina.id, e.target.value)
+                                                                }}
+                                                                disabled={!professoresLoaded && professores.length === 0}
+                                                                aria-label={`Professor de ${disciplina.nome}`}
+                                                                title="Seleccione o professor que lecciona esta disciplina"
+                                                                className={`flex-1 min-w-0 text-xs bg-white border rounded-lg px-2 py-1.5 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 disabled:bg-slate-50 disabled:text-slate-400 ${
+                                                                    resolveProfessorSelectValue(disciplina.professor_id)
+                                                                        ? 'text-slate-600 border-slate-200'
+                                                                        : 'text-slate-400 border-amber-200'
+                                                                }`}
+                                                            >
+                                                                <option value="">
+                                                                    {!professoresLoaded && professores.length === 0
+                                                                        ? 'A carregar professores...'
+                                                                        : 'Seleccionar professor...'}
+                                                                </option>
+                                                                {disciplina.professor_id &&
+                                                                    !professores.some((p) => p.id === disciplina.professor_id) && (
+                                                                        <option value={disciplina.professor_id}>
+                                                                            Professor atribuído
                                                                         </option>
-                                                                    ))}
-                                                                </select>
-                                                            )}
+                                                                    )}
+                                                                {professores.map((prof) => (
+                                                                    <option key={prof.id} value={prof.id}>
+                                                                        {prof.nome_completo}
+                                                                        {prof.especialidade ? ` — ${prof.especialidade}` : ''}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
                                                         </div>
                                                     </div>
                                                     {/* Action buttons - always visible */}
