@@ -14,11 +14,14 @@ import { Button } from './ui/Button'
 import { Input } from './ui/Input'
 import { Icons } from './ui/Icons'
 import {
+    EntityViewToggle,
     NativeAvatar,
     NativeIconButton,
     NativeListRow,
     nativeEntityCardClass,
     nativeEntityGridClass,
+    nativeEntityListClass,
+    useEntityViewMode,
 } from './ui/NativeListRow'
 import { translateError } from '../utils/translations'
 import { ConfirmModal } from './ui/ConfirmModal'
@@ -101,6 +104,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
     const [professores, setProfessores] = useState<ProfessorOption[]>([])
     const [loadingProfessores, setLoadingProfessores] = useState(false)
     const [loadingTurmaProfessores, setLoadingTurmaProfessores] = useState(false)
+    const [viewMode, setViewMode] = useEntityViewMode('edugest-view-classes')
+    const [listFilter, setListFilter] = useState('')
 
     // Classes list based on nivel_ensino
     const getClassesForNivel = (nivel: string): string[] => {
@@ -738,13 +743,30 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
         setShowModal(true)
     }
 
-    // Filter turmas based on search query
-    const filteredTurmas = turmas.filter(turma =>
-        turma.nome.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        turma.ano_lectivo.toString().includes(searchQuery) ||
-        `${turma.trimestre}º trim`.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        `trimestre ${turma.trimestre}`.toLowerCase().includes(searchQuery.toLowerCase())
+    const matchesTurmaQuery = (turma: Turma, query: string) => {
+        if (!query) return true
+        const q = query.toLowerCase()
+        const haystack = [
+            turma.nome,
+            turma.ano_lectivo,
+            turma.nivel_ensino,
+            `${turma.trimestre}º trim`,
+            `trimestre ${turma.trimestre}`,
+            labelPeriodo(turma.trimestre, escolaCfg),
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+        return haystack.includes(q)
+    }
+
+    const searchFilteredTurmas = turmas.filter((turma) =>
+        matchesTurmaQuery(turma, searchQuery.trim()),
     )
+    const filteredTurmas = searchFilteredTurmas.filter((turma) =>
+        matchesTurmaQuery(turma, listFilter.trim()),
+    )
+    const hasActiveFilter = Boolean(searchQuery.trim() || listFilter.trim())
 
     const handlePrintAllListas = async () => {
         if (filteredTurmas.length === 0) {
@@ -859,14 +881,15 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                             : 'Gerencie suas turmas, alunos e pautas.'}
                     </p>
                 </div>
-                <div className="flex gap-2 w-full md:w-auto">
+                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                    <EntityViewToggle value={viewMode} onChange={setViewMode} />
                     <Button
                         variant="secondary"
                         size="sm"
                         onClick={handlePrintAllListas}
                         loading={printingListas}
                         disabled={printingListas || filteredTurmas.length === 0}
-                        className="!w-auto flex-1 md:flex-none !min-h-[40px] h-10 px-3 text-sm shadow-none"
+                        className="!w-auto flex-1 sm:flex-none !min-h-[40px] h-10 px-3 text-sm shadow-none"
                         icon={
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
@@ -888,7 +911,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                             }
                             handleNewTurma()
                         }}
-                        className="!w-auto flex-1 md:flex-none !min-h-[40px] h-10 px-3 text-sm btn-premium shadow-md shadow-primary-500/15"
+                        className="!w-auto flex-1 sm:flex-none !min-h-[40px] h-10 px-3 text-sm btn-premium shadow-md shadow-primary-500/15"
                     >
                         Nova Turma
                     </Button>
@@ -909,7 +932,28 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                 </div>
             )}
 
-            {/* Turmas Grid */}
+            {turmas.length > 0 && (
+                <div className="space-y-1.5">
+                    <div className="relative">
+                        <Icons.Search className="absolute left-3 top-1/2 -translate-y-1/2 !w-4 !h-4 text-slate-400 pointer-events-none" />
+                        <input
+                            type="search"
+                            value={listFilter}
+                            onChange={(event) => setListFilter(event.target.value)}
+                            placeholder={`Filtrar turmas por nome, ano lectivo ou ${labelPeriodoLectivo(escolaCfg).toLowerCase()}…`}
+                            aria-label="Filtrar turmas"
+                            className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-300"
+                        />
+                    </div>
+                    <p className="text-xs text-slate-500">
+                        {filteredTurmas.length === 1
+                            ? '1 turma na lista'
+                            : `${filteredTurmas.length} turmas na lista`}
+                    </p>
+                </div>
+            )}
+
+            {/* Turmas */}
             {error ? (
                 <Card className="border-red-100 shadow-red-100/50">
                     <CardBody className="text-center py-12">
@@ -935,16 +979,16 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                             </svg>
                         </div>
                         <h3 className="text-lg md:text-xl font-bold text-slate-900 mb-2">
-                            {searchQuery ? 'Nenhuma turma encontrada' : 'Nenhuma turma criada'}
+                            {hasActiveFilter ? 'Nenhuma turma encontrada' : 'Nenhuma turma criada'}
                         </h3>
                         <p className="text-sm text-slate-500 mb-6 md:mb-8 max-w-sm mx-auto leading-relaxed">
-                            {searchQuery
-                                ? 'Tente ajustar seus termos de pesquisa para encontrar o que procura.'
+                            {hasActiveFilter
+                                ? 'Tente ajustar o filtro ou os termos de pesquisa para encontrar o que procura.'
                                 : isHigherEd
                                   ? `Comece criando uma turma de cadastro para registar ${estudantePlural.toLowerCase()}.`
                                   : 'Comece criando sua primeira turma para gerenciar alunos e lançar notas.'}
                         </p>
-                        {!searchQuery && (
+                        {!hasActiveFilter && (
                             <Button
                                 variant="primary"
                                 size="sm"
@@ -957,6 +1001,135 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                         )}
                     </CardBody>
                 </Card>
+            ) : viewMode === 'list' ? (
+                <div className={`${nativeEntityListClass} animate-slide-up`}>
+                    <div className="md:hidden divide-y divide-slate-100">
+                        {filteredTurmas.map((turma) => (
+                            <div key={turma.id} className="px-3.5 py-3">
+                                <NativeListRow
+                                    avatar={
+                                        <NativeAvatar tone="primary">
+                                            {turma.nome.substring(0, 2).toUpperCase()}
+                                        </NativeAvatar>
+                                    }
+                                    title={turma.nome}
+                                    subtitle={
+                                        <>
+                                            <span>{labelPeriodo(turma.trimestre, escolaCfg)}</span>
+                                            <span className="text-slate-300 mx-1">·</span>
+                                            <span>{turma.ano_lectivo}</span>
+                                            <span className="text-slate-300 mx-1">·</span>
+                                            <span className="tabular-nums">{turma.total_alunos ?? 0}</span>
+                                            <span> {estudantePlural.toLowerCase()}</span>
+                                        </>
+                                    }
+                                    onOpen={() => handleViewDetails(turma.id)}
+                                    openLabel={`Abrir detalhes de ${turma.nome}`}
+                                    actions={
+                                        !isProfessor ? (
+                                            <>
+                                                <NativeIconButton
+                                                    onClick={() => handleEdit(turma)}
+                                                    label="Editar Turma"
+                                                >
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                                    </svg>
+                                                </NativeIconButton>
+                                                <NativeIconButton
+                                                    onClick={() => handleDeleteClick(turma.id)}
+                                                    label="Excluir Turma"
+                                                    variant="danger"
+                                                >
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                    </svg>
+                                                </NativeIconButton>
+                                            </>
+                                        ) : undefined
+                                    }
+                                />
+                            </div>
+                        ))}
+                    </div>
+                    <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full text-sm text-left">
+                            <thead className="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-100">
+                                <tr>
+                                    <th className="px-4 py-3 font-semibold">Turma</th>
+                                    <th className="px-4 py-3 font-semibold">{labelPeriodoLectivo(escolaCfg)}</th>
+                                    <th className="px-4 py-3 font-semibold">Ano Lectivo</th>
+                                    <th className="px-4 py-3 font-semibold">{estudantePlural}</th>
+                                    <th className="px-4 py-3 font-semibold text-right">Acções</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {filteredTurmas.map((turma) => (
+                                    <tr key={turma.id} className="hover:bg-slate-50/70">
+                                        <td className="px-4 py-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleViewDetails(turma.id)}
+                                                className="flex items-center gap-3 min-w-0 text-left touch-feedback rounded-xl"
+                                            >
+                                                <NativeAvatar tone="primary">
+                                                    {turma.nome.substring(0, 2).toUpperCase()}
+                                                </NativeAvatar>
+                                                <div className="min-w-0">
+                                                    <span className="font-semibold text-slate-900 truncate block">{turma.nome}</span>
+                                                    {turma.nivel_ensino ? (
+                                                        <span className="text-xs text-slate-400 truncate block">{turma.nivel_ensino}</span>
+                                                    ) : null}
+                                                </div>
+                                            </button>
+                                        </td>
+                                        <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                                            {labelPeriodo(turma.trimestre, escolaCfg)}
+                                        </td>
+                                        <td className="px-4 py-3 text-slate-600 tabular-nums whitespace-nowrap">
+                                            {turma.ano_lectivo}
+                                        </td>
+                                        <td className="px-4 py-3 text-slate-600 tabular-nums whitespace-nowrap">
+                                            {turma.total_alunos ?? 0}
+                                        </td>
+                                        <td className="px-4 py-3">
+                                            <div className="flex items-center justify-end">
+                                                <NativeIconButton
+                                                    onClick={() => handleViewDetails(turma.id)}
+                                                    label="Ver detalhes"
+                                                    variant="primary"
+                                                >
+                                                    <Icons.ChevronRight className="w-4 h-4" />
+                                                </NativeIconButton>
+                                                {!isProfessor && (
+                                                    <>
+                                                        <NativeIconButton
+                                                            onClick={() => handleEdit(turma)}
+                                                            label="Editar Turma"
+                                                        >
+                                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                                            </svg>
+                                                        </NativeIconButton>
+                                                        <NativeIconButton
+                                                            onClick={() => handleDeleteClick(turma.id)}
+                                                            label="Excluir Turma"
+                                                            variant="danger"
+                                                        >
+                                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                            </svg>
+                                                        </NativeIconButton>
+                                                    </>
+                                                )}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             ) : (
                 <div className={`${nativeEntityGridClass} lg:gap-6 animate-slide-up`}>
                     {filteredTurmas.map((turma, index) => (
