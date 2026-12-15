@@ -10,6 +10,33 @@ import type {
 } from '../types'
 import { isSeedDirecao, isSeedEscola } from './seedFilters'
 
+const MOTIVO_SEM_LICENCA_DIRECAO =
+    'Sem licença activa - Adquira uma assinatura para activar o acesso'
+
+async function direcaoNeedsSubscriptionBlock(
+    tipo: 'DIRECAO_MUNICIPAL' | 'DIRECAO_PROVINCIAL',
+    direcaoId: string
+): Promise<string | null> {
+    const today = new Date().toISOString().slice(0, 10)
+    const { data: rpcOk, error: rpcError } = await supabase.rpc('instituicao_tem_licenca_valida', {
+        p_tipo: tipo,
+        p_instituicao_id: direcaoId,
+    })
+    if (!rpcError && rpcOk === true) return null
+
+    const { data } = await supabase
+        .from('licencas')
+        .select('id')
+        .eq('tipo_instituicao', tipo)
+        .eq('instituicao_id', direcaoId)
+        .eq('estado', 'ativa')
+        .gte('data_fim', today)
+        .limit(1)
+        .maybeSingle()
+
+    return data?.id ? null : MOTIVO_SEM_LICENCA_DIRECAO
+}
+
 /**
  * SUPERADMIN Utility Functions
  * Provides API functions for SUPERADMIN operations
@@ -1302,21 +1329,44 @@ export async function fetchAllDirecoesMunicipais(filters?: {
 }
 
 /**
- * Activate a direção municipal
+ * Activate a direção municipal.
+ * If there is no valid license yet, keep the account active but blocked
+ * so the next login opens the subscription / payment modal.
  */
 export async function activateDirecaoMunicipal(direcaoId: string): Promise<void> {
     try {
-        const { error } = await supabase
-            .from('direcoes_municipais')
-            .update({ ativo: true })
-            .eq('id', direcaoId)
+        const { error: approveError } = await supabase.rpc('aprovar_direcao_municipal', {
+            p_direcao_id: direcaoId,
+            p_aprovar: true,
+            p_motivo_rejeicao: null,
+        })
 
-        if (error) throw error
+        if (approveError) {
+            console.warn('aprovar_direcao_municipal unavailable, using direct activate:', approveError.message)
+            const { error } = await supabase
+                .from('direcoes_municipais')
+                .update({ ativo: true })
+                .eq('id', direcaoId)
+            if (error) throw error
+        }
 
-        // Log the action
+        const licenseBlock = await direcaoNeedsSubscriptionBlock('DIRECAO_MUNICIPAL', direcaoId)
+        if (licenseBlock) {
+            const { error: blockError } = await supabase
+                .from('direcoes_municipais')
+                .update({
+                    bloqueado: true,
+                    bloqueado_motivo: licenseBlock,
+                    bloqueado_em: new Date().toISOString(),
+                })
+                .eq('id', direcaoId)
+            if (blockError) throw blockError
+        }
+
         await logSuperAdminAction('ACTIVATE_DIRECAO_MUNICIPAL', null, {
             action: 'Direção Municipal activated',
-            direcao_id: direcaoId
+            direcao_id: direcaoId,
+            pending_subscription: Boolean(licenseBlock),
         })
     } catch (error) {
         console.error('Error activating direção municipal:', error)
@@ -1480,21 +1530,44 @@ export async function fetchAllDirecoesProvinciais(filters?: {
 }
 
 /**
- * Activate a direção provincial
+ * Activate a direção provincial.
+ * If there is no valid license yet, keep the account active but blocked
+ * so the next login opens the subscription / payment modal.
  */
 export async function activateDirecaoProvincial(direcaoId: string): Promise<void> {
     try {
-        const { error } = await supabase
-            .from('direcoes_provinciais')
-            .update({ ativo: true })
-            .eq('id', direcaoId)
+        const { error: approveError } = await supabase.rpc('aprovar_direcao_provincial', {
+            p_direcao_id: direcaoId,
+            p_aprovar: true,
+            p_motivo_rejeicao: null,
+        })
 
-        if (error) throw error
+        if (approveError) {
+            console.warn('aprovar_direcao_provincial unavailable, using direct activate:', approveError.message)
+            const { error } = await supabase
+                .from('direcoes_provinciais')
+                .update({ ativo: true })
+                .eq('id', direcaoId)
+            if (error) throw error
+        }
 
-        // Log the action
+        const licenseBlock = await direcaoNeedsSubscriptionBlock('DIRECAO_PROVINCIAL', direcaoId)
+        if (licenseBlock) {
+            const { error: blockError } = await supabase
+                .from('direcoes_provinciais')
+                .update({
+                    bloqueado: true,
+                    bloqueado_motivo: licenseBlock,
+                    bloqueado_em: new Date().toISOString(),
+                })
+                .eq('id', direcaoId)
+            if (blockError) throw blockError
+        }
+
         await logSuperAdminAction('ACTIVATE_DIRECAO_PROVINCIAL', null, {
             action: 'Direção Provincial activated',
-            direcao_id: direcaoId
+            direcao_id: direcaoId,
+            pending_subscription: Boolean(licenseBlock),
         })
     } catch (error) {
         console.error('Error activating direção provincial:', error)

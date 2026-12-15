@@ -14,6 +14,8 @@ import {
     requestManualSubscriptionForInstitution,
     createOnlinePayment,
     generateWhatsAppLink,
+    getInstitutionLicenseBlockReason,
+    MOTIVO_SEM_LICENCA,
     PLANO_ASSINATURA_LABELS,
     type SuperAdminContact,
     type DadosBancarios,
@@ -64,6 +66,8 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
         reference?: string
         whatsappLink?: string
     } | null>(null)
+    /** When block reason is administrative but institution has no license, force checkout UI. */
+    const [forcedLicenseReason, setForcedLicenseReason] = useState<string | null>(null)
 
     const isDirecaoMunicipal = entityType === 'direcao_municipal'
     const isDirecaoProvincial = entityType === 'direcao_provincial'
@@ -89,22 +93,31 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
 
     const isBlocked = type === 'blocked'
     const isDeleted = type === 'deleted'
-    const reasonLower = (reason || '').toLowerCase()
-    const isLicenseIssue =
-        reasonLower.includes('licença') ||
-        reasonLower.includes('licenca') ||
-        reasonLower.includes('expirad') ||
-        reasonLower.includes('assinatura') ||
-        reasonLower.includes('sem licença') ||
-        reasonLower.includes('sem licenca') ||
-        reasonLower.includes('modo de teste') ||
-        reasonLower.includes('periodo de teste') ||
-        reasonLower.includes('período de teste') ||
-        reasonLower.includes('plano pago') ||
-        reasonLower.includes('activar')
+    const displayReason = forcedLicenseReason || reason
+    const reasonLower = (displayReason || '').toLowerCase()
+    const reasonLooksLikeLicense = (value?: string) => {
+        const r = (value || '').toLowerCase()
+        return (
+            r.includes('licença') ||
+            r.includes('licenca') ||
+            r.includes('expirad') ||
+            r.includes('assinatura') ||
+            r.includes('sem licença') ||
+            r.includes('sem licenca') ||
+            r.includes('modo de teste') ||
+            r.includes('periodo de teste') ||
+            r.includes('período de teste') ||
+            r.includes('plano pago') ||
+            r.includes('activar')
+        )
+    }
+    const isLicenseIssue = Boolean(forcedLicenseReason) || reasonLooksLikeLicense(displayReason)
 
     useEffect(() => {
         document.body.style.overflow = 'hidden'
+        setForcedLicenseReason(null)
+        setPlans([])
+        setTrialAvailable(false)
 
         const load = async () => {
             const [contact, bank, online] = await Promise.all([
@@ -116,7 +129,23 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
             setDadosBancarios(bank)
             setOnlineEnabled(online)
 
-            if (isLicenseIssue && instituicaoId) {
+            let treatAsLicense = reasonLooksLikeLicense(reason)
+            if (!treatAsLicense && isBlocked && instituicaoId && (isDirecao || canActivateSubscription)) {
+                try {
+                    const licenseBlock = await getInstitutionLicenseBlockReason(
+                        resolvedTipo,
+                        instituicaoId,
+                    )
+                    if (licenseBlock) {
+                        setForcedLicenseReason(licenseBlock || MOTIVO_SEM_LICENCA)
+                        treatAsLicense = true
+                    }
+                } catch (err) {
+                    console.warn('BlockedSchoolMessage: license re-check failed', err)
+                }
+            }
+
+            if (treatAsLicense && instituicaoId) {
                 setPlansLoading(true)
                 try {
                     const resolved = await resolvePricesForInstitution(resolvedTipo, instituicaoId)
@@ -149,7 +178,7 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
             document.body.style.overflow = 'unset'
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per open with license context
-    }, [instituicaoId, isLicenseIssue, resolvedTipo, canActivateSubscription])
+    }, [instituicaoId, reason, resolvedTipo, canActivateSubscription, isBlocked, isDirecao])
 
     const formatCurrency = (value: number) =>
         new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA' }).format(value)
@@ -394,7 +423,7 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
                             <p
                                 className={`${isDeleted ? 'text-slate-700' : isBlocked ? 'text-red-700' : 'text-amber-700'} text-sm leading-relaxed`}
                             >
-                                {reason ||
+                                {displayReason ||
                                     (isDeleted
                                         ? `Esta ${entityNameLower} foi encerrada definitivamente pelo administrador do sistema.${!isDirecao ? ' Todos os dados da escola foram removidos do sistema.' : ''}`
                                         : isBlocked

@@ -219,6 +219,28 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         if (!reason) return false
         console.error('🚫 AuthContext: Institution without valid license:', tipo, instituicaoId, reason)
 
+        const meta = await resolveInstitutionModalMeta(tipo, instituicaoId)
+
+        await finishBlocked(reason, 'blocked', entityType, {
+            instituicaoId,
+            instituicaoNome: meta.instituicaoNome,
+            instituicaoCodigo: meta.instituicaoCodigo,
+            tipoInstituicao: tipo,
+            canActivateSubscription: meta.canActivateSubscription,
+            deferSignOut: true,
+        })
+        return true
+    }
+
+    /** Resolve institution label + whether the signed-in user can buy a subscription. */
+    const resolveInstitutionModalMeta = async (
+        tipo: TipoInstituicaoAssinatura,
+        instituicaoId: string,
+    ): Promise<{
+        instituicaoNome?: string
+        instituicaoCodigo?: string
+        canActivateSubscription: boolean
+    }> => {
         let instituicaoNome: string | undefined
         let instituicaoCodigo: string | undefined
         let canActivateSubscription = false
@@ -281,18 +303,10 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 )
             }
         } catch (err) {
-            console.warn('AuthContext: failed to resolve institution meta for license modal', err)
+            console.warn('AuthContext: failed to resolve institution meta for blocked modal', err)
         }
 
-        await finishBlocked(reason, 'blocked', entityType, {
-            instituicaoId,
-            instituicaoNome,
-            instituicaoCodigo,
-            tipoInstituicao: tipo,
-            canActivateSubscription,
-            deferSignOut: true,
-        })
-        return true
+        return { instituicaoNome, instituicaoCodigo, canActivateSubscription }
     }
 
     /** If blocked due to missing/expired license, open activation modal; otherwise admin block. */
@@ -302,8 +316,20 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         entityType: 'escola' | 'direcao_municipal' | 'direcao_provincial',
         bloqueadoMotivo?: string,
     ): Promise<void> => {
+        // Prefer subscription checkout whenever there is no valid license,
+        // even if the stored block reason is administrative.
         if (await denyIfLicenseInvalid(tipo, instituicaoId, entityType)) return
-        await finishBlocked(bloqueadoMotivo || undefined, 'blocked', entityType)
+
+        const meta = await resolveInstitutionModalMeta(tipo, instituicaoId)
+        await finishBlocked(bloqueadoMotivo || undefined, 'blocked', entityType, {
+            instituicaoId,
+            instituicaoNome: meta.instituicaoNome,
+            instituicaoCodigo: meta.instituicaoCodigo,
+            tipoInstituicao: tipo,
+            // Keep JWT so BlockedSchoolMessage can re-check license and offer plans.
+            canActivateSubscription: meta.canActivateSubscription,
+            deferSignOut: meta.canActivateSubscription,
+        })
     }
 
     const tryApplyAuthBootstrap = async (authUser: User): Promise<boolean> => {
@@ -478,7 +504,12 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 return true
             }
             if (direcao.bloqueado) {
-                await finishBlocked(direcao.bloqueado_motivo || undefined, 'blocked', 'direcao_municipal')
+                await finishBlockedPreferLicense(
+                    'DIRECAO_MUNICIPAL',
+                    direcao.id,
+                    'direcao_municipal',
+                    direcao.bloqueado_motivo || undefined,
+                )
                 return true
             }
             if (!direcao.ativo) {
@@ -501,7 +532,12 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
                 return true
             }
             if (direcao.bloqueado) {
-                await finishBlocked(direcao.bloqueado_motivo || undefined, 'blocked', 'direcao_provincial')
+                await finishBlockedPreferLicense(
+                    'DIRECAO_PROVINCIAL',
+                    direcao.id,
+                    'direcao_provincial',
+                    direcao.bloqueado_motivo || undefined,
+                )
                 return true
             }
             if (!direcao.ativo) {
@@ -1797,7 +1833,12 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
             const direcao = direcaoData as DirecaoMunicipal
 
             if (direcao.bloqueado) {
-                await finishBlocked(direcao.bloqueado_motivo || undefined, 'blocked', 'direcao_municipal')
+                await finishBlockedPreferLicense(
+                    'DIRECAO_MUNICIPAL',
+                    direcao.id,
+                    'direcao_municipal',
+                    direcao.bloqueado_motivo || undefined,
+                )
                 return
             }
             if (await denyIfLicenseInvalid('DIRECAO_MUNICIPAL', direcao.id, 'direcao_municipal')) return
@@ -1895,7 +1936,12 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
             const direcao = direcaoData as DirecaoProvincial
 
             if (direcao.bloqueado) {
-                await finishBlocked(direcao.bloqueado_motivo || undefined, 'blocked', 'direcao_provincial')
+                await finishBlockedPreferLicense(
+                    'DIRECAO_PROVINCIAL',
+                    direcao.id,
+                    'direcao_provincial',
+                    direcao.bloqueado_motivo || undefined,
+                )
                 return
             }
             if (await denyIfLicenseInvalid('DIRECAO_PROVINCIAL', direcao.id, 'direcao_provincial')) return

@@ -92,8 +92,34 @@ export const MOTIVO_SEM_LICENCA =
 // ============================================
 
 /**
+ * Direct RLS-backed check used when the RPC is unavailable.
+ * Returns true only when an active, non-expired license row is visible.
+ */
+async function hasActiveLicenseRow(
+    tipo: TipoInstituicaoAssinatura,
+    instituicaoId: string
+): Promise<boolean> {
+    const today = new Date().toISOString().slice(0, 10)
+    const { data, error } = await supabase
+        .from('licencas')
+        .select('id')
+        .eq('tipo_instituicao', tipo)
+        .eq('instituicao_id', instituicaoId)
+        .eq('estado', 'ativa')
+        .gte('data_fim', today)
+        .limit(1)
+        .maybeSingle()
+
+    if (error) {
+        console.error('Error checking licencas fallback:', error)
+        return false
+    }
+    return Boolean(data?.id)
+}
+
+/**
  * Returns a block reason when the institution has no valid license; null if access is allowed.
- * On RPC infrastructure failure, fails open (returns null) to avoid locking all users out.
+ * On RPC failure, falls back to a direct licencas query (fail-closed when no valid license).
  */
 export async function getInstitutionLicenseBlockReason(
     tipo: TipoInstituicaoAssinatura,
@@ -109,7 +135,8 @@ export async function getInstitutionLicenseBlockReason(
 
         if (error) {
             console.error('Error checking instituicao_tem_licenca_valida:', error)
-            return null
+            if (await hasActiveLicenseRow(tipo, instituicaoId)) return null
+            return MOTIVO_SEM_LICENCA
         }
 
         if (data === true) return null
@@ -126,7 +153,12 @@ export async function getInstitutionLicenseBlockReason(
         return expired ? MOTIVO_LICENCA_EXPIRADA : MOTIVO_SEM_LICENCA
     } catch (error) {
         console.error('Error resolving license block reason:', error)
-        return null
+        try {
+            if (await hasActiveLicenseRow(tipo, instituicaoId)) return null
+        } catch (fallbackError) {
+            console.error('Error in license fallback after catch:', fallbackError)
+        }
+        return MOTIVO_SEM_LICENCA
     }
 }
 
