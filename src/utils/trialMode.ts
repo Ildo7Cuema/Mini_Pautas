@@ -1,10 +1,29 @@
 /**
- * Modo de teste (trial) — 5 dias com dados demo e quotas limitadas.
+ * Modo de teste (trial) — 5 dias.
+ * Escolas: dados demo + quotas. DM/DP: só acesso temporal (sem seed).
  */
 
 import { supabase } from '../lib/supabaseClient'
-import type { EscolaConfiguracoes } from '../types'
+import type { EscolaConfiguracoes, TipoInstituicaoAssinatura } from '../types'
 import { useTrialUiStore } from '../stores/trialUiStore'
+
+const TRIAL_TIPOS: TipoInstituicaoAssinatura[] = [
+    'ESCOLA',
+    'DIRECAO_MUNICIPAL',
+    'DIRECAO_PROVINCIAL',
+]
+
+function normalizeTrialTipo(
+    tipo?: TipoInstituicaoAssinatura | null
+): TipoInstituicaoAssinatura {
+    return tipo && TRIAL_TIPOS.includes(tipo) ? tipo : 'ESCOLA'
+}
+
+function instituicaoTable(tipo: TipoInstituicaoAssinatura): string {
+    if (tipo === 'DIRECAO_MUNICIPAL') return 'direcoes_municipais'
+    if (tipo === 'DIRECAO_PROVINCIAL') return 'direcoes_provinciais'
+    return 'escolas'
+}
 
 export const TRIAL_DAYS = 5
 export const TRIAL_TURMAS = 5
@@ -87,17 +106,19 @@ export function isTrialLicenseValor(valor: number | string | null | undefined): 
  * Se já existir licença paga, encerra o modo teste e devolve false.
  */
 export async function resolveIsTrialActive(
-    escolaId: string,
-    configuracoes?: EscolaConfiguracoes | Record<string, unknown> | null
+    instituicaoId: string,
+    configuracoes?: EscolaConfiguracoes | Record<string, unknown> | null,
+    tipo: TipoInstituicaoAssinatura = 'ESCOLA'
 ): Promise<boolean> {
-    if (!escolaId) return false
+    if (!instituicaoId) return false
     if (!isTrialActive(configuracoes)) return false
 
+    const resolvedTipo = normalizeTrialTipo(tipo)
     const { data: licenca } = await supabase
         .from('licencas')
         .select('id, valor, estado')
-        .eq('tipo_instituicao', 'ESCOLA')
-        .eq('instituicao_id', escolaId)
+        .eq('tipo_instituicao', resolvedTipo)
+        .eq('instituicao_id', instituicaoId)
         .eq('estado', 'ativa')
         .order('created_at', { ascending: false })
         .limit(1)
@@ -105,7 +126,9 @@ export async function resolveIsTrialActive(
 
     const valor = Number(licenca?.valor ?? 0)
     if (licenca && valor > 1) {
-        await purgeTrialDemoDataIfNeeded(escolaId)
+        if (resolvedTipo === 'ESCOLA') {
+            await purgeTrialDemoDataIfNeeded(instituicaoId)
+        }
         return false
     }
 
@@ -125,21 +148,78 @@ export function getTrialDaysRemaining(
     return Math.min(days, cap)
 }
 
-export async function canActivateTrial(escolaId: string): Promise<boolean> {
-    if (!escolaId) return false
+async function instituicaoHasPaidLicenseHistory(
+    instituicaoId: string,
+    tipo: TipoInstituicaoAssinatura = 'ESCOLA'
+): Promise<boolean> {
+    const resolvedTipo = normalizeTrialTipo(tipo)
+
+    const { data: byRpc, error: rpcError } = await supabase.rpc('instituicao_teve_licenca_paga', {
+        p_tipo: resolvedTipo,
+        p_instituicao_id: instituicaoId,
+    })
+    if (!rpcError && typeof byRpc === 'boolean') return byRpc
+
+    const { data: paid } = await supabase
+        .from('licencas')
+        .select('id')
+        .eq('tipo_instituicao', resolvedTipo)
+        .eq('instituicao_id', instituicaoId)
+        .gt('valor', 1)
+        .limit(1)
+        .maybeSingle()
+    if (paid?.id) return true
+
+    // Legacy escola rows may still be keyed only by escola_id
+    if (resolvedTipo === 'ESCOLA') {
+        const { data: legacy } = await supabase
+            .from('licencas')
+            .select('id')
+            .eq('escola_id', instituicaoId)
+            .gt('valor', 1)
+            .limit(1)
+            .maybeSingle()
+        return Boolean(legacy?.id)
+    }
+
+    return false
+}
+
+/**
+ * Trial once per institution, never after a real payment (valor > 1).
+ * Applies to ESCOLA, DIRECAO_MUNICIPAL and DIRECAO_PROVINCIAL.
+ */
+export async function canActivateTrial(
+    instituicaoId: string,
+    tipo: TipoInstituicaoAssinatura = 'ESCOLA'
+): Promise<boolean> {
+    if (!instituicaoId) return false
+    const resolvedTipo = normalizeTrialTipo(tipo)
     try {
-        const { data, error } = await supabase.rpc('escola_pode_activar_periodo_teste', {
-            p_escola_id: escolaId,
+        // Client-side gate first: renewal after payment must never show trial
+        if (await instituicaoHasPaidLicenseHistory(instituicaoId, resolvedTipo)) return false
+
+        const { data, error } = await supabase.rpc('instituicao_pode_activar_periodo_teste', {
+            p_tipo: resolvedTipo,
+            p_instituicao_id: instituicaoId,
         })
         if (error) {
+            // Fallback to escola wrapper when generic RPC is not yet migrated
+            if (resolvedTipo === 'ESCOLA') {
+                const { data: escolaData, error: escolaError } = await supabase.rpc(
+                    'escola_pode_activar_periodo_teste',
+                    { p_escola_id: instituicaoId }
+                )
+                if (!escolaError) return escolaData === true
+            }
+
             console.warn('canActivateTrial RPC:', error.message)
-            // Fallback: ler configuracoes
-            const { data: escola } = await supabase
-                .from('escolas')
+            const { data: row } = await supabase
+                .from(instituicaoTable(resolvedTipo))
                 .select('configuracoes')
-                .eq('id', escolaId)
+                .eq('id', instituicaoId)
                 .maybeSingle()
-            const cfg = (escola?.configuracoes || {}) as Record<string, unknown>
+            const cfg = (row?.configuracoes || {}) as Record<string, unknown>
             if (cfg.trial_usado === true) return false
             const trial = readTrialConfig(cfg)
             if (trial?.usado) return false
@@ -152,15 +232,41 @@ export async function canActivateTrial(escolaId: string): Promise<boolean> {
     }
 }
 
-export async function activateTrialPeriod(escolaId: string): Promise<{
+export async function activateTrialPeriod(
+    instituicaoId: string,
+    tipo: TipoInstituicaoAssinatura = 'ESCOLA'
+): Promise<{
     success: boolean
     data_fim?: string
     message?: string
     error?: string
 }> {
-    const { data, error } = await supabase.rpc('ativar_periodo_teste_escola', {
-        p_escola_id: escolaId,
+    const resolvedTipo = normalizeTrialTipo(tipo)
+
+    if (await instituicaoHasPaidLicenseHistory(instituicaoId, resolvedTipo)) {
+        return {
+            success: false,
+            error: 'O período de teste não está disponível após um pagamento. Renove a assinatura.',
+        }
+    }
+
+    let data: unknown
+    let error: { message: string } | null = null
+
+    const generic = await supabase.rpc('ativar_periodo_teste_instituicao', {
+        p_tipo: resolvedTipo,
+        p_instituicao_id: instituicaoId,
     })
+    data = generic.data
+    error = generic.error
+
+    if (error && resolvedTipo === 'ESCOLA') {
+        const escolaRpc = await supabase.rpc('ativar_periodo_teste_escola', {
+            p_escola_id: instituicaoId,
+        })
+        data = escolaRpc.data
+        error = escolaRpc.error
+    }
 
     if (error) {
         return { success: false, error: error.message }

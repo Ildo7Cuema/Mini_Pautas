@@ -69,6 +69,25 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
 
     const trialEscola =
         escolaProfile || professorProfile?.escola || secretarioProfile?.escola || null
+    const trialInstituicao =
+        trialEscola || direcaoMunicipalProfile || direcaoProvincialProfile || null
+    const trialTipoInstituicao = trialEscola
+        ? ('ESCOLA' as const)
+        : direcaoProvincialProfile
+          ? ('DIRECAO_PROVINCIAL' as const)
+          : direcaoMunicipalProfile
+            ? ('DIRECAO_MUNICIPAL' as const)
+            : ('ESCOLA' as const)
+    const trialEntityType =
+        trialTipoInstituicao === 'DIRECAO_PROVINCIAL'
+            ? ('direcao_provincial' as const)
+            : trialTipoInstituicao === 'DIRECAO_MUNICIPAL'
+              ? ('direcao_municipal' as const)
+              : ('escola' as const)
+    const canActivateTrialSubscription =
+        (trialTipoInstituicao === 'ESCOLA' && Boolean(isEscola)) ||
+        (trialTipoInstituicao === 'DIRECAO_MUNICIPAL' && Boolean(isDirecaoMunicipalRole)) ||
+        (trialTipoInstituicao === 'DIRECAO_PROVINCIAL' && Boolean(isDirecaoProvincialRole))
 
     // Notification state
     const [notificationPanelOpen, setNotificationPanelOpen] = useState(false)
@@ -1537,16 +1556,22 @@ export const DashboardLayout: React.FC<SidebarProps> = ({ children, currentPage,
                 </div>
             </main>
 
-            {trialPlansOpen && trialEscola && (
+            {trialPlansOpen && trialInstituicao && (
                 <BlockedSchoolMessage
                     type="blocked"
                     reason={trialPlansReason || MOTIVO_SEM_LICENCA}
-                    entityType="escola"
-                    escolaNome={trialEscola.nome}
-                    escolaCodigo={trialEscola.codigo_escola}
-                    instituicaoId={trialEscola.id}
-                    tipoInstituicao="ESCOLA"
-                    canActivateSubscription={Boolean(isEscola)}
+                    entityType={trialEntityType}
+                    escolaNome={trialInstituicao.nome}
+                    escolaCodigo={
+                        trialEscola
+                            ? trialEscola.codigo_escola
+                            : direcaoMunicipalProfile
+                              ? direcaoMunicipalProfile.municipio
+                              : direcaoProvincialProfile?.provincia
+                    }
+                    instituicaoId={trialInstituicao.id}
+                    tipoInstituicao={trialTipoInstituicao}
+                    canActivateSubscription={canActivateTrialSubscription}
                     onClose={closeTrialPlans}
                 />
             )}

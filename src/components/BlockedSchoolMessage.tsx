@@ -160,12 +160,9 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
                     setPlansLoading(false)
                 }
 
-                if (
-                    canActivateSubscription &&
-                    resolvedTipo === 'ESCOLA' &&
-                    !isDirecao
-                ) {
-                    const ok = await canActivateTrial(instituicaoId)
+                // Modo de teste: ESCOLA / DM / DP — uma vez, nunca após pagamento real.
+                if (canActivateSubscription) {
+                    const ok = await canActivateTrial(instituicaoId, resolvedTipo)
                     setTrialAvailable(ok)
                 } else {
                     setTrialAvailable(false)
@@ -210,12 +207,28 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
         setTrialStarting(true)
         setActivationResult(null)
         try {
-            const activated = await activateTrialPeriod(instituicaoId)
+            const activated = await activateTrialPeriod(instituicaoId, resolvedTipo)
             if (!activated.success) {
                 setActivationResult({
                     success: false,
                     message: activated.error || 'Não foi possível iniciar o período de teste',
                 })
+                return
+            }
+
+            // DM/DP: só acesso temporal — sem seed de dados demo
+            if (isDirecao) {
+                setActivationResult({
+                    success: true,
+                    message: 'Período de teste activo por 5 dias. A abrir a aplicação…',
+                })
+                if (onTrialStarted) {
+                    onTrialStarted()
+                } else {
+                    window.setTimeout(() => {
+                        window.location.reload()
+                    }, 800)
+                }
                 return
             }
 
@@ -618,9 +631,9 @@ export const BlockedSchoolMessage: React.FC<BlockedSchoolMessageProps> = ({
                                                             : 'Entrar para testar (5 dias grátis)'}
                                                     </button>
                                                     <p className="text-[11px] text-blue-800/80 leading-snug">
-                                                        Explore o sistema com dados de demonstração. Pode cadastrar
-                                                        no máximo 2 alunos e 2 funcionários no total, e lançar notas
-                                                        de até 5 alunos. Disponível uma única vez.
+                                                        {isDirecao
+                                                            ? 'Explore o painel da direcção durante 5 dias. Disponível uma única vez — depois de um pagamento, nas renovações só poderá escolher um plano pago.'
+                                                            : 'Explore o sistema com dados de demonstração. Pode cadastrar no máximo 2 alunos e 2 funcionários no total, e lançar notas de até 5 alunos. Disponível uma única vez — depois de um pagamento, nas renovações só poderá escolher um plano pago.'}
                                                     </p>
                                                 </>
                                             )}

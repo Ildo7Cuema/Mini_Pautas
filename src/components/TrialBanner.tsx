@@ -1,11 +1,12 @@
 /**
  * Banner no topo: indica período de teste activo e dias restantes.
- * Também retoma o seed de dados demo se a activação ficou incompleta.
+ * Também retoma o seed de dados demo se a activação ficou incompleta (só escolas).
  * CTA principal: sair do modo de teste e activar plano pago.
  */
 
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../contexts/AuthContext'
+import type { TipoInstituicaoAssinatura } from '../types'
 import {
     getTrialDaysRemaining,
     isTrialActive,
@@ -20,8 +21,17 @@ interface TrialBannerProps {
 }
 
 export function TrialBanner({ onNavigate }: TrialBannerProps) {
-    const { isEscola, escolaProfile, professorProfile, secretarioProfile, refreshProfile } =
-        useAuth()
+    const {
+        isEscola,
+        isDirecaoMunicipal,
+        isDirecaoProvincial,
+        escolaProfile,
+        professorProfile,
+        secretarioProfile,
+        direcaoMunicipalProfile,
+        direcaoProvincialProfile,
+        refreshProfile,
+    } = useAuth()
     const openPlansModal = useTrialUiStore((s) => s.openPlansModal)
     const [seeding, setSeeding] = useState(false)
     const [seedError, setSeedError] = useState<string | null>(null)
@@ -35,19 +45,32 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
         secretarioProfile?.escola ||
         null
 
-    const configuracoes = (escola?.configuracoes || null) as Record<string, unknown> | null
+    const instituicao = escola || direcaoMunicipalProfile || direcaoProvincialProfile || null
+    const tipoInstituicao: TipoInstituicaoAssinatura = escola
+        ? 'ESCOLA'
+        : direcaoProvincialProfile
+          ? 'DIRECAO_PROVINCIAL'
+          : direcaoMunicipalProfile
+            ? 'DIRECAO_MUNICIPAL'
+            : 'ESCOLA'
+    const canManageTrial =
+        (tipoInstituicao === 'ESCOLA' && isEscola) ||
+        (tipoInstituicao === 'DIRECAO_MUNICIPAL' && isDirecaoMunicipal) ||
+        (tipoInstituicao === 'DIRECAO_PROVINCIAL' && isDirecaoProvincial)
+
+    const configuracoes = (instituicao?.configuracoes || null) as Record<string, unknown> | null
     const days = getTrialDaysRemaining(configuracoes)
     const trial = readTrialConfig(configuracoes)
-    const escolaId = escola?.id
+    const instituicaoId = instituicao?.id
     const trialFlag = `${Boolean(trial?.ativo)}:${Boolean(trial?.usado)}:${trial?.data_fim || ''}:${Boolean(trial?.dados_purgados)}`
 
     useEffect(() => {
         let cancelled = false
-        if (!escolaId || !isTrialActive(configuracoes)) {
+        if (!instituicaoId || !isTrialActive(configuracoes)) {
             setTrialActive(false)
             return
         }
-        void resolveIsTrialActive(escolaId, configuracoes).then((active) => {
+        void resolveIsTrialActive(instituicaoId, configuracoes, tipoInstituicao).then((active) => {
             if (cancelled) return
             setTrialActive(active)
             if (!active && !exitedTrialRefresh.current) {
@@ -59,10 +82,11 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
             cancelled = true
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [escolaId, trialFlag, refreshProfile])
+    }, [instituicaoId, trialFlag, tipoInstituicao, refreshProfile])
 
     useEffect(() => {
-        if (!trialActive || !escolaId || !isEscola) return
+        // Seed demo data only for escolas
+        if (!trialActive || !instituicaoId || !isEscola || tipoInstituicao !== 'ESCOLA') return
         if (seedAttempted.current) return
 
         seedAttempted.current = true
@@ -72,9 +96,9 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
 
         void (async () => {
             try {
-                let result = await seedTrialDemoData(escolaId)
+                let result = await seedTrialDemoData(instituicaoId)
                 if (!result.ok && !cancelled) {
-                    result = await seedTrialDemoData(escolaId)
+                    result = await seedTrialDemoData(instituicaoId)
                 }
                 if (cancelled) return
                 if (!result.ok) {
@@ -99,17 +123,20 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
         return () => {
             cancelled = true
         }
-    }, [trialActive, escolaId, isEscola, refreshProfile])
+    }, [trialActive, instituicaoId, isEscola, tipoInstituicao, refreshProfile])
 
     const handleExitTrial = () => {
-        if (isEscola) {
+        if (canManageTrial) {
             openPlansModal(TRIAL_EXIT_PLANS_REASON)
             return
         }
         onNavigate?.('subscription')
     }
 
-    if (!trialActive || !escola) return null
+    if (!trialActive || !instituicao) return null
+
+    const isDirecaoTrial =
+        tipoInstituicao === 'DIRECAO_MUNICIPAL' || tipoInstituicao === 'DIRECAO_PROVINCIAL'
 
     return (
         <div
@@ -143,9 +170,13 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
                                 ? 'A preparar dados de demonstração (turmas, alunos, professores e funcionários)…'
                                 : seedError
                                   ? `Não foi possível concluir os dados demo: ${seedError}`
-                                  : isEscola
-                                    ? 'Pode sair do modo de teste a qualquer momento e activar um plano pago para usar o EduGest sem limites de demonstração.'
-                                    : 'A escola está em modo de teste. Peça ao administrador da instituição para activar um plano pago.'}
+                                  : canManageTrial
+                                    ? isDirecaoTrial
+                                      ? 'Pode sair do modo de teste a qualquer momento e activar um plano pago para continuar a usar o EduGest.'
+                                      : 'Pode sair do modo de teste a qualquer momento e activar um plano pago para usar o EduGest sem limites de demonstração.'
+                                    : isDirecaoTrial
+                                      ? 'A direcção está em modo de teste. Peça ao administrador para activar um plano pago.'
+                                      : 'A escola está em modo de teste. Peça ao administrador da instituição para activar um plano pago.'}
                         </p>
                         {seedError && isEscola && (
                             <button
@@ -157,7 +188,7 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
                                     setSeeding(true)
                                     void (async () => {
                                         try {
-                                            const result = await seedTrialDemoData(escolaId!)
+                                            const result = await seedTrialDemoData(instituicaoId!)
                                             if (!result.ok) {
                                                 setSeedError(result.message)
                                                 return
@@ -187,9 +218,9 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
                         onClick={handleExitTrial}
                         className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors min-h-[44px]"
                     >
-                        {isEscola ? 'Sair do teste e activar plano' : 'Ver planos'}
+                        {canManageTrial ? 'Sair do teste e activar plano' : 'Ver planos'}
                     </button>
-                    {isEscola && onNavigate && (
+                    {canManageTrial && onNavigate && (
                         <button
                             type="button"
                             onClick={() => onNavigate('subscription')}
@@ -206,24 +237,48 @@ export function TrialBanner({ onNavigate }: TrialBannerProps) {
 
 /** Badge compacto para o header do menu topo — abre o fluxo de saída do teste */
 export function TrialHeaderBadge() {
-    const { isEscola, escolaProfile, professorProfile, secretarioProfile, refreshProfile } = useAuth()
+    const {
+        isEscola,
+        isDirecaoMunicipal,
+        isDirecaoProvincial,
+        escolaProfile,
+        professorProfile,
+        secretarioProfile,
+        direcaoMunicipalProfile,
+        direcaoProvincialProfile,
+        refreshProfile,
+    } = useAuth()
     const openPlansModal = useTrialUiStore((s) => s.openPlansModal)
     const [visible, setVisible] = useState(false)
     const exitedTrialRefresh = useRef(false)
+
     const escola =
         escolaProfile || professorProfile?.escola || secretarioProfile?.escola || null
-    const configuracoes = (escola?.configuracoes || null) as Record<string, unknown> | null
-    const escolaId = escola?.id
+    const instituicao = escola || direcaoMunicipalProfile || direcaoProvincialProfile || null
+    const tipoInstituicao: TipoInstituicaoAssinatura = escola
+        ? 'ESCOLA'
+        : direcaoProvincialProfile
+          ? 'DIRECAO_PROVINCIAL'
+          : direcaoMunicipalProfile
+            ? 'DIRECAO_MUNICIPAL'
+            : 'ESCOLA'
+    const canManageTrial =
+        (tipoInstituicao === 'ESCOLA' && isEscola) ||
+        (tipoInstituicao === 'DIRECAO_MUNICIPAL' && isDirecaoMunicipal) ||
+        (tipoInstituicao === 'DIRECAO_PROVINCIAL' && isDirecaoProvincial)
+
+    const configuracoes = (instituicao?.configuracoes || null) as Record<string, unknown> | null
+    const instituicaoId = instituicao?.id
     const trial = readTrialConfig(configuracoes)
     const trialFlag = `${Boolean(trial?.ativo)}:${Boolean(trial?.usado)}:${trial?.data_fim || ''}:${Boolean(trial?.dados_purgados)}`
 
     useEffect(() => {
         let cancelled = false
-        if (!escolaId || !isTrialActive(configuracoes)) {
+        if (!instituicaoId || !isTrialActive(configuracoes)) {
             setVisible(false)
             return
         }
-        void resolveIsTrialActive(escolaId, configuracoes).then((active) => {
+        void resolveIsTrialActive(instituicaoId, configuracoes, tipoInstituicao).then((active) => {
             if (cancelled) return
             setVisible(active)
             if (!active && !exitedTrialRefresh.current) {
@@ -235,7 +290,7 @@ export function TrialHeaderBadge() {
             cancelled = true
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [escolaId, trialFlag, refreshProfile])
+    }, [instituicaoId, trialFlag, tipoInstituicao, refreshProfile])
 
     if (!visible) return null
 
@@ -245,13 +300,13 @@ export function TrialHeaderBadge() {
         <button
             type="button"
             onClick={() => {
-                if (isEscola) {
+                if (canManageTrial) {
                     openPlansModal(TRIAL_EXIT_PLANS_REASON)
                 }
             }}
             className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-[11px] font-bold uppercase tracking-wide text-amber-800 hover:bg-amber-100 transition-colors"
             title={
-                isEscola
+                canManageTrial
                     ? 'Sair do modo de teste e activar plano pago'
                     : 'Está a utilizar o sistema em modo de teste'
             }

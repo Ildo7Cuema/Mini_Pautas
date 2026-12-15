@@ -588,6 +588,8 @@ export interface DirecaoMunicipal {
     bloqueado_motivo?: string;
     bloqueado_em?: string;
     bloqueado_por?: string;
+    /** Inclui trial / trial_usado após migração 20261216. */
+    configuracoes?: Record<string, unknown> | null;
     created_at: string;
     updated_at: string;
 }
@@ -615,6 +617,8 @@ export interface DirecaoProvincial {
     bloqueado_motivo?: string;
     bloqueado_em?: string;
     bloqueado_por?: string;
+    /** Inclui trial / trial_usado após migração 20261216. */
+    configuracoes?: Record<string, unknown> | null;
     created_at: string;
     updated_at: string;
 }
