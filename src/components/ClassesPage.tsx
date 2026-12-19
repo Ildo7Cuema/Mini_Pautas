@@ -41,6 +41,7 @@ import {
     placeholderNomeTurma,
 } from '../utils/tipoInstituicao'
 import { MODULOS_EDUCACAO_ADULTOS } from '../modules/censo_escolar/utils/escolaModalidade'
+import { turmaNomeCorrespondeAClasse } from '../modules/censo_escolar/utils/classeFromTurma'
 import { parseModuloAdultosIndex } from '../utils/medCurriculumCatalog'
 import { listEntities, mutateEntity, readThroughList } from '../offline'
 import type { ReadSource } from '../offline/readThrough'
@@ -174,14 +175,14 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
         }
     }, [showModal, isEscola, escolaProfile])
 
-    // Load templates when class is selected
+    // Load templates when class is selected (criar e editar)
     useEffect(() => {
-        if (formData.classe && showModal && !editMode) {
+        if (formData.classe && showModal) {
             loadTemplatesForClass(formData.classe)
         } else {
             setAvailableTemplates([])
         }
-    }, [formData.classe, showModal, editMode])
+    }, [formData.classe, showModal])
 
     const loadProfessores = async () => {
         if (!escolaProfile?.id) return
@@ -529,7 +530,38 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                     await syncTurmaProfessores(selectedTurmaId, selectedIds)
                 }
 
-                setSuccess('Turma atualizada com sucesso!')
+                const professorParaTemplates = formData.professor_ids[0] || formData.professor_id
+                if (
+                    isEscola &&
+                    !isHigherEd &&
+                    applyTemplates &&
+                    formData.classe &&
+                    availableTemplates.length > 0 &&
+                    professorParaTemplates
+                ) {
+                    const { data: appliedCount, error: templateError } = await supabase.rpc(
+                        'apply_all_class_templates_to_turma',
+                        {
+                            p_turma_id: selectedTurmaId,
+                            p_classe: formData.classe,
+                            p_professor_id: professorParaTemplates,
+                        },
+                    )
+                    if (templateError) {
+                        setSuccess(
+                            `Turma actualizada. Aviso: não foi possível aplicar os templates. (${templateError.message})`,
+                        )
+                    } else {
+                        const adicionadas = typeof appliedCount === 'number' ? appliedCount : 0
+                        setSuccess(
+                            adicionadas > 0
+                                ? `Turma actualizada. ${adicionadas} disciplina(s) adicionada(s) a partir dos templates.`
+                                : 'Turma actualizada. As disciplinas desta classe já estavam aplicadas.',
+                        )
+                    }
+                } else {
+                    setSuccess('Turma atualizada com sucesso!')
+                }
             } else {
                 // Get current user
                 const { data: { user } } = await supabase.auth.getUser()
@@ -691,16 +723,19 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
         setEditMode(true)
         setSelectedTurmaId(turma.id)
         const initialProfessorId = turma.professor_id || ''
+        const nivel = turma.nivel_ensino || defaultNivelEnsino(escolaCfg)
+        const classeInferida =
+            getClassesForNivel(nivel).find((classe) => turmaNomeCorrespondeAClasse(turma.nome, classe)) || ''
         setFormData({
             nome: turma.nome,
             ano_lectivo: turma.ano_lectivo,
             trimestre: turma.trimestre,
-            nivel_ensino: turma.nivel_ensino || defaultNivelEnsino(escolaCfg),
-            classe: '',
+            nivel_ensino: nivel,
+            classe: classeInferida,
             professor_id: initialProfessorId,
             professor_ids: initialProfessorId ? [initialProfessorId] : [],
         })
-        setApplyTemplates(false)
+        setApplyTemplates(Boolean(classeInferida) && !isHigherEd)
         setShowModal(true)
         if (isEscola) {
             void loadTurmaProfessorIds(turma.id, turma.professor_id)
@@ -1403,7 +1438,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                     </div>
 
                                     {/* Class / Module Selection — MED only (classes oficiais + módulos adultos + templates) */}
-                                    {!editMode && isEscola && !isHigherEd && (
+                                    {isEscola && !isHigherEd && (
                                         <div>
                                             <label className="form-label block text-sm font-medium text-slate-700 mb-1.5">
                                                 {formData.nivel_ensino === 'Educação de Adultos' ? 'Módulo' : 'Classe'}
@@ -1431,13 +1466,15 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                                 </div>
                                             </div>
                                             <p className="text-xs text-slate-500 mt-1.5">
-                                                Seleccione a classe para aplicar disciplinas automaticamente
+                                                {editMode
+                                                    ? 'A classe define os templates de disciplinas desta turma.'
+                                                    : 'Seleccione a classe para aplicar disciplinas automaticamente'}
                                             </p>
                                         </div>
                                     )}
 
                                     {/* Docência Regime Badge — MED only */}
-                                    {!editMode && isEscola && !isHigherEd && formData.classe && regime && (
+                                    {isEscola && !isHigherEd && formData.classe && regime && (
                                         <div className={`rounded-xl p-3 border flex items-start gap-3 ${
                                             regime === 'monodocencia'
                                                 ? 'bg-blue-50 border-blue-200'
@@ -1603,7 +1640,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                     )}
 
                                     {/* Templates Preview — MED only */}
-                                    {!editMode && isEscola && !isHigherEd && formData.classe && (
+                                    {isEscola && !isHigherEd && formData.classe && (
                                         <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
                                             <div className="flex items-center justify-between mb-3">
                                                 <div className="flex items-center gap-2">
@@ -1634,7 +1671,9 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ onNavigate, searchQuer
                                             ) : availableTemplates.length > 0 ? (
                                                 <div className="space-y-2">
                                                     <p className="text-xs text-slate-500 mb-2">
-                                                        {availableTemplates.length} disciplina(s) serão adicionadas automaticamente:
+                                                        {editMode
+                                                            ? `${availableTemplates.length} disciplina(s) desta classe. As que ainda não estão na turma serão adicionadas:`
+                                                            : `${availableTemplates.length} disciplina(s) serão adicionadas automaticamente:`}
                                                     </p>
                                                     <div className="flex flex-wrap gap-1.5">
                                                         {availableTemplates.slice(0, 8).map(t => (

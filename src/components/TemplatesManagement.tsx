@@ -15,6 +15,8 @@ import { Button } from './ui/Button'
 import { Input } from './ui/Input'
 import { Icons } from './ui/Icons'
 import { FormModal } from './ui/FormModal'
+import { Alert } from './ui/Alert'
+import { SearchSelect } from './ui/SearchSelect'
 import { translateError } from '../utils/translations'
 import type { DisciplinaTemplate, ComponenteTemplate } from '../types'
 import { ComponenteSelectorModal } from './ComponenteSelectorModal'
@@ -37,6 +39,7 @@ import {
     templateClassGroupsForTipo,
     type TipoEscolaCenso,
 } from '../modules/censo_escolar/utils/escolaModalidade'
+import { turmaNomeCorrespondeAClasse } from '../modules/censo_escolar/utils/classeFromTurma'
 import { applyMedCurriculumTemplates } from '../utils/applyMedCurriculumTemplates'
 import { isModuloEducacaoAdultos } from '../utils/medCurriculumCatalog'
 
@@ -119,10 +122,12 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
 
     // Apply to turma modal states
     const [showApplyModal, setShowApplyModal] = useState(false)
-    const [turmasDisponiveis, setTurmasDisponiveis] = useState<{ id: string; nome: string; codigo_turma: string }[]>([])
+    const [turmasDisponiveis, setTurmasDisponiveis] = useState<{ id: string; nome: string; codigo_turma: string; ano_lectivo?: number | string | null; trimestre?: number | null }[]>([])
     const [professoresDisponiveis, setProfessoresDisponiveis] = useState<{ id: string; nome_completo: string }[]>([])
     const [selectedTurmaId, setSelectedTurmaId] = useState('')
     const [selectedProfessorId, setSelectedProfessorId] = useState('')
+    const [turmasDaClasseTotal, setTurmasDaClasseTotal] = useState(0)
+    const [loadingApplyData, setLoadingApplyData] = useState(false)
     const [applyingTemplate, setApplyingTemplate] = useState(false)
     const [loadingMedCurriculum, setLoadingMedCurriculum] = useState(false)
     const totalTemplatesCount = Object.values(classesWithTemplates).reduce((sum, n) => sum + (n || 0), 0)
@@ -819,17 +824,27 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
         setSelectedTemplate(template)
         setSelectedTurmaId('')
         setSelectedProfessorId('')
+        setTurmasDaClasseTotal(0)
         setApplyError(null)
         setApplySuccess(null)
+        setTurmasDisponiveis([])
         setShowApplyModal(true)
+        setLoadingApplyData(true)
+
+        const classeAlvo = template.classe || selectedClasse || ''
 
         // Load turmas and professors
         try {
-            // Load turmas that don't have this template yet
-            const { data: allTurmas, error: turmasError } = await supabase
+            let turmasQuery = supabase
                 .from('turmas')
-                .select('id, nome, codigo_turma')
+                .select('id, nome, codigo_turma, ano_lectivo, trimestre')
                 .order('nome')
+
+            if (escolaProfile?.id) {
+                turmasQuery = turmasQuery.eq('escola_id', escolaProfile.id)
+            }
+
+            const { data: allTurmas, error: turmasError } = await turmasQuery
 
             if (turmasError) throw turmasError
 
@@ -842,7 +857,16 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
             if (linkError) throw linkError
 
             const linkedIds = new Set(linkedTurmas?.map(t => t.turma_id) || [])
-            const availableTurmas = (allTurmas || []).filter(t => !linkedIds.has(t.id))
+            const turmasDaClasse = (allTurmas || []).filter(t => turmaNomeCorrespondeAClasse(t.nome, classeAlvo))
+            setTurmasDaClasseTotal(turmasDaClasse.length)
+            const availableTurmas = turmasDaClasse
+                .filter(t => !linkedIds.has(t.id))
+                .sort((a, b) => {
+                    const porNome = a.nome.localeCompare(b.nome, 'pt')
+                    if (porNome !== 0) return porNome
+                    return String(a.ano_lectivo || '').localeCompare(String(b.ano_lectivo || ''))
+                        || (Number(a.trimestre) || 0) - (Number(b.trimestre) || 0)
+                })
             setTurmasDisponiveis(availableTurmas)
 
             // Load professors - only from this school
@@ -857,7 +881,21 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
 
         } catch (err: any) {
             setError(translateError(err?.message || 'Erro ao carregar dados'))
+        } finally {
+            setLoadingApplyData(false)
         }
+    }
+
+    const classeDoTemplate = selectedTemplate?.classe || selectedClasse || ''
+    const semTurmasDaClasse = !loadingApplyData && turmasDaClasseTotal === 0
+    const todasJaAplicadas = !loadingApplyData && turmasDaClasseTotal > 0 && turmasDisponiveis.length === 0
+
+    const etiquetaTurma = (turma: { nome: string; ano_lectivo?: number | string | null; trimestre?: number | null; codigo_turma: string }) => {
+        const extra = [
+            turma.ano_lectivo ? String(turma.ano_lectivo) : '',
+            turma.trimestre ? `T${turma.trimestre}` : '',
+        ].filter(Boolean).join(' · ')
+        return extra ? `${turma.nome} · ${extra}` : `${turma.nome} (${turma.codigo_turma})`
     }
 
     const handleComponenteSelected = async (data: { componente: any, componente_catalogo_id: string }) => {
@@ -1779,7 +1817,7 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
                 title="Aplicar a turma"
                 subtitle={
                     selectedTemplate
-                        ? `${selectedTemplate.nome} · ${selectedTemplate.componentes_count || 0} componente(s)`
+                        ? `${selectedTemplate.nome}${classeDoTemplate ? ` · ${classeDoTemplate}` : ''} · ${selectedTemplate.componentes_count || 0} componente(s)`
                         : undefined
                 }
                 icon={<Icons.CheckCircle />}
@@ -1799,49 +1837,57 @@ export const TemplatesManagement: React.FC<TemplatesManagementProps> = ({ onClos
                         </p>
                     )}
 
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1">Turma *</label>
-                        <select
-                            value={selectedTurmaId}
-                            onChange={(e) => setSelectedTurmaId(e.target.value)}
-                            className="form-input w-full"
-                            required
-                        >
-                            <option value="">Seleccione…</option>
-                            {turmasDisponiveis.map((turma) => (
-                                <option key={turma.id} value={turma.id}>
-                                    {turma.nome} ({turma.codigo_turma})
-                                </option>
-                            ))}
-                        </select>
-                        {turmasDisponiveis.length === 0 && (
-                            <p className="text-xs text-amber-600 mt-1">
-                                Sem turmas disponíveis para este template.
-                            </p>
-                        )}
-                    </div>
+                    {semTurmasDaClasse && (
+                        <Alert
+                            type="warning"
+                            message={
+                                classeDoTemplate
+                                    ? `Não existe nenhuma turma da ${classeDoTemplate}. Crie a turma desta classe antes de aplicar a disciplina.`
+                                    : 'Não existe nenhuma turma desta classe. Crie a turma antes de aplicar a disciplina.'
+                            }
+                        />
+                    )}
+                    {todasJaAplicadas && (
+                        <Alert
+                            type="info"
+                            message={
+                                classeDoTemplate
+                                    ? `Todas as turmas da ${classeDoTemplate} já têm esta disciplina aplicada.`
+                                    : 'Todas as turmas desta classe já têm esta disciplina aplicada.'
+                            }
+                        />
+                    )}
 
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1">Professor *</label>
-                        <select
-                            value={selectedProfessorId}
-                            onChange={(e) => setSelectedProfessorId(e.target.value)}
-                            className="form-input w-full"
-                            required
-                        >
-                            <option value="">Seleccione…</option>
-                            {professoresDisponiveis.map((prof) => (
-                                <option key={prof.id} value={prof.id}>
-                                    {prof.nome_completo}
-                                </option>
-                            ))}
-                        </select>
-                        {professoresDisponiveis.length === 0 && (
-                            <p className="text-xs text-amber-600 mt-1">
-                                Cadastre professores primeiro.
-                            </p>
-                        )}
-                    </div>
+                    <SearchSelect
+                        label="Turma"
+                        required
+                        hint={classeDoTemplate ? `Só ${classeDoTemplate}` : undefined}
+                        value={selectedTurmaId}
+                        onChange={setSelectedTurmaId}
+                        loading={loadingApplyData}
+                        disabled={semTurmasDaClasse || todasJaAplicadas}
+                        placeholder="Seleccione a turma…"
+                        options={turmasDisponiveis.map((turma) => ({
+                            value: turma.id,
+                            label: etiquetaTurma(turma),
+                        }))}
+                        noResultsMessage="Nenhuma turma corresponde à pesquisa."
+                    />
+
+                    <SearchSelect
+                        label="Professor"
+                        required
+                        value={selectedProfessorId}
+                        onChange={setSelectedProfessorId}
+                        loading={loadingApplyData}
+                        placeholder="Seleccione o professor…"
+                        options={professoresDisponiveis.map((prof) => ({
+                            value: prof.id,
+                            label: prof.nome_completo,
+                        }))}
+                        emptyMessage="Cadastre professores primeiro."
+                        noResultsMessage="Nenhum professor corresponde à pesquisa."
+                    />
 
                     <div className="flex gap-2 justify-end pt-1">
                         <Button
